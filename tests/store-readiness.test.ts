@@ -31,7 +31,7 @@ const hostPermissions = [
 const PERMISSION_DOCS = [
   "docs/security/PERMISSIONS.md",
   "docs/publishing/STORE_DESCRIPTION.md",
-  "docs/publishing/CHROMEWEBSTORE.md",
+  "CHROMEWEBSTORE.md",
 ];
 
 describe("manifest permission declarations", () => {
@@ -113,7 +113,7 @@ describe("link currency", () => {
     "docs/security/PERMISSIONS.md",
     "docs/publishing/STORE_DESCRIPTION.md",
     "docs/publishing/STORE_READINESS.md",
-    "docs/publishing/CHROMEWEBSTORE.md",
+    "CHROMEWEBSTORE.md",
     "src/popup/index.html",
     "src/popup/privacy.html",
     "src/popup/legal.html",
@@ -156,7 +156,7 @@ describe("link currency", () => {
     // claim ("not open source", "rather than as open source") are the point, so
     // they are filtered out rather than flagged.
     const denial = /\bnot\b|rather than|isn't|source-available|separately licensed|permissive|nor\b/i;
-    for (const file of ["docs/publishing/CHROMEWEBSTORE.md", "docs/publishing/STORE_DESCRIPTION.md", "docs/publishing/STORE_READINESS.md", "README.md"]) {
+    for (const file of ["CHROMEWEBSTORE.md", "docs/publishing/STORE_DESCRIPTION.md", "docs/publishing/STORE_READINESS.md", "README.md"]) {
       const text = read(file);
       const claims = [...text.matchAll(/[^.\n]*\bopen[- ]source\b[^.\n]*/gi)]
         .map((m) => m[0].trim())
@@ -167,7 +167,7 @@ describe("link currency", () => {
 });
 
 describe("store listing metadata", () => {
-  const cws = read("docs/publishing/CHROMEWEBSTORE.md");
+  const cws = read("CHROMEWEBSTORE.md");
 
   it("keeps the name and description within store limits", () => {
     // Chrome Web Store: name <= 45, description <= 132.

@@ -29,7 +29,7 @@ const MARKETING = [
   "CONTRIBUTING.md",
   "docs/security/PERMISSIONS.md",
   "docs/publishing/STORE_DESCRIPTION.md",
-  "docs/publishing/CHROMEWEBSTORE.md",
+  "CHROMEWEBSTORE.md",
   "docs/publishing/STORE_READINESS.md",
 ];
 
@@ -88,7 +88,7 @@ describe("no claim outruns the implementation", () => {
   it("keeps the narrower claim that page text and documents never leave", () => {
     // Over-correcting into vagueness would be its own failure: the guarantee is
     // real and users deserve it stated plainly.
-    for (const file of ["docs/publishing/STORE_DESCRIPTION.md", "docs/publishing/CHROMEWEBSTORE.md"]) {
+    for (const file of ["docs/publishing/STORE_DESCRIPTION.md", "CHROMEWEBSTORE.md"]) {
       expect(read(file), `${file} dropped the egress guarantee`).toMatch(
         /page text and documents never leave/i,
       );
@@ -150,7 +150,7 @@ describe("no claim outruns the implementation", () => {
   });
 
   it("scopes the audit signature to what it actually proves", () => {
-    const store = read("docs/publishing/CHROMEWEBSTORE.md");
+    const store = read("CHROMEWEBSTORE.md");
     expect(store).toMatch(/does not prove the log is a complete history/i);
   });
 
