@@ -134,7 +134,7 @@ describe("isHttpsOrigin (gateway origin validation)", () => {
 describe("isAllowedGatewayOrigin", () => {
   it("accepts only the GovernWorld API origin", () => {
     expect(isAllowedGatewayOrigin("https://api.governworld.acrlogic.com")).toBe(true);
-    expect(isAllowedGatewayOrigin("https://community.governworld.acrlogic.com")).toBe(false);
+    expect(isAllowedGatewayOrigin("https://rules.governworld.acrlogic.com")).toBe(false);
     expect(isAllowedGatewayOrigin("https://governworld.vercel.app")).toBe(false);
   });
 

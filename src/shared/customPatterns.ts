@@ -2,24 +2,6 @@
 import { isRecord } from "./types.js";
 import { isCategory } from "./settings.js";
 import { isSafeRegex } from "./wizardAnalyzer.js";
-import {
-  isValidAadhaar,
-  isValidAustralianTfn,
-  isValidCanadianSin,
-  isValidCpf,
-  isValidCusip,
-  isValidDea,
-  isValidIsin,
-  isValidItin,
-  isValidLoinc,
-  isValidMbi,
-  isValidNhsNumber,
-  isValidNpi,
-  isValidPanIndia,
-  isValidSedol,
-  isValidSsn,
-  luhnValid,
-} from "../validators/index.js";
 import type { FindingCategory } from "./types.js";
 import type { LocationRule } from "./locationAwareWizard.js";
 
@@ -406,163 +388,11 @@ export interface ContributionPayload {
 }
 
 /**
- * Result of screening a contribution before it leaves the device.
- */
-export interface ContributionScreenResult {
-  safe: true;
-  payload: ContributionPayload;
-}
-export interface ContributionBlocked {
-  safe: false;
-  /** Field the offending literal was found in, for a message the user can act on. */
-  field: string;
-  /** Category of value found, never the value itself. */
-  kind: string;
-}
-
-/**
- * Screen a contribution for literal personal data.
- *
- * docs/security/PRIVACY.md promises "your contribution is the logic, not the source data", and
- * the example text never being stored in `CustomPattern` is what makes that
- * structurally true for the wizard's own output. It is not true for the fields
- * a human types: a user can paste `219-09-9999` straight into `pattern`, name a
- * real patient's MRN in a `name`, or leave a colleague's address as a context
- * cue. A structural argument about where examples live does not cover a
- * free-text field, so the free-text fields are screened directly.
- *
- * Detection is by checksum wherever one exists (Luhn, SSN, ITIN, DEA, MBI, NHS,
- * NPI, CUSIP, ISIN, SEDOL, LOINC, SIN, Aadhaar, PAN, TFN, CPF). A match is
- * overwhelmingly likely to be real data rather than logic: no useful detection
- * rule hard-codes a checksum-valid identifier, because that would only ever match
- * that one record. A false positive costs the user one edit to the pattern; a
- * false negative publishes someone's SSN to a public rule pack permanently.
- *
- * The value is never included in the result — only the field and the category —
- * so a rejection cannot itself leak the data it caught.
- */
-export function screenContributionPayload(
-  pattern: CustomPattern
-): ContributionScreenResult | ContributionBlocked {
-  if (pattern.strategy === "location" || !pattern.pattern || !pattern.flags) {
-    return { safe: false, field: "pattern", kind: "location_rule_not_contributable" };
-  }
-  const screened: Array<{ field: string; text: string }> = [
-    { field: "name", text: pattern.name },
-    { field: "pattern", text: pattern.pattern },
-  ];
-  for (const cue of pattern.contextCues ?? []) screened.push({ field: "contextCue", text: cue });
-
-  for (const { field, text } of screened) {
-    if (text.length === 0) continue;
-    // Only the screening copy is folded. `text` itself, and the payload built
-    // below, stay byte-for-byte what the user typed and tested.
-    const scan = normaliseForScan(text);
-    if (EMAIL_LITERAL_RE.test(scan)) return { safe: false, field, kind: "email address" };
-    for (const m of scan.matchAll(DEA_LITERAL_RE)) {
-      if (isValidDea(m[0])) return { safe: false, field, kind: "provider identifier" };
-    }
-    for (const m of scan.matchAll(NUMERIC_ID_RE)) {
-      const digits = m[0].replace(/[./-]/g, "");
-      if (digits.length < NUMERIC_ID_MIN_DIGITS || digits.length > NUMERIC_ID_MAX_DIGITS) continue;
-      if (
-        isValidSsn(digits) ||
-        isValidItin(digits) ||
-        isValidMbi(digits) ||
-        isValidNhsNumber(digits) ||
-        isValidNpi(digits) ||
-        isValidCusip(digits) ||
-        isValidIsin(digits) ||
-        isValidSedol(digits) ||
-        isValidLoinc(digits) ||
-        isValidCanadianSin(digits) ||
-        isValidAadhaar(digits) ||
-        isValidPanIndia(digits) ||
-        isValidAustralianTfn(digits) ||
-        isValidCpf(digits) ||
-        /^\d{13,19}$/.test(digits) && luhnValid(digits)
-      ) {
-        return { safe: false, field, kind: "government or provider identifier" };
-      }
-    }
-  }
-  return { safe: true, payload: buildContributionPayload(pattern) };
-}
-
-const EMAIL_LITERAL_RE = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
-/**
- * DEA registration numbers are letter-prefixed, so the digit-run scan misses
- * them; the checksum is still what confirms the value is a real identifier.
- */
-const DEA_LITERAL_RE = /\b[A-Za-z][A-Za-z0-9]{8,10}\b/g;
-/**
- * Candidate identifier runs: digits, optionally separated by punctuation.
- *
- * The separator matters. SSNs and payment cards are habitually written
- * `219-09-9999` and `4111 1111 4111 1111`, so a scan for a *contiguous* run of
- * six or more digits never sees them and passes them straight through. The
- * separators are stripped before the checksum runs, because the checksum is
- * defined over digits.
- *
- * Structure is not matched: a quantifier or character class (`\d{3}`,
- * `[0-9]{10}`, `\d{6,19}`) leaves digit groups too short to reach the length
- * floor, so rules that are purely structural still pass.
- *
- * Every separator here is either a plain hyphen produced by `normaliseForScan`
- * or a dot or solidus, which it does not fold, so dot- and slash-separated
- * identifiers are still seen as one run.
- */
-const NUMERIC_ID_RE = /-?\d[\d./-]{4,24}\d|\d{6,19}/g;
-const NUMERIC_ID_MIN_DIGITS = 6;
-const NUMERIC_ID_MAX_DIGITS = 19;
-
-/**
- * Fold a string into the ASCII shape the identifier checksums are defined over.
- *
- * An independent review flagged separator and normalisation gaps, and they were
- * real: the scan only understood ASCII digits with `-` or space between them.
- * Everything below passed straight through a screener that is supposed to be
- * the last thing standing between a user's real data and a public rule pack:
- *
- *   - Unicode decimal digits. NFKC folds the fullwidth forms (U+FF10-FF19),
- *     which is the case that actually occurs, from a system that renders digits
- *     in fullwidth style.
- *
- * Arabic-Indic, Devanagari and similar digits are deliberately NOT folded, and
- * this is a reasoned decision rather than an oversight. Every identifier
- * covered here - SSN, ITIN, MBI, NHS, NPI, CUSIP, ISIN, SEDOL, LOINC, SIN,
- * Aadhaar, PAN, TFN, CPF, and Luhn payment cards - is a format defined over
- * ASCII digits. A string written in another script is not a malformed instance
- * of any of them; it is simply not one of them, so there is no checksum to
- * satisfy and nothing for this screener to catch. Folding them would also
- * require a per-script zero-offset table, and `Number()` is not a shortcut
- * here: it parses only ASCII, so it returns NaN for U+0669 and would rewrite
- * the text to the literal string "NaN".
- *
- * Dot and solidus separated SSNs, which some legacy systems emit, are handled
- * in the identifier pattern itself rather than by folding those characters
- * here. Folding them broke the email check, which depends on a dot separating
- * the domain from the top-level name: `a.b@realco.com` was being folded to
- * `a-b@realco-com` and stopped looking like an address at all.
- *
- * This is applied ONLY to the screening copy. The submitted rule is the user's
- * own text, byte for byte, because normalising it would silently rewrite
- * someone's pattern - and a rewritten regex is a different rule from the one
- * they tested. Folding the scan copy does not widen what the detector will
- * later run: a pattern containing fullwidth digits still will not match ASCII
- * input.
- */
-function normaliseForScan(text: string): string {
-  return text.normalize("NFKC").replace(/[\s‐-―−⁃]+/g, "-");
-}
-
-/**
- * Build the payload that may be sent to GovernWorld for community review.
+ * Build the payload that may be sent to GovernWorld for rule review.
  *
  * The `id`, `createdAt`, and `source` fields are stripped. The wizard's example
  * text is held in memory only and is never part of `CustomPattern`, so it cannot
- * appear here — but the free-text fields the user types are screened by
- * `screenContributionPayload` before this is called.
+ * appear here.
  */
 export function buildContributionPayload(
   pattern: CustomPattern
@@ -775,24 +605,4 @@ export function isValidCommunityRule(raw: unknown): raw is CommunityRule {
   if (typeof r.verificationStatus !== "string" || r.verificationStatus.length > 32) return false;
   // The pattern must be one the detector is willing to run.
   return isSafeRegex(r.pattern, r.flags);
-}
-
-export async function fetchCommunityRules(): Promise<CommunityRule[]> {
-  try {
-    const res = await fetch("https://community.governworld.acrlogic.com/v1/community/rules", {
-      headers: { Accept: "application/json" },
-      credentials: "omit",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) return [];
-    const json: unknown = await res.json();
-    if (typeof json !== "object" || json === null) return [];
-    const rules = (json as Record<string, unknown>).rules;
-    if (!Array.isArray(rules)) return [];
-    // Drop anything that does not validate rather than failing the whole fetch:
-    // one malformed rule should not cost the user the rest of the pack.
-    return rules.filter(isValidCommunityRule).slice(0, 500);
-  } catch {
-    return [];
-  }
 }
