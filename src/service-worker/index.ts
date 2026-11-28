@@ -41,6 +41,11 @@ import {
   isTrustedPolicyPublicKeyConfigured,
   validateApiUrl,
 } from "../api/index.js";
+import {
+  getSupabasePairingStatus,
+  redeemSupabasePairingCode,
+  unpairSupabaseSeat,
+} from "../api/supabasePairing.js";
 import { parseAccountView, NO_ACCOUNT } from "../shared/account.js";
 import type { AccountView } from "../shared/account.js";
 import {
@@ -2747,22 +2752,12 @@ async function handleManagementEnroll(
     organizationName?: string;
     employeeId: string;
     employeeEmail?: string;
-    coordinatorUrl?: string;
   },
   requestId: string,
 ): Promise<void> {
   if (!isTrustedPolicyPublicKeyConfigured()) {
     await handleManagementGetStatus(requestId);
     return;
-  }
-  let normalizedCoordinatorUrl: string | undefined;
-  if (typeof msg.coordinatorUrl === "string" && msg.coordinatorUrl.trim()) {
-    const urlCheck = validateApiUrl(msg.coordinatorUrl);
-    if (!urlCheck.valid || !urlCheck.normalizedUrl) {
-      await handleManagementGetStatus(requestId);
-      return;
-    }
-    normalizedCoordinatorUrl = urlCheck.normalizedUrl;
   }
   const deviceId = await getInstallationId();
   const browserFamily = detectBrowserFamily().family;
@@ -2782,7 +2777,6 @@ async function handleManagementEnroll(
     ...(deviceActivationHash ? { device_activation_hash: deviceActivationHash } : {}),
     device_id: deviceId,
     enrolled_at: new Date().toISOString(),
-    ...(normalizedCoordinatorUrl ? { coordinator_url: normalizedCoordinatorUrl } : {}),
     management_mode: "MANAGE",
   };
   await saveManagementEnrollment(enrollment);
@@ -2831,6 +2825,64 @@ async function handleManagementUnenroll(requestId: string): Promise<void> {
 async function handleSyncManagedPolicy(force: boolean, requestId: string): Promise<void> {
   await syncManagedPolicy(force);
   await handleManagementGetStatus(requestId);
+}
+
+async function handleSupabasePairStatus(requestId: string): Promise<void> {
+  await refreshOperatingMode();
+  const status = await getSupabasePairingStatus();
+  notifyPopup({
+    type: "SUPABASE_PAIR_STATUS_STATE",
+    requestId,
+    ...status,
+  });
+}
+
+async function handleSupabasePairRedeem(
+  msg: { code: string; email?: string; confirmReplace?: boolean },
+  requestId: string,
+): Promise<void> {
+  const result = await redeemSupabasePairingCode({
+    code: msg.code,
+    email: msg.email,
+    confirmReplace: msg.confirmReplace,
+  });
+  await refreshOperatingMode();
+  if (result.ok) {
+    await syncSiteProtection();
+    await scheduleHeartbeatAlarm();
+    await syncUninstallHook();
+    void sendHeartbeatStatusCheck();
+  }
+  notifyPopup({
+    type: "SUPABASE_PAIR_REDEEM_RESULT",
+    requestId,
+    ok: result.ok,
+    pairingState: result.pairingState,
+    ...(result.organisationId ? { organisationId: result.organisationId } : {}),
+    ...(result.organisationName ? { organisationName: result.organisationName } : {}),
+    ...(result.seatId ? { seatId: result.seatId } : {}),
+    ...(result.unlocked !== undefined ? { unlocked: result.unlocked } : {}),
+    ...(result.policyVersion !== undefined ? { policyVersion: result.policyVersion } : {}),
+    ...(result.conflict !== undefined ? { conflict: result.conflict } : {}),
+    ...(result.browserFamily ? { browserFamily: result.browserFamily } : {}),
+    ...(result.error ? { error: result.error } : {}),
+  });
+  await handleSupabasePairStatus(requestId);
+}
+
+async function handleSupabasePairUnpair(requestId: string): Promise<void> {
+  const status = await unpairSupabaseSeat();
+  await refreshOperatingMode();
+  notifyPopup({
+    type: "SUPABASE_PAIR_STATUS_STATE",
+    requestId,
+    ...status,
+  });
+}
+
+async function handleSupabasePolicySync(force: boolean, requestId: string): Promise<void> {
+  await syncManagedPolicy(force);
+  await handleSupabasePairStatus(requestId);
 }
 
 async function handleApiSyncPolicy(requestId: string): Promise<void> {
@@ -3369,6 +3421,18 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         break;
       case "POPUP_SYNC_MANAGED_POLICY":
         await handleSyncManagedPolicy(Boolean(msg.force), msg.requestId);
+        break;
+      case "SUPABASE_PAIR_REDEEM":
+        await handleSupabasePairRedeem(msg, msg.requestId);
+        break;
+      case "SUPABASE_PAIR_STATUS":
+        await handleSupabasePairStatus(msg.requestId);
+        break;
+      case "SUPABASE_PAIR_UNPAIR":
+        await handleSupabasePairUnpair(msg.requestId);
+        break;
+      case "SUPABASE_POLICY_SYNC":
+        await handleSupabasePolicySync(Boolean(msg.force), msg.requestId);
         break;
       default:
         break;

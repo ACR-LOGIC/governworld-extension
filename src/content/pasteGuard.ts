@@ -15,7 +15,6 @@ import {
   loadEnterprisePolicy,
   NO_ENTERPRISE_POLICY,
   resolveEffectiveProtection,
-  STORAGE_KEY_COORDINATOR_POLICY,
   STORAGE_KEY_MANAGED_POLICY,
   type EnterprisePolicy,
 } from "../shared/enterprisePolicy.js";
@@ -1126,13 +1125,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         if (!globalThis.crypto?.subtle && chrome.storage?.local) {
           const rawLocal = await chrome.storage.local.get([
             STORAGE_KEY_MANAGED_POLICY,
-            STORAGE_KEY_COORDINATOR_POLICY,
           ]);
           if (
             // eslint-disable-next-line security/detect-object-injection
-            rawLocal[STORAGE_KEY_MANAGED_POLICY] !== undefined ||
-            // eslint-disable-next-line security/detect-object-injection
-            rawLocal[STORAGE_KEY_COORDINATOR_POLICY] !== undefined
+            rawLocal[STORAGE_KEY_MANAGED_POLICY] !== undefined
           ) {
             cachedPolicy = { ...FAIL_CLOSED_ENTERPRISE_POLICY };
             recompute();
@@ -1206,8 +1202,6 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         changes[STORAGE_KEY_MANAGED_POLICY] ||
         // eslint-disable-next-line security/detect-object-injection
         changes[STORAGE_KEY_ENROLLMENT] ||
-        // eslint-disable-next-line security/detect-object-injection
-        changes[STORAGE_KEY_COORDINATOR_POLICY] ||
         // eslint-disable-next-line security/detect-object-injection
         changes[PAIRING_STATE_KEY]
       ) {

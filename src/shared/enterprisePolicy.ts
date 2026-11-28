@@ -234,7 +234,6 @@ export function parseEnterprisePolicy(raw: unknown): EnterprisePolicy {
   };
 }
 
-export const STORAGE_KEY_COORDINATOR_POLICY = "gw_coordinator_policy";
 export const STORAGE_KEY_MANAGED_POLICY = "gw_applied_managed_policy";
 const STORAGE_KEY_ENROLLMENT = "gw_management_enrollment";
 
@@ -265,7 +264,6 @@ export async function loadEnterprisePolicy(options?: LoadEnterprisePolicyOptions
       STORAGE_KEY_MANAGED_POLICY,
       STORAGE_KEY_ENROLLMENT,
       PAIRING_STATE_KEY,
-      STORAGE_KEY_COORDINATOR_POLICY,
     ]);
   } catch {
     // Fail closed if local extension storage fails while checking policy state
@@ -274,8 +272,6 @@ export async function loadEnterprisePolicy(options?: LoadEnterprisePolicyOptions
 
   // eslint-disable-next-line security/detect-object-injection
   const applied = stored[STORAGE_KEY_MANAGED_POLICY];
-  // eslint-disable-next-line security/detect-object-injection
-  const coordPolicy = stored[STORAGE_KEY_COORDINATOR_POLICY];
   // eslint-disable-next-line security/detect-object-injection
   const pairingState = normalizePairingState(stored[PAIRING_STATE_KEY]);
 
@@ -346,11 +342,6 @@ export async function loadEnterprisePolicy(options?: LoadEnterprisePolicyOptions
     } catch {
       return { ...FAIL_CLOSED_ENTERPRISE_POLICY };
     }
-  }
-
-  // 3. Reject unsigned/legacy coordinator policy fail-closed
-  if (coordPolicy !== undefined && coordPolicy !== null) {
-    return { ...FAIL_CLOSED_ENTERPRISE_POLICY };
   }
 
   return { ...NO_ENTERPRISE_POLICY };

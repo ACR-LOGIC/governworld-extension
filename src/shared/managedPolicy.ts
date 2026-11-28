@@ -87,7 +87,6 @@ export interface ManagementEnrollment {
   unlocked_features?: string[];
   device_id: string; // installation UUID
   enrolled_at: string; // ISO 8601
-  coordinator_url?: string;
   management_mode: "LOCAL" | "MANAGE";
 }
 

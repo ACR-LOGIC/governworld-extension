@@ -3,14 +3,9 @@
  * Policy Synchronization Service for Background Service Worker.
  *
  * Implements:
- * - Extension-initiated durable, idempotent policy retrieval.
- * - Initial check on extension startup.
- * - Event-driven bounded checks (throttled to avoid load spikes).
- * - Online recovery checks.
- * - Management state change synchronization.
+ * - Extension-initiated durable, idempotent policy retrieval via Supabase `/functions/v1/policy-deliver`.
  * - Cryptographic verification (Ed25519) and anti-rollback validation.
  * - Safe-state offline continuity enforcing last known valid policy.
- * - Minimal acknowledgment back to coordinator with zero sensitive leak.
  */
 
 import {
@@ -18,19 +13,11 @@ import {
   loadLastAppliedManagedPolicy,
   saveAppliedManagedPolicy,
   verifyAndValidateManagedPolicy,
-  createPolicyAcknowledgment,
-  ManagedPolicyEnvelope,
-  ManagementEnrollment,
-  PolicyApplicationAcknowledgment,
 } from "../shared/managedPolicy.js";
 import { syncSiteProtection } from "./siteProtection.js";
 import { recordAudit } from "./auditService.js";
 import { dispatchExtensionNotification } from "./index.js";
-import { GovernWorldApiClient } from "../api/client.js";
-import {
-  enterLapsedSubscriptionContinuity,
-  unlinkAndResetToDefaults,
-} from "../shared/multiBrowserLicensing.js";
+import { fetchSupabaseManagedPolicy } from "../api/supabasePairing.js";
 
 const STORAGE_KEY_LAST_SYNC_TS = "gw_policy_last_sync_ts";
 /** Minimum interval between background sync check-ins (15 minutes). */
@@ -65,8 +52,8 @@ async function setLastSyncTimestamp(ts: number): Promise<void> {
 }
 
 /**
- * Checks for assigned policy updates from the GovernWorld management coordination
- * infrastructure and applies valid administrator-approved policies automatically.
+ * Checks for assigned policy updates from Supabase `policy-deliver`
+ * and applies valid administrator-approved policies automatically.
  */
 export async function syncManagedPolicy(force = false): Promise<PolicySyncResult> {
   const enrollment = await loadManagementEnrollment();
@@ -116,25 +103,11 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
   const lastApplied = await loadLastAppliedManagedPolicy();
 
   try {
-    const client = new GovernWorldApiClient(enrollment.coordinator_url);
-    const query = new URLSearchParams({
-      organization_id: enrollment.organization_id,
-      employee_id: enrollment.employee_id,
-      device_id: enrollment.device_id,
-      ...(lastApplied?.policy_version ? { current_version: String(lastApplied.policy_version) } : {}),
-    });
-
-    const response = await client.get<ManagedPolicyEnvelope>(
-      `/api/v1/management/policy?${query.toString()}`,
-      { timeoutMs: 8000 }
-    );
-
+    const response = await fetchSupabaseManagedPolicy();
     await setLastSyncTimestamp(now);
 
     if (!response.ok) {
-      // Lapsed subscription -> pause cloud sync, keep local policy locked
-      if (response.error.status_code === 402 || response.error.code === "SUBSCRIPTION_LAPSED") {
-        await enterLapsedSubscriptionContinuity();
+      if (response.lapsed) {
         return {
           mode: "MANAGE",
           status: "offline_continuity",
@@ -142,34 +115,19 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
           policyVersion: lastApplied?.policy_version,
         };
       }
-
-      // Voluntary duplicate-browser replacement or explicit admin unpair -> unlink & reset
-      if (response.error.status_code === 410 || response.error.code === "REPLACED_BY_REPAIRING") {
-        await unlinkAndResetToDefaults();
+      if (response.revoked) {
         return { mode: "LOCAL", status: "idle" };
       }
-
-      // If server returns 304 or not modified / up-to-date
-      if (response.error.status_code === 304) {
-        return {
-          mode: "MANAGE",
-          status: "up-to-date",
-          policyId: lastApplied?.policy_id,
-          policyVersion: lastApplied?.policy_version,
-        };
-      }
-
-      // Offline / network failure: continue enforcing last valid policy (offline continuity)
       return {
         mode: "MANAGE",
         status: "offline_continuity",
         policyId: lastApplied?.policy_id,
         policyVersion: lastApplied?.policy_version,
-        error: response.error.user_message,
+        error: response.error,
       };
     }
 
-    const payload = response.data;
+    const payload = response.envelope;
     const verification = await verifyAndValidateManagedPolicy(
       payload,
       enrollment,
@@ -178,24 +136,11 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
     );
 
     if (!verification.valid || !verification.policy) {
-      // Rejection: log security audit and send acknowledgment
       void recordAudit({
         ts: new Date().toISOString(),
         action: "policy_enforced",
         outcome: "error",
       });
-
-      // Send rejection acknowledgment
-      if (payload?.policy_id && typeof payload.policy_version === "number") {
-        const ack = createPolicyAcknowledgment(
-          enrollment,
-          payload.policy_id,
-          payload.policy_version,
-          "rejected",
-          verification.reason,
-        );
-        void client.post<void>("/api/v1/management/ack", ack).catch(() => undefined);
-      }
 
       return {
         mode: "MANAGE",
@@ -206,7 +151,6 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
       };
     }
 
-    // Check if identical policy already applied (idempotent)
     if (
       lastApplied &&
       verification.policy.policy_id === lastApplied.policy_id &&
@@ -221,29 +165,15 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
       };
     }
 
-    // Valid administrator-approved policy received: Apply automatically
     await saveAppliedManagedPolicy(verification.policy);
-
-    // Reconcile site protection and runtime enforcement
     void syncSiteProtection();
 
-    // Acknowledge application with minimal status
-    const ack = createPolicyAcknowledgment(
-      enrollment,
-      verification.policy.policy_id,
-      verification.policy.policy_version,
-      "applied",
-    );
-    void client.post<void>("/api/v1/management/ack", ack).catch(() => undefined);
-
-    // Signed audit log record
     void recordAudit({
       ts: new Date().toISOString(),
       action: "policy_enforced",
       outcome: "ok",
     });
 
-    // Notify UI / tabs of policy change
     void dispatchExtensionNotification({
       event: "policy_change",
       title: "GovernWorld Policy Updated",
@@ -258,7 +188,6 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
       policyVersion: verification.policy.policy_version,
     };
   } catch (error) {
-    // Offline continuity: ensure last applied policy remains authoritative
     return {
       mode: "MANAGE",
       status: "offline_continuity",
