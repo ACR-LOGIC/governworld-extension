@@ -87,6 +87,7 @@ jobs:
         id: package
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
         run: |
           mkdir -p artifacts
 
@@ -96,20 +97,81 @@ jobs:
           # Package Firefox build from dist-firefox/
           (cd dist-firefox && zip -r -q "../artifacts/governworld-firefox-${RELEASE_TAG}.zip" .)
 
+          # Stage INSTALL.txt and package Safari handoff payload (packaging input only)
+          cp docs/DEV-MODE-INSTALL.md dist-safari/INSTALL.txt
+          (cd dist-safari && zip -r -q "../artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip" .)
+
           CHROMIUM_ZIP="artifacts/governworld-chrome-${RELEASE_TAG}.zip"
           FIREFOX_ZIP="artifacts/governworld-firefox-${RELEASE_TAG}.zip"
+          SAFARI_HANDOFF_ZIP="artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip"
+          CRX_FILE=""
+
+          # Pack CRX when CRX_PRIVATE_KEY secret is provisioned.
+          # IMPORTANT: Never lose the .pem key — rotating it changes the Chrome extension ID for side-loaded users.
+          if [ -n "${CRX_PRIVATE_KEY}" ]; then
+            TMP_PEM=$(mktemp /tmp/gw-crx-XXXXXX.pem)
+            trap 'rm -f "$TMP_PEM"' EXIT
+            printf '%s' "$CRX_PRIVATE_KEY" | base64 -d > "$TMP_PEM"
+            chmod 600 "$TMP_PEM"
+            google-chrome --headless --no-sandbox --disable-gpu --pack-extension="$PWD/dist" --pack-extension-key="$TMP_PEM"
+            test -s "$PWD/dist.crx"
+            CRX_FILE="artifacts/governworld-${RELEASE_TAG}.crx"
+            mv "$PWD/dist.crx" "$CRX_FILE"
+            rm -f "$TMP_PEM"
+          else
+            echo "::warning::CRX packing skipped — CRX_PRIVATE_KEY secret is not configured. No placeholder CRX generated."
+          fi
+
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "chromium_zip=$CHROMIUM_ZIP" >> "$GITHUB_OUTPUT"
           echo "firefox_zip=$FIREFOX_ZIP" >> "$GITHUB_OUTPUT"
+          echo "safari_handoff_zip=$SAFARI_HANDOFF_ZIP" >> "$GITHUB_OUTPUT"
+          echo "crx_file=$CRX_FILE" >> "$GITHUB_OUTPUT"
 
-          # Generate checksums
-          sha256sum "$CHROMIUM_ZIP" "$FIREFOX_ZIP" > artifacts/SHA256SUMS.txt
+          # Generate SHA256SUMS.txt with clean asset basenames
+          (
+            cd artifacts
+            ASSET_LIST=("governworld-chrome-${RELEASE_TAG}.zip" "governworld-firefox-${RELEASE_TAG}.zip" "governworld-safari-handoff-${RELEASE_TAG}.zip")
+            if [ -n "$CRX_FILE" ]; then
+              ASSET_LIST+=("governworld-${RELEASE_TAG}.crx")
+            fi
+            sha256sum "${ASSET_LIST[@]}" > SHA256SUMS.txt
+          )
+          cat artifacts/SHA256SUMS.txt
 
       - name: Verify Packaged Zip Structure
         env:
           CHROMIUM_ZIP: ${{ steps.package.outputs.chromium_zip }}
+          SAFARI_HANDOFF_ZIP: ${{ steps.package.outputs.safari_handoff_zip }}
         run: |
           node scripts/verify-release-zip.mjs "$CHROMIUM_ZIP" --check-only
+          unzip -l "$SAFARI_HANDOFF_ZIP" | grep -q "INSTALL.txt"
+
+      - name: Render Release Notes & Download Page
+        env:
+          RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            git log --first-parent --merges --pretty=format:"%b" "${PREV_TAG}..${RELEASE_TAG}" | sed '/^$/d' > artifacts/pr-titles.txt || true
+            if [ ! -s artifacts/pr-titles.txt ]; then
+              git log --first-parent --pretty=format:"%s" "${PREV_TAG}..${RELEASE_TAG}" > artifacts/pr-titles.txt || true
+            fi
+          else
+            git log --first-parent --merges -n 20 --pretty=format:"%b" | sed '/^$/d' > artifacts/pr-titles.txt || true
+            if [ ! -s artifacts/pr-titles.txt ]; then
+              git log --no-merges -n 20 --pretty=format:"%s" > artifacts/pr-titles.txt || true
+            fi
+          fi
+          node scripts/render-release-assets.mjs \
+            --tag "$RELEASE_TAG" \
+            --checksums artifacts/SHA256SUMS.txt \
+            --pr-titles-file artifacts/pr-titles.txt \
+            --prev-tag "$PREV_TAG" \
+            --repo "$REPO_SLUG" \
+            --out-notes artifacts/RELEASE_NOTES.md \
+            --out-download artifacts/download-index.html
 
       # --- GitHub Release Creation ---
       - name: Create GitHub Release
@@ -119,10 +181,14 @@ jobs:
           RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
           CHROMIUM_ZIP: ${{ steps.package.outputs.chromium_zip }}
           FIREFOX_ZIP: ${{ steps.package.outputs.firefox_zip }}
+          SAFARI_HANDOFF_ZIP: ${{ steps.package.outputs.safari_handoff_zip }}
+          CRX_FILE: ${{ steps.package.outputs.crx_file }}
         run: |
+          RELEASE_ASSETS=("$CHROMIUM_ZIP" "$FIREFOX_ZIP" "$SAFARI_HANDOFF_ZIP" "artifacts/SHA256SUMS.txt" "artifacts/download-index.html")
+          if [ -n "$CRX_FILE" ]; then
+            RELEASE_ASSETS+=("$CRX_FILE")
+          fi
           gh release create "$RELEASE_TAG" \
-            "$CHROMIUM_ZIP" \
-            "$FIREFOX_ZIP" \
-            artifacts/SHA256SUMS.txt \
+            "${RELEASE_ASSETS[@]}" \
             --title "GovernWorld Extension ${RELEASE_TAG}" \
-            --generate-notes
+            --notes-file artifacts/RELEASE_NOTES.md
