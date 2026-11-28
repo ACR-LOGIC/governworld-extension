@@ -9,8 +9,7 @@ PII/PHI appears in screenshots, listing copy, or disclosures.
 ## Listing materials
 
 - **Name:** GovernWorld Redaction
-- **Summary:** Detect and redact sensitive values (PII/PHI) on the page you
-  are viewing and in the documents you open — locally, on your device.
+- **Summary:** Local-first PII/PHI detection and redaction for pages and documents. On-device processing keeps your data private.
 - **Full description:** See `STORE_DESCRIPTION.md`.
 - **Category:** Productivity
 - **Primary language:** English

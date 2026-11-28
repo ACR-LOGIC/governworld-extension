@@ -26,7 +26,9 @@ uses it, and lists permissions the extension deliberately does **not** request.
 
 ## Declared `host_permissions`
 
-**Pinned coordinator origin only (`https://lkgcehdwasewwoieyoip.supabase.co/*`).** Declared solely for optional organizational `MANAGE` mode (email-bound pairing redemption, Ed25519-signed policy synchronization, closed-schema heartbeats, and uninstall status checks). Default standalone `LOCAL` installs make zero network requests and hold **zero install-time access to websites**; optional `http://*/*` and `https://*/*` access is runtime-only for Always-On Paste Shield.
+**Pinned Supabase origin only (`https://lkgcehdwasewwoieyoip.supabase.co/*`).** Declared solely for optional organizational `MANAGE` mode (email-bound 8-digit pairing redemption, Ed25519-signed policy synchronization, closed-schema heartbeats, and uninstall status checks). Default standalone `LOCAL` installs make zero network requests and hold **zero install-time access to websites**; optional `http://*/*` and `https://*/*` access is runtime-only for Always-On Paste Shield.
+
+**Billing gateway origin (`https://api.governworld.acrlogic.com`):** Used solely for optional user-linked workspace billing metadata (`DEFAULT_PROD_API_URL` in `src/api/config.ts`); it carries billing metadata only and never transmits scan content.
 
 ## Permissions the extension deliberately does NOT request
 
