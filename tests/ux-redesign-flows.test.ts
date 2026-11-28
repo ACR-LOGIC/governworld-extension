@@ -598,15 +598,15 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     expect(wizardErr.textContent).toBe(UI_TRANSLATIONS.en.wizard_need_positive);
     (document.getElementById("wizard-cancel-1") as HTMLButtonElement).click();
 
-    // 4. Honest Office Manager pairing failure (no fake policy fallback)
+    // 4. Honest Office Manager pairing failure (strict 8-digit & fail-closed without key)
     const pairingInput = document.getElementById("office-pairing-input") as HTMLInputElement;
-    pairingInput.value = "AB12CD";
+    pairingInput.value = "12345678";
     (document.getElementById("office-pair-btn") as HTMLButtonElement).click();
     await flushAsync();
     const officeStatus = document.getElementById("office-manager-status") as HTMLElement;
     expect(officeStatus.textContent).toContain("Managed mode unavailable");
     expect(officeStatus.textContent).not.toContain("GovernWorld Medical Practice");
-    expect("gw_coordinator_policy" in localStore).toBe(false);
+    expect("gw_applied_managed_policy" in localStore).toBe(false);
     expect((document.getElementById("mode-badge") as HTMLElement).textContent).toBe("LOCAL");
 
     // 5. Language switch immediately refreshes dynamic status strips & popover without reload
@@ -711,10 +711,10 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     const pairBtn = document.getElementById("office-pair-btn") as HTMLButtonElement;
-    tokenInput.value = "ABCD1234";
+    tokenInput.value = "12345678";
     pairBtn.click();
     await flushAsync();
-    // Fails precondition cleanly without trusted public key or HTTPS coordinator URL configured -> no modal, no fetch
+    // Fails precondition cleanly without trusted public key configured -> no modal, no fetch
     expect(consentDialog.open).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
 

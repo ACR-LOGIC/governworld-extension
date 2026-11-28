@@ -1527,7 +1527,22 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (typeof raw.code !== "string" || !/^\d{8}$/.test(raw.code)) {
         return { ok: false, error: "Invalid pairing code format" };
       }
-      return { ok: true, message: { type, requestId, code: raw.code } };
+      if (raw.email !== undefined && (typeof raw.email !== "string" || raw.email.length > 254)) {
+        return { ok: false, error: "Invalid email" };
+      }
+      if (raw.confirmReplace !== undefined && typeof raw.confirmReplace !== "boolean") {
+        return { ok: false, error: "Invalid confirmReplace flag" };
+      }
+      return {
+        ok: true,
+        message: {
+          type,
+          requestId,
+          code: raw.code,
+          ...(typeof raw.email === "string" && raw.email.trim() ? { email: raw.email.trim() } : {}),
+          ...(typeof raw.confirmReplace === "boolean" ? { confirmReplace: raw.confirmReplace } : {}),
+        },
+      };
     }
     case "SUPABASE_PAIR_STATUS":
     case "SUPABASE_PAIR_UNPAIR": {
@@ -1651,6 +1666,8 @@ export function validateMessage(raw: unknown): ValidationResult {
       ) {
         return { ok: false, error: "Invalid policyVersion" };
       }
+      if (raw.conflict !== undefined && typeof raw.conflict !== "boolean") return { ok: false, error: "Invalid conflict flag" };
+      if (!checkOptStr(raw.browserFamily, 32)) return { ok: false, error: "Invalid browserFamily" };
       if (!checkOptStr(raw.error, 500)) return { ok: false, error: "Invalid error" };
 
       return {
@@ -1665,6 +1682,8 @@ export function validateMessage(raw: unknown): ValidationResult {
           ...(typeof raw.seatId === "string" ? { seatId: raw.seatId } : {}),
           ...(typeof raw.unlocked === "boolean" ? { unlocked: raw.unlocked } : {}),
           ...(typeof raw.policyVersion === "number" ? { policyVersion: raw.policyVersion } : {}),
+          ...(typeof raw.conflict === "boolean" ? { conflict: raw.conflict } : {}),
+          ...(typeof raw.browserFamily === "string" ? { browserFamily: raw.browserFamily } : {}),
           ...(typeof raw.error === "string" ? { error: raw.error } : {}),
         },
       };

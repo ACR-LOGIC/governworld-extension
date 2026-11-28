@@ -208,7 +208,7 @@ GovernWorld may offer paid services, organizational deployments, enterprise capa
 ### Enterprise Management Coordination (MANAGE Mode vs. Standalone LOCAL Mode)
 
 - **Standalone LOCAL Mode (Initial State):** Upon installation, the Extension operates in standalone mode. It makes **zero network connections, runs zero background alarms, sends zero heartbeats, and operates on-device**.
-- **Pairing and Enrollment:** Heartbeats and policy synchronization activate **only** after an employee explicitly pairs the Extension using a valid 6-digit pairing code from their organization or deploys OS-managed policy via `chrome.storage.managed`.
+- **Pairing and Enrollment:** Heartbeats and policy synchronization activate **only** after an employee explicitly pairs the Extension using a valid 8-digit Supabase pairing code from their organization or deploys OS-managed policy via `chrome.storage.managed`.
 - **Purpose of Management Communication:** After pairing, the Extension retrieves administrator-approved security policies (mandated detection categories, locked protection modes, confidence thresholds, and restricted domain lists), while keeping employee accessibility accommodations (font sizing, high contrast, dyslexia spacing, reduced motion, speech announcements, mask colors, UI language) unlocked.
 - **Cryptographic Validation:** All received policies are signed with an Ed25519 private key by the organization administrator and validated locally against a pinned public key before application.
 - **Periodic Lightweight Status Checks (Heartbeats):** Once paired in `MANAGE` mode, the Extension sends lightweight status information via periodic `chrome.alarms` (every 15 minutes) to verify installation, active health, and policy compliance:
