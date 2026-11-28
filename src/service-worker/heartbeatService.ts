@@ -4,9 +4,9 @@
  *
  * Requirements:
  * - Standalone LOCAL Mode: STRICTLY INACTIVE. Zero network requests, zero timers, zero uninstall hook.
- * - Managed Mode (Post-Pairing ONLY): Sends schema-validated status checks via the isolated
- *   telemetry schema (`telemetrySandbox.ts`), records clean-shutdown flags on browser exit/suspend,
- *   and registers a zero-PII uninstall callback.
+ * - Managed Mode (Post-Pairing ONLY): Sends schema-validated status checks to the pinned Supabase
+ *   `heartbeat-ingest` Edge Function via `telemetrySandbox.ts`, records clean-shutdown flags on
+ *   browser exit/suspend, and registers a zero-PII `uninstall-signal` hook.
  * - Lapsed Subscription Continuity: Ceases cloud heartbeats/sync while keeping managed policies
  *   locked locally (never unlinks or resets on non-payment).
  * - Zero Employee Surveillance: Absolutely NO browsing history, visited URLs, search queries,
@@ -18,7 +18,14 @@ import {
   loadLastAppliedManagedPolicy,
 } from "../shared/managedPolicy.js";
 import { loadEnterprisePolicy } from "../shared/enterprisePolicy.js";
-import { getInstallationId, CURRENT_EXTENSION_VERSION, validateApiUrl } from "../api/config.js";
+import {
+  CURRENT_EXTENSION_VERSION,
+  getInstallationId,
+  SUPABASE_PUBLISHABLE_KEY,
+  SUPABASE_URL,
+  validateSupabaseUrl,
+} from "../api/config.js";
+import { loadSupabaseSeatSession } from "../api/supabasePairing.js";
 import { detectBrowserFamily, type BrowserFamily } from "../shared/browserFamily.js";
 import {
   buildStrictTelemetryPayload,
@@ -85,17 +92,78 @@ export interface LocalLifecycleRecord {
   browser_family: BrowserFamily;
 }
 
+const VALID_BROWSER_NAMES = new Set([
+  "Chrome",
+  "Firefox",
+  "Edge",
+  "Chromium",
+  "Brave",
+  "Safari",
+  "Opera",
+  "Vivaldi",
+  "unknown",
+]);
+const PLATFORM_REGEX = /^[A-Za-z0-9._-]{1,64}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+
+function isValidBrowserVersion(v: string): boolean {
+  if (v === "unknown") return true;
+  const parts = v.split(".");
+  return parts.length >= 1 && parts.length <= 4 && parts.every((p) => /^[0-9]{1,5}$/.test(p));
+}
+
+function isNonZeroUuid(v: unknown): v is string {
+  return typeof v === "string" && UUID_RE.test(v) && v.toLowerCase() !== NIL_UUID;
+}
+
 /**
  * Extracts sanitized browser metadata without capturing any sensitive or user-specific data.
  */
 export function getBrowserInfo(): HeartbeatBrowserInfo {
   const detected = detectBrowserFamily();
-  const platform = typeof navigator !== "undefined" ? navigator.platform || "unknown" : "unknown";
+  const rawPlatform = typeof navigator !== "undefined" ? navigator.platform || "unknown" : "unknown";
+  const sanitizedPlatform = rawPlatform.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64) || "unknown";
+  const name = detected.displayName === "Browser" ? "Chromium" : detected.displayName;
   return {
-    name: detected.displayName === "Browser" ? "Chromium" : detected.displayName,
-    version: detected.version,
-    platform,
+    name: VALID_BROWSER_NAMES.has(name) ? name : "unknown",
+    version: isValidBrowserVersion(detected.version) ? detected.version : "unknown",
+    platform: PLATFORM_REGEX.test(sanitizedPlatform) ? sanitizedPlatform : "unknown",
     family: detected.family,
+  };
+}
+
+function buildSupabaseHeartbeatBody(params: {
+  strictPayload: Readonly<StrictTelemetryPayload>;
+  seatId: string;
+  organisationId: string;
+  browserInfo: HeartbeatBrowserInfo;
+  policyStatus: "compliant" | "out-of-date" | "locked_lapsed";
+  reportedPolicy?: Record<string, unknown>;
+}): Record<string, unknown> {
+  const { strictPayload } = params;
+  return {
+    schema_version: strictPayload.schema_version,
+    event_kind: strictPayload.event_kind,
+    lifecycle_state: strictPayload.lifecycle_state,
+    seat_id: params.seatId,
+    installation_id: strictPayload.device_id,
+    organisation_id: params.organisationId,
+    extension_version: strictPayload.extension_version,
+    browser_name: params.browserInfo.name,
+    browser_version: params.browserInfo.version,
+    browser_family: strictPayload.browser_family,
+    platform: params.browserInfo.platform,
+    policy_version: strictPayload.policy_version,
+    ...(strictPayload.policy_hash ? { policy_hash: strictPayload.policy_hash } : {}),
+    policy_status: params.policyStatus,
+    health_status: strictPayload.health_status,
+    clean_shutdown_flag: strictPayload.clean_shutdown_flag,
+    ...(strictPayload.last_clean_shutdown_at
+      ? { last_clean_shutdown_at: strictPayload.last_clean_shutdown_at }
+      : {}),
+    timestamp: strictPayload.timestamp,
+    ...(params.reportedPolicy ? { reported_policy: params.reportedPolicy } : {}),
   };
 }
 
@@ -146,7 +214,7 @@ async function saveLocalLifecycleState(record: LocalLifecycleRecord): Promise<vo
 
 /**
  * Registers or clears the browser uninstall hook (`chrome.runtime.setUninstallURL`).
- * Active ONLY in MANAGE mode with an active (non-lapsed) subscription and valid HTTPS coordinator.
+ * Active ONLY in MANAGE mode with an active (non-lapsed) subscription and pinned Supabase origin.
  */
 export async function syncUninstallHook(): Promise<void> {
   if (typeof chrome === "undefined" || !chrome.runtime?.setUninstallURL) {
@@ -158,14 +226,13 @@ export async function syncUninstallHook(): Promise<void> {
     if (
       !enrollment ||
       enrollment.management_mode !== "MANAGE" ||
-      enrollment.subscription_lapsed === true ||
-      !enrollment.coordinator_url
+      enrollment.subscription_lapsed === true
     ) {
       await chrome.runtime.setUninstallURL("");
       return;
     }
 
-    const urlCheck = validateApiUrl(enrollment.coordinator_url);
+    const urlCheck = validateSupabaseUrl(SUPABASE_URL);
     if (!urlCheck.valid || !urlCheck.normalizedUrl) {
       await chrome.runtime.setUninstallURL("");
       return;
@@ -209,8 +276,7 @@ export async function recordCleanShutdown(): Promise<void> {
   if (
     !enrollment ||
     enrollment.management_mode !== "MANAGE" ||
-    enrollment.subscription_lapsed === true ||
-    !enrollment.coordinator_url?.trim()
+    enrollment.subscription_lapsed === true
   ) {
     return;
   }
@@ -219,15 +285,25 @@ export async function recordCleanShutdown(): Promise<void> {
     return;
   }
 
-  const urlCheck = validateApiUrl(enrollment.coordinator_url);
+  const urlCheck = validateSupabaseUrl(SUPABASE_URL);
   if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+    return;
+  }
+  const session = await loadSupabaseSeatSession();
+  if (!session?.token) {
     return;
   }
 
   const lastApplied = await loadLastAppliedManagedPolicy();
   const enterprisePolicy = await loadEnterprisePolicy();
   const deviceId = enrollment.device_id || (await getInstallationId());
+  const seatId = enrollment.seat_id || enrollment.employee_id;
+  if (!isNonZeroUuid(deviceId) || !isNonZeroUuid(seatId) || !isNonZeroUuid(enrollment.organization_id)) {
+    return;
+  }
+
   const policyVersion = lastApplied?.policy_version || enterprisePolicy.policyVersion || 1;
+  const browserInfo = getBrowserInfo();
 
   try {
     const strictPayload = buildStrictTelemetryPayload({
@@ -236,7 +312,7 @@ export async function recordCleanShutdown(): Promise<void> {
       lifecycle_state: "offline_clean_shutdown",
       device_id: deviceId,
       organization_id: enrollment.organization_id,
-      ...(enrollment.seat_id ? { seat_id: enrollment.seat_id } : {}),
+      seat_id: seatId,
       ...(enrollment.user_email_hash ? { user_email_hash: enrollment.user_email_hash } : {}),
       ...(enrollment.device_activation_hash ? { device_activation_hash: enrollment.device_activation_hash } : {}),
       browser_family: browserFamily,
@@ -252,15 +328,24 @@ export async function recordCleanShutdown(): Promise<void> {
       timestamp: nowIso,
     });
 
-    const endpoint = `${urlCheck.normalizedUrl}/api/v1/management/heartbeat`;
+    const body = buildSupabaseHeartbeatBody({
+      strictPayload,
+      seatId,
+      organisationId: enrollment.organization_id,
+      browserInfo,
+      policyStatus: enterprisePolicy.valid ? "compliant" : "out-of-date",
+    });
+
+    const endpoint = `${urlCheck.normalizedUrl}/functions/v1/heartbeat-ingest`;
     await fetch(endpoint, {
       method: "POST",
       keepalive: true,
       headers: {
         "Content-Type": "application/json",
-        "X-GovernWorld-Device-Id": deviceId,
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        "x-seat-session": session.token,
       },
-      body: JSON.stringify(strictPayload),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(3000),
     });
   } catch {
@@ -269,7 +354,7 @@ export async function recordCleanShutdown(): Promise<void> {
 }
 
 /**
- * Sends a lightweight heartbeat status check to the management coordinator.
+ * Sends a lightweight heartbeat status check to Supabase `heartbeat-ingest`.
  * Strictly checks enrollment: if not in MANAGE mode, returns immediately with ZERO network egress.
  * If subscription has lapsed, stops network egress while keeping managed policy locked locally.
  */
@@ -300,6 +385,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
   const browserFamily = enrollment.browser_family ?? browserInfo.family ?? "unknown";
   const nowIso = new Date().toISOString();
   const priorLifecycle = await loadLocalLifecycleState();
+  const seatId = enrollment.seat_id || enrollment.employee_id;
 
   const strictPayload = buildStrictTelemetryPayload({
     schema_version: "2.0",
@@ -307,7 +393,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
     lifecycle_state: "online",
     device_id: deviceId,
     organization_id: enrollment.organization_id,
-    ...(enrollment.seat_id ? { seat_id: enrollment.seat_id } : {}),
+    ...(seatId ? { seat_id: seatId } : {}),
     ...(enrollment.user_email_hash ? { user_email_hash: enrollment.user_email_hash } : {}),
     ...(enrollment.device_activation_hash ? { device_activation_hash: enrollment.device_activation_hash } : {}),
     browser_family: browserFamily,
@@ -331,38 +417,59 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
     status: "healthy",
   };
 
-  if (!enrollment.coordinator_url || !enrollment.coordinator_url.trim()) {
+  const session = await loadSupabaseSeatSession();
+  if (!session?.token) {
     return {
       mode: "MANAGE",
       sent: false,
       status: "idle",
-      error: "Heartbeat disabled — coordinator not configured.",
+      error: "Heartbeat disabled — Supabase seat session not configured.",
       payload,
       strictPayload,
     };
   }
 
-  const urlCheck = validateApiUrl(enrollment.coordinator_url);
+  const urlCheck = validateSupabaseUrl(SUPABASE_URL);
   if (!urlCheck.valid || !urlCheck.normalizedUrl) {
     return {
       mode: "MANAGE",
       sent: false,
       status: "error",
-      error: urlCheck.error ?? "Invalid coordinator URL",
+      error: urlCheck.error ?? "Invalid Supabase URL",
       payload,
       strictPayload,
     };
   }
-  const endpoint = `${urlCheck.normalizedUrl}/api/v1/management/heartbeat`;
+
+  if (!isNonZeroUuid(seatId) || !isNonZeroUuid(deviceId) || !isNonZeroUuid(enrollment.organization_id)) {
+    return {
+      mode: "MANAGE",
+      sent: false,
+      status: "error",
+      error: "Invalid Supabase seat or installation identifier.",
+      payload,
+      strictPayload,
+    };
+  }
+
+  const endpoint = `${urlCheck.normalizedUrl}/functions/v1/heartbeat-ingest`;
+  const supabaseBody = buildSupabaseHeartbeatBody({
+    strictPayload,
+    seatId,
+    organisationId: enrollment.organization_id,
+    browserInfo,
+    policyStatus: enterprisePolicy.valid ? "compliant" : "out-of-date",
+  });
 
   try {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-GovernWorld-Device-Id": deviceId,
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        "x-seat-session": session.token,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(supabaseBody),
       signal: AbortSignal.timeout(8000),
     });
 

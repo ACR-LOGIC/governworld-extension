@@ -58,7 +58,7 @@ describe("Run 3 Remediation Regression Tests", () => {
     expect(getDisplayCategoryLabel("en", "medical_record_number", "mrn")).toContain("Medical record number");
   });
 
-  it("Fix #8: heartbeatService does not default to http://127.0.0.1:4820 when coordinator_url is unset", async () => {
+  it("Fix #8: heartbeatService fails closed without calling localhost when Supabase seat session is unset", async () => {
     const store: Record<string, unknown> = {};
     (globalThis as Record<string, unknown>).chrome = {
       storage: {
@@ -75,8 +75,9 @@ describe("Run 3 Remediation Regression Tests", () => {
     (globalThis as Record<string, unknown>).fetch = fetchSpy;
 
     await saveManagementEnrollment({
-      organization_id: "org_1",
-      employee_id: "emp_1",
+      organization_id: "11111111-1111-4111-8111-111111111111",
+      employee_id: "22222222-2222-4222-8222-222222222222",
+      seat_id: "22222222-2222-4222-8222-222222222222",
       device_id: "00000000-0000-4000-8000-000000000001",
       enrolled_at: new Date().toISOString(),
       management_mode: "MANAGE",
@@ -85,7 +86,7 @@ describe("Run 3 Remediation Regression Tests", () => {
     const res = await sendHeartbeatStatusCheck();
     expect(res.sent).toBe(false);
     expect(res.status).toBe("idle");
-    expect(res.error).toContain("coordinator not configured");
+    expect(res.error).toContain("Supabase seat session not configured");
     expect(fetchSpy).not.toHaveBeenCalled();
 
     await clearManagementEnrollment();

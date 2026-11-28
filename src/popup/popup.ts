@@ -8,6 +8,7 @@ import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.
 import {
   ALL_CATEGORIES,
   loadSettings,
+  loadPairingState,
   saveSettings,
   resetSettings,
   PRESET_CATEGORIES,
@@ -28,19 +29,14 @@ import {
   type EffectiveProtection,
 } from "../shared/enterprisePolicy.js";
 import {
-  saveManagementEnrollment,
   loadManagementEnrollment,
-  type ManagementEnrollment,
 } from "../shared/managedPolicy.js";
 import { isFeatureUnlockedForUser } from "../shared/policyOwnership.js";
 import { detectBrowserFamily } from "../shared/browserFamily.js";
-import {
-  buildDuplicateBrowserConflictMessage,
-  computeDeviceActivationHash,
-  computeUserEmailHash,
-} from "../shared/multiBrowserLicensing.js";
+import { buildDuplicateBrowserConflictMessage } from "../shared/multiBrowserLicensing.js";
 import { loadLocalLifecycleState } from "../service-worker/heartbeatService.js";
-import { getInstallationId, isTrustedPolicyPublicKeyConfigured, validateApiUrl } from "../api/config.js";
+import { isTrustedPolicyPublicKeyConfigured, validateApiUrl } from "../api/config.js";
+import { isValidEightDigitPairingCode, redeemSupabasePairingCode } from "../api/supabasePairing.js";
 import {
   ALWAYS_ON_ORIGINS,
   describeProtectionState,
@@ -4574,26 +4570,29 @@ export async function initPopup(): Promise<void> {
     const detected = detectBrowserFamily();
     const profileSignoutBtn = document.getElementById("profile-signout-btn") as HTMLButtonElement | null;
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      const stored = (await chrome.storage.local.get([
-        "gw_coordinator_policy",
-        "gw_coordinator_url",
-        "gw_applied_managed_policy",
-        "gw_management_enrollment",
-      ])) as {
-        gw_coordinator_policy?: { managed?: boolean; organizationName?: string; policyVersion?: number };
-        gw_coordinator_url?: string;
-        gw_applied_managed_policy?: { organization_name?: string; organization_id?: string; policy_version?: number };
-        gw_management_enrollment?: {
-          organization_name?: string;
-          organization_id?: string;
-          browser_family?: string;
-          subscription_lapsed?: boolean;
-        };
-      };
+      const [stored, pairingState] = await Promise.all([
+        chrome.storage.local.get([
+          "gw_applied_managed_policy",
+          "gw_management_enrollment",
+        ]) as Promise<{
+          gw_applied_managed_policy?: { organization_name?: string; organization_id?: string; policy_version?: number };
+          gw_management_enrollment?: {
+            organization_name?: string;
+            organization_id?: string;
+            browser_family?: string;
+            subscription_lapsed?: boolean;
+          };
+        }>,
+        loadPairingState(),
+      ]);
       const managedPolicy = stored.gw_applied_managed_policy;
       const enrollment = stored.gw_management_enrollment;
-      const coordPolicy = stored.gw_coordinator_policy;
-      const isManaged = Boolean(managedPolicy || (enrollment && enrollment.organization_id) || (coordPolicy && coordPolicy.managed));
+      const isManaged = Boolean(
+        managedPolicy ||
+        (enrollment && enrollment.organization_id) ||
+        pairingState.status === "paired" ||
+        pairingState.status === "paired_offline",
+      );
 
       if (officeBrowserBinding) {
         if (isManaged && enrollment?.subscription_lapsed) {
@@ -4612,9 +4611,10 @@ export async function initPopup(): Promise<void> {
           managedPolicy?.organization_name ||
           enrollment?.organization_name ||
           enrollment?.organization_id ||
-          coordPolicy?.organizationName ||
+          pairingState.organisation_name ||
+          pairingState.organisation_id ||
           "Organization";
-        const ver = managedPolicy?.policy_version || coordPolicy?.policyVersion || 1;
+        const ver = managedPolicy?.policy_version || 1;
         if (officeManagerStatus) {
           officeManagerStatus.textContent = t(currentLang, "office_status_managed", { org: orgName, ver });
           officeManagerStatus.style.color = "var(--gw-emerald, #10b981)";
@@ -4663,7 +4663,7 @@ export async function initPopup(): Promise<void> {
 
   void checkOfficeManagerPairingStatus();
 
-  async function validateOfficePairingPreconditions(): Promise<{ code: string; coordinatorUrl: string } | null> {
+  async function validateOfficePairingPreconditions(): Promise<{ code: string } | null> {
     if (!isTrustedPolicyPublicKeyConfigured()) {
       if (officeManagerStatus) {
         officeManagerStatus.textContent = "Managed mode unavailable — trusted policy signing key is not configured.";
@@ -4672,8 +4672,8 @@ export async function initPopup(): Promise<void> {
       return null;
     }
 
-    const code = officePairingInput?.value.trim().toUpperCase();
-    if (!code || code.length < 6 || code.length > 8) {
+    const code = officePairingInput?.value.trim() ?? "";
+    if (!isValidEightDigitPairingCode(code)) {
       if (officeManagerStatus) {
         officeManagerStatus.textContent = t(currentLang, "office_err_invalid_code");
         officeManagerStatus.style.color = "var(--gw-crimson, #ef4444)";
@@ -4681,23 +4681,13 @@ export async function initPopup(): Promise<void> {
       return null;
     }
 
-    const storedCoord = await chrome.storage.local.get("gw_coordinator_url");
-    const rawCoordUrl = typeof storedCoord.gw_coordinator_url === "string" ? storedCoord.gw_coordinator_url : "";
-    const coordCheck = validateApiUrl(rawCoordUrl);
-    if (!coordCheck.valid || !coordCheck.normalizedUrl) {
-      if (officeManagerStatus) {
-        officeManagerStatus.textContent = coordCheck.error ?? "HTTPS coordinator URL is not configured.";
-        officeManagerStatus.style.color = "var(--gw-crimson, #ef4444)";
-      }
-      return null;
-    }
-    return { code, coordinatorUrl: coordCheck.normalizedUrl };
+    return { code };
   }
 
   async function executeOfficePairing(confirmReplace: boolean): Promise<void> {
     const validated = await validateOfficePairingPreconditions();
     if (!validated) return;
-    const { code, coordinatorUrl } = validated;
+    const { code } = validated;
 
     if (officeManagerStatus) {
       officeManagerStatus.textContent = t(currentLang, "office_connecting");
@@ -4705,95 +4695,44 @@ export async function initPopup(): Promise<void> {
     }
 
     try {
-      const deviceId = await getInstallationId();
       const detected = detectBrowserFamily();
       const emailVal = officePairingEmailInput?.value.trim().toLowerCase() ?? "";
-      const userEmailHash = emailVal ? await computeUserEmailHash(coordinatorUrl, emailVal) : undefined;
-      const deviceActivationHash = userEmailHash
-        ? await computeDeviceActivationHash(userEmailHash, detected.family, deviceId)
-        : undefined;
-
-      const res = await fetch(`${coordinatorUrl}/api/v1/coordinator/pair`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pairingCode: code,
-          installation_id: deviceId,
-          browser_family: detected.family,
-          ...(userEmailHash ? { user_email_hash: userEmailHash } : {}),
-          ...(deviceActivationHash ? { device_activation_hash: deviceActivationHash } : {}),
-          ...(confirmReplace ? { confirm_replace: true } : {}),
-        }),
+      const result = await redeemSupabasePairingCode({
+        code,
+        ...(emailVal ? { email: emailVal } : {}),
+        ...(confirmReplace ? { confirmReplace: true } : {}),
       });
 
-      if (res.status === 409) {
-        const conflictBody = (await res.json().catch(() => ({}))) as {
-          code?: string;
-          browser_family?: string;
-          message?: string;
-        };
+      if (result.conflict) {
         if (pairingConflictDesc) {
           pairingConflictDesc.textContent =
-            conflictBody.message || buildDuplicateBrowserConflictMessage(detected.family);
+            result.error || buildDuplicateBrowserConflictMessage(detected.family);
         }
         if (officeManagerStatus) {
           officeManagerStatus.textContent =
-            conflictBody.message || buildDuplicateBrowserConflictMessage(detected.family);
+            result.error || buildDuplicateBrowserConflictMessage(detected.family);
           officeManagerStatus.style.color = "var(--gw-amber, #f59e0b)";
         }
         pairingConflictDialog?.showModal();
         return;
       }
 
-      if (!res.ok) {
-        throw new Error(`Coordinator returned HTTP ${res.status}`);
+      if (!result.ok) {
+        throw new Error(result.error || "That code could not be accepted");
       }
 
-      const data = await res.json();
-      if (data && data.policy) {
-        await chrome.storage.local.set({
-          gw_coordinator_policy: data.policy,
-          gw_coordinator_url: coordinatorUrl,
-        });
-        const orgId = data.organizationId || data.policy.organizationId || data.policy.organization_id || "org_office_manager";
-        const orgName = data.organizationName || data.policy.organizationName || data.policy.organization_name || "Office Manager";
-        const employeeId = data.employeeId || "employee";
-        const orgEmailHash = emailVal ? await computeUserEmailHash(orgId, emailVal) : userEmailHash;
-        const orgActivationHash = orgEmailHash
-          ? await computeDeviceActivationHash(orgEmailHash, detected.family, deviceId)
-          : undefined;
-        const enrollment: ManagementEnrollment = {
-          organization_id: orgId,
-          organization_name: orgName,
-          employee_id: employeeId,
-          ...(emailVal ? { employee_email: emailVal } : {}),
-          ...(orgEmailHash ? { user_email_hash: orgEmailHash } : {}),
-          browser_family: detected.family,
-          ...(orgActivationHash ? { device_activation_hash: orgActivationHash } : {}),
-          device_id: deviceId,
-          coordinator_url: coordinatorUrl,
-          enrolled_at: new Date().toISOString(),
-          management_mode: "MANAGE",
-        };
-        await saveManagementEnrollment(enrollment);
-        try {
-          if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-            await chrome.runtime.sendMessage({
-              type: "POPUP_MANAGEMENT_ENROLL",
-              organizationId: orgId,
-              organizationName: orgName,
-              employeeId,
-              ...(emailVal ? { employeeEmail: emailVal } : {}),
-              coordinatorUrl,
-              requestId: requestId(),
-            });
-          }
-        } catch {
-          // Ignore messaging error if service worker is inactive
+      try {
+        if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+          await chrome.runtime.sendMessage({
+            type: "SUPABASE_PAIR_STATUS",
+            requestId: requestId(),
+          });
         }
-        await checkOfficeManagerPairingStatus();
-        await refreshProtectionStatus();
+      } catch {
+        // Ignore messaging error if service worker is inactive
       }
+      await checkOfficeManagerPairingStatus();
+      await refreshProtectionStatus();
     } catch (err: unknown) {
       if (officeManagerStatus) {
         const detail = err instanceof Error ? err.message : "Connection refused";

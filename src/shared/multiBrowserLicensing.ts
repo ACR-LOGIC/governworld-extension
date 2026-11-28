@@ -181,8 +181,7 @@ export async function unlinkAndResetToDefaults(): Promise<void> {
 
   if (typeof chrome !== "undefined" && chrome.storage?.local) {
     await chrome.storage.local.remove([
-      "gw_coordinator_policy",
-      "gw_coordinator_url",
+      "gw_supabase_seat_session",
       STORAGE_KEY_LIFECYCLE_STATE,
     ]);
     await chrome.storage.local.set({

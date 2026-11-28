@@ -49,7 +49,7 @@ Every permission declared in `manifest.json` is strictly required for core local
 | `http://*/*`, `https://*/*` *(optional host access)* | Requested only if the user switches the always-on paste mode on, so it can guard pages on every visited site. The default this-tab mode needs no site access. Revoking the grant stops always-on coverage. |
 
 ### Host Permissions Justification
-- **Pinned coordinator origin (`https://lkgcehdwasewwoieyoip.supabase.co/*`):** Declared in `host_permissions` solely for optional organizational `MANAGE` mode (email-bound pairing redemption, signed policy delivery, and planned closed-schema health/uninstall status checks). Completely unused with zero network requests in default standalone `LOCAL` mode; no broad or wildcard install-time site access is declared.
+- **Pinned Supabase pairing & management origin (`https://lkgcehdwasewwoieyoip.supabase.co/*`):** Declared in `host_permissions` solely as the pairing origin for optional organizational `MANAGE` mode (8-digit email-bound pairing redemption, Ed25519-signed policy delivery, closed-schema heartbeats, and uninstall status checks). Completely unused with zero network requests in default standalone `LOCAL` mode; no broad or wildcard install-time site access is declared.
 - **Runtime site access (`http://*/*`, `https://*/*` via `optional_host_permissions`):** Granted only if the user explicitly enables Always-On Paste Shield across websites.
 
 ---
@@ -98,7 +98,7 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
   - Hardened Manifest V3 service-worker user-gesture preservation for optional notification permission requests, single-flight offscreen document creation locking, batched overlay rendering, and context-menu feedback + side panel triggers.
 - **0.4.0 (2026-11-19):** Post-pairing governance, UI/UX redesign, and structured name enrichment release.
   - Added pairing-gated lightweight heartbeat service (`src/service-worker/heartbeatService.ts`) using `chrome.alarms`, strictly inactive in standalone `LOCAL` mode.
-  - Wired 6-digit Office Manager pairing code flow directly to persistent `ManagementEnrollment` and locked admin-mandated policy controls while preserving employee accessibility accommodations.
+  - Wired Office Manager pairing flow to persistent `ManagementEnrollment` and locked admin-mandated policy controls while preserving employee accessibility accommodations (superseded by the 8-digit Supabase pairing flow at `https://lkgcehdwasewwoieyoip.supabase.co/*`).
   - Shipped popup and sidepanel UI/UX redesign with circular Profile Avatar Popover, honest live protection status strips, first-run onboarding card, and full 7-language parity.
   - Added census-backed structured name parsing and enrichment (`Finding.parsedName`) across detection and exports.
   - Resolved CodeQL alerts and updated dependencies cleanly.
