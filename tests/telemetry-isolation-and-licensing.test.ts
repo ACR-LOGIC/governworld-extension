@@ -30,15 +30,19 @@ import {
   ALARM_NAME_HEARTBEAT,
 } from "../src/service-worker/heartbeatService.js";
 import {
+  canonicalizeManagedPolicyEnvelope,
+  computeManagedPolicyContentHash,
   loadManagementEnrollment,
   saveAppliedManagedPolicy,
   saveManagementEnrollment,
   type ManagedPolicyEnvelope,
 } from "../src/shared/managedPolicy.js";
+import type { PolicyRule } from "../src/api/types.js";
 import { parseEnterprisePolicy } from "../src/shared/enterprisePolicy.js";
 import { applySettingsWithPolicy, validateSettingMutation } from "../src/shared/policyOwnership.js";
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from "../src/shared/settings.js";
-import { CURRENT_EXTENSION_VERSION } from "../src/api/config.js";
+import { CURRENT_EXTENSION_VERSION, SUPABASE_URL } from "../src/api/config.js";
+import { STORAGE_KEY_SUPABASE_SEAT_SESSION } from "../src/api/supabasePairing.js";
 
 const extRoot = process.cwd();
 
@@ -226,20 +230,21 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
       expect(fetchMock).not.toHaveBeenCalled();
 
       // MANAGE mode: registers uninstall URL and sends validated clean_shutdown signal
+      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_clean" };
       await saveManagementEnrollment({
         organization_id: "11111111-1111-4111-8111-111111111111",
-        employee_id: "seat-1",
+        employee_id: "44444444-4444-4444-8444-444444444444",
+        seat_id: "44444444-4444-4444-8444-444444444444",
         user_email_hash: "a".repeat(64),
         browser_family: "edge",
         device_activation_hash: "b".repeat(64),
         device_id: "22222222-2222-4222-8222-222222222222",
-        coordinator_url: "https://coord.governworld.test",
         enrolled_at: "2026-11-28T09:00:00Z",
         management_mode: "MANAGE",
       });
 
       await syncUninstallHook();
-      expect(uninstallUrl).toContain("https://coord.governworld.test/api/v1/management/uninstall");
+      expect(uninstallUrl).toContain(`${SUPABASE_URL}/functions/v1/uninstall-signal`);
       expect(uninstallUrl).toContain("event=uninstall");
       expect(uninstallUrl).toContain("browser=edge");
       expect(uninstallUrl).not.toContain("@");
@@ -343,11 +348,12 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
     });
 
     it("unlinks and resets previous instance to factory defaults on replacement (410) or voluntary unpair", async () => {
+      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_410" };
       await saveManagementEnrollment({
-        organization_id: "org_acme_01",
-        employee_id: "emp-1",
-        device_id: "dev_uuid_9999",
-        coordinator_url: "https://coord.governworld.test",
+        organization_id: "11111111-1111-4111-8111-111111111111",
+        employee_id: "44444444-4444-4444-8444-444444444444",
+        seat_id: "44444444-4444-4444-8444-444444444444",
+        device_id: "33333333-3333-4333-8333-333333333333",
         enrolled_at: "2026-11-28T09:00:00Z",
         management_mode: "MANAGE",
       });
@@ -372,17 +378,18 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
 
   describe("4. Lapsed Subscription Fail-Closed Continuity", () => {
     it("ceases cloud heartbeats and sync on lapsed subscription (402) without unlinking or resetting locked policy", async () => {
+      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_402" };
       await saveManagementEnrollment({
-        organization_id: "org_acme_01",
-        employee_id: "emp-1",
-        device_id: "dev_uuid_8888",
-        coordinator_url: "https://coord.governworld.test",
+        organization_id: "11111111-1111-4111-8111-111111111111",
+        employee_id: "44444444-4444-4444-8444-444444444444",
+        seat_id: "44444444-4444-4444-8444-444444444444",
+        device_id: "33333333-3333-4333-8333-333333333333",
         enrolled_at: "2026-11-28T09:00:00Z",
         management_mode: "MANAGE",
       });
       const policyEnv: Partial<ManagedPolicyEnvelope> = {
         policy_id: "pol-1",
-        organization_id: "org_acme_01",
+        organization_id: "11111111-1111-4111-8111-111111111111",
         policy_version: 5,
       };
       await saveAppliedManagedPolicy(policyEnv as ManagedPolicyEnvelope);
@@ -485,74 +492,123 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
       Element.prototype.scrollIntoView = vi.fn();
 
       const configMod = await import("../src/api/config.js");
-      vi.spyOn(configMod, "isTrustedPolicyPublicKeyConfigured").mockReturnValue(true);
+      const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+      const pubJwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKey;
+      const prevX = configMod.TRUSTED_POLICY_PUBLIC_KEY_JWK.x;
+      configMod.TRUSTED_POLICY_PUBLIC_KEY_JWK.x = pubJwk.x ?? "";
 
-      localStore["gw_coordinator_url"] = "https://coord.governworld.test";
-      localStore["gw_installation_id"] = "33333333-3333-4333-8333-333333333333";
-      fetchMock
-        .mockResolvedValueOnce({
-          ok: false,
-          status: 409,
-          json: async () => ({
-            code: "DUPLICATE_BROWSER_CONFLICT",
-            browser_family: "chrome",
-            message: buildDuplicateBrowserConflictMessage("chrome"),
-          }),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            organizationId: "org_acme_01",
-            organizationName: "Acme Health",
-            employeeId: "emp-1",
-            policy: { protectionMode: "always-on", userCanDisable: false, enforcedCategories: ["ssn"] },
-          }),
-        });
+      try {
+        const orgId = "11111111-1111-4111-8111-111111111111";
+        const seatId = "44444444-4444-4444-8444-444444444444";
+        const devId = "33333333-3333-4333-8333-333333333333";
+        const rules: PolicyRule[] = [];
+        const settings = { protectionMode: "always-on" as const, userCanDisable: false, enforcedCategories: ["ssn" as const] };
+        const hash = await computeManagedPolicyContentHash(rules, settings);
+        const unsigned: Omit<ManagedPolicyEnvelope, "policy_signature" | "signature_algorithm"> = {
+          policy_id: "pol-ui-1",
+          organization_id: orgId,
+          organization_name: "Acme Health",
+          target: { organization_id: orgId, employee_id: seatId, device_id: devId },
+          policy_version: 2,
+          schema_version: "2026-11",
+          effective_at: "2026-01-01T00:00:00Z",
+          expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+          created_at: "2026-01-01T00:00:00Z",
+          nonce: "nonce-ui-1",
+          policy_hash: hash,
+          rules,
+          settings,
+        };
+        const sigBuf = await crypto.subtle.sign(
+          { name: "Ed25519" },
+          keyPair.privateKey,
+          new TextEncoder().encode(canonicalizeManagedPolicyEnvelope(unsigned)),
+        );
+        let sigB64 = "";
+        for (const b of new Uint8Array(sigBuf)) sigB64 += String.fromCharCode(b);
+        const signedEnvelope: ManagedPolicyEnvelope = {
+          ...unsigned,
+          policy_signature: btoa(sigB64),
+          signature_algorithm: "Ed25519",
+        };
 
-      const popupMod = await import("../src/popup/popup.js");
-      await popupMod.initPopup();
+        localStore["gw_installation_id"] = devId;
+        fetchMock
+          .mockResolvedValueOnce({
+            ok: false,
+            status: 409,
+            json: async () => ({
+              ok: false,
+              code: "DUPLICATE_BROWSER_CONFLICT",
+              browser_family: "chrome",
+              error: buildDuplicateBrowserConflictMessage("chrome"),
+            }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              organisation_id: orgId,
+              organisation_name: "Acme Health",
+              seat_id: seatId,
+              browser_family: "chrome",
+              unlocked: false,
+              unlocked_features: [],
+              seat_session_token: "gws_ui_token_123",
+              policy_envelope: signedEnvelope,
+              policy_version: 2,
+            }),
+          });
 
-      expect(document.getElementById("office-browser-binding")?.textContent).toContain("Host:");
-      expect(document.getElementById("diag-telemetry-isolation-value")?.textContent).toContain("Strict Fixed Schema");
-      expect(document.getElementById("diag-heartbeat-value")?.textContent).toContain("Inactive (Local Only)");
+        const popupMod = await import("../src/popup/popup.js");
+        await popupMod.initPopup();
 
-      const emailInput = document.getElementById("office-pairing-email-input") as HTMLInputElement;
-      const codeInput = document.getElementById("office-pairing-input") as HTMLInputElement;
-      emailInput.value = "alice@acme.test";
-      codeInput.value = "12345678";
+        expect(document.getElementById("office-browser-binding")?.textContent).toContain("Host:");
+        expect(document.getElementById("diag-telemetry-isolation-value")?.textContent).toContain("Strict Fixed Schema");
+        expect(document.getElementById("diag-heartbeat-value")?.textContent).toContain("Inactive (Local Only)");
 
-      (document.getElementById("office-pair-btn") as HTMLButtonElement).click();
-      await new Promise((r) => setTimeout(r, 20));
+        const emailInput = document.getElementById("office-pairing-email-input") as HTMLInputElement;
+        const codeInput = document.getElementById("office-pairing-input") as HTMLInputElement;
+        emailInput.value = "alice@acme.test";
+        codeInput.value = "12345678";
 
-      // Pre-pairing consent warning dialog must appear before any network request fires
-      const consentDialog = document.getElementById("pairing-consent-dialog") as HTMLDialogElement;
-      expect(consentDialog.open).toBe(true);
-      expect(fetchMock).not.toHaveBeenCalled();
+        (document.getElementById("office-pair-btn") as HTMLButtonElement).click();
+        await new Promise((r) => setTimeout(r, 40));
 
-      (document.getElementById("pairing-consent-confirm") as HTMLButtonElement).click();
-      await new Promise((r) => setTimeout(r, 20));
-      expect(consentDialog.open).toBe(false);
+        // Pre-pairing consent warning dialog must appear before any network request fires
+        const consentDialog = document.getElementById("pairing-consent-dialog") as HTMLDialogElement;
+        expect(consentDialog.open).toBe(true);
+        expect(fetchMock).not.toHaveBeenCalled();
 
-      const conflictDialog = document.getElementById("pairing-conflict-dialog") as HTMLDialogElement;
-      expect(conflictDialog.open).toBe(true);
-      expect(document.getElementById("pairing-conflict-desc")?.textContent).toContain(
-        "Do you want to unpair and reset the previous instance to default, or cancel?",
-      );
+        (document.getElementById("pairing-consent-confirm") as HTMLButtonElement).click();
+        await new Promise((r) => setTimeout(r, 50));
+        expect(consentDialog.open).toBe(false);
 
-      // Confirm replacement -> closes dialog, retries with confirm_replace: true, and activates admin lock
-      (document.getElementById("pairing-conflict-confirm") as HTMLButtonElement).click();
-      await new Promise((r) => setTimeout(r, 20));
+        const conflictDialog = document.getElementById("pairing-conflict-dialog") as HTMLDialogElement;
+        expect(conflictDialog.open).toBe(true);
+        expect(document.getElementById("pairing-conflict-desc")?.textContent).toContain(
+          "Do you want to unpair and reset the previous instance to default, or cancel?",
+        );
 
-      expect(conflictDialog.open).toBe(false);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      const retryBody = JSON.parse(fetchMock.mock.calls[1][1].body as string);
-      expect(retryBody.confirm_replace).toBe(true);
-      expect(retryBody.user_email_hash).toMatch(/^[0-9a-f]{64}$/);
-      expect(retryBody.device_activation_hash).toMatch(/^[0-9a-f]{64}$/);
-      expect((document.getElementById("office-admin-lock-notice") as HTMLElement).hidden).toBe(false);
-      expect((document.getElementById("office-manager-form") as HTMLElement).hidden).toBe(true);
-      expect(document.getElementById("office-unpair-btn")).toBeNull();
+        // Confirm replacement -> closes dialog, retries with confirm_replace: true, and activates admin lock
+        (document.getElementById("pairing-conflict-confirm") as HTMLButtonElement).click();
+        await new Promise((r) => setTimeout(r, 60));
+
+        expect(conflictDialog.open).toBe(false);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const [redeemUrl, redeemInit] = fetchMock.mock.calls[1];
+        expect(redeemUrl).toBe(`${SUPABASE_URL}/functions/v1/pairing-code-redeem`);
+        const retryBody = JSON.parse(redeemInit.body as string);
+        expect(retryBody.confirm_replace).toBe(true);
+        expect(retryBody.user_email_hash).toMatch(/^[0-9a-f]{64}$/);
+        expect(retryBody.device_activation_hash).toMatch(/^[0-9a-f]{64}$/);
+        expect((document.getElementById("office-admin-lock-notice") as HTMLElement).hidden).toBe(false);
+        expect((document.getElementById("office-manager-form") as HTMLElement).hidden).toBe(true);
+        expect(document.getElementById("office-unpair-btn")).toBeNull();
+      } finally {
+        configMod.TRUSTED_POLICY_PUBLIC_KEY_JWK.x = prevX;
+      }
 
       // Ensure helper buildUninstallSignalUrl returns null for insecure HTTP
       expect(

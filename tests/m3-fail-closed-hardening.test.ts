@@ -44,7 +44,6 @@ import {
 import {
   FAIL_CLOSED_ENTERPRISE_POLICY,
   NO_ENTERPRISE_POLICY,
-  STORAGE_KEY_COORDINATOR_POLICY,
   STORAGE_KEY_MANAGED_POLICY,
   loadEnterprisePolicy,
   parseEnterprisePolicy,
@@ -414,7 +413,7 @@ describe("M3 Fail-Closed Security Hardening", () => {
   });
 
   describe("4. EnterprisePolicy Re-Verification, Ownership Enforcement, Unlock & Drift", () => {
-    it("re-verifies gw_applied_managed_policy and rejects unsigned gw_coordinator_policy", async () => {
+    it("re-verifies gw_applied_managed_policy and fails closed without a valid enrollment/signature", async () => {
       const pair = await generateEd25519PolicyKeyPair();
       const rules: PolicyRule[] = [];
       const settings = {
@@ -454,11 +453,11 @@ describe("M3 Fail-Closed Security Hardening", () => {
       vi.stubGlobal("chrome", cleanMock.chromeMock);
       expect(await loadEnterprisePolicy()).toEqual(NO_ENTERPRISE_POLICY);
 
-      // Unsigned gw_coordinator_policy -> FAIL_CLOSED_ENTERPRISE_POLICY
-      const coordMock = createChromeStorageMock({
-        [STORAGE_KEY_COORDINATOR_POLICY]: { protectionMode: "off", userCanDisable: true },
+      // Unenrolled / tampered gw_applied_managed_policy -> FAIL_CLOSED_ENTERPRISE_POLICY
+      const unsignedMock = createChromeStorageMock({
+        [STORAGE_KEY_MANAGED_POLICY]: { protectionMode: "off", userCanDisable: true },
       });
-      vi.stubGlobal("chrome", coordMock.chromeMock);
+      vi.stubGlobal("chrome", unsignedMock.chromeMock);
       expect(await loadEnterprisePolicy()).toEqual(FAIL_CLOSED_ENTERPRISE_POLICY);
 
       // Valid gw_applied_managed_policy with unconfigured default trust key -> FAIL_CLOSED
@@ -658,10 +657,10 @@ describe("M3 Fail-Closed Security Hardening", () => {
   });
 
   describe("6. Content PasteGuard Paired Policy Enforcement", () => {
-    it("fails closed in pasteGuard when unsigned gw_coordinator_policy or unverified gw_applied_managed_policy is present", async () => {
+    it("fails closed in pasteGuard when unverified gw_applied_managed_policy is present", async () => {
       const { chromeMock } = createChromeStorageMock({
         settings: { ...DEFAULT_SETTINGS, protectionMode: "off", pasteGuardEnabled: false },
-        [STORAGE_KEY_COORDINATOR_POLICY]: { protectionMode: "off", userCanDisable: true },
+        [STORAGE_KEY_MANAGED_POLICY]: { protectionMode: "off", userCanDisable: true },
       });
       vi.stubGlobal("chrome", chromeMock);
 

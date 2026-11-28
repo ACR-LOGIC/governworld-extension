@@ -322,7 +322,7 @@ export type PopupMessage =
     }
   | { type: "POPUP_MANAGEMENT_UNENROLL"; requestId: string }
   | { type: "POPUP_SYNC_MANAGED_POLICY"; requestId: string; force?: boolean }
-  | { type: "SUPABASE_PAIR_REDEEM"; requestId: string; code: string }
+  | { type: "SUPABASE_PAIR_REDEEM"; requestId: string; code: string; email?: string; confirmReplace?: boolean }
   | { type: "SUPABASE_PAIR_STATUS"; requestId: string }
   | { type: "SUPABASE_PAIR_UNPAIR"; requestId: string }
   | { type: "SUPABASE_POLICY_SYNC"; requestId: string; force?: boolean };
@@ -703,6 +703,8 @@ export type PopupFromWorker =
       seatId?: string;
       unlocked?: boolean;
       policyVersion?: number;
+      conflict?: boolean;
+      browserFamily?: string;
       error?: string;
     }
   | {

@@ -897,7 +897,7 @@
             <button id="office-pair-start-btn" class="btn btn--primary btn--sm" type="button" data-i18n="profile_pair_extension">Pair Extension</button>
             <div id="office-manager-form" class="office-card__form" hidden>
               <input id="office-pairing-email-input" class="office-card__input office-card__input--email" type="email" autocomplete="email" aria-label="Work email (for email-bound token)" placeholder="Work email (for email-bound token)" />
-              <input id="office-pairing-input" class="office-card__input" type="text" maxlength="8" aria-label="6- or 8-digit Pairing Token" placeholder="6- or 8-digit Pairing Token" />
+              <input id="office-pairing-input" class="office-card__input" type="text" inputmode="numeric" maxlength="8" aria-label="8-digit Pairing Code" placeholder="8-digit Pairing Code" />
               <div class="office-card__actions">
                 <button id="office-pair-btn" class="btn btn--primary btn--sm" type="button">Pair with Office Manager</button>
               </div>
@@ -1431,7 +1431,7 @@
               </div>
               <div id="guide-local-mode" class="guide-card">
                 <h4 data-i18n="guide-local-mode">Local Mode</h4>
-                <p class="footnote">Fresh installs boot in standalone <code>LOCAL</code> mode with zero network connections, zero alarms, and zero heartbeats. Page text and documents stay on this device. Only if you opt into organizational <code>MANAGE</code> pairing (via 6-digit code or OS policy) does the extension pull signed policies, lock admin security baselines while leaving accessibility settings editable, and run 15-minute metadata-only health checks.</p>
+                <p class="footnote">Fresh installs boot in standalone <code>LOCAL</code> mode with zero network connections, zero alarms, and zero heartbeats. Page text and documents stay on this device. Only if you opt into organizational <code>MANAGE</code> pairing (via an 8-digit Supabase pairing code or OS policy) does the extension pull signed policies, lock admin security baselines while leaving accessibility settings editable, and run 15-minute metadata-only health checks.</p>
               </div>
               <div id="guide-page-scan" class="guide-card">
                 <h4 data-i18n="guide-page-scan">Page Scan — How to Scan a Webpage</h4>
