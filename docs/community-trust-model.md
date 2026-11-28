@@ -1,8 +1,8 @@
 # Community rule trust model
 
-**Status: rule submission live (capability-gated + pre-send screened); rule-pack retrieval still stubbed.**
+**Status: community rules removed November 28, 2026 (sharing lives outside the product); Share Rule gateway submission remains live.**
 
-Community rule **submission** (`POPUP_API_SUBMIT_LOGIC` -> `submitLogic` in `src/api/submissions.ts`) is live for workspaces with the `logic_submission` gateway capability, and runs a fail-closed local detector screen (`screenSubmissionPayload`) across `rule_name`, `pattern`, `cues`, and `description` before any outbound POST. Community rule-pack **retrieval** (`POPUP_COMMUNITY_FETCH_COMMUNITY_RULES`) remains stubbed off in the service worker and returns an error (`src/service-worker/index.ts`). Nothing is downloaded from community packs until the trust decisions below are completed.
+Community rule **submission** (`POPUP_API_SUBMIT_LOGIC` -> `submitLogic` in `src/api/submissions.ts`) is live for workspaces with the `logic_submission` gateway capability, and runs a fail-closed local detector screen (`screenSubmissionPayload`) across `rule_name`, `pattern`, `cues`, and `description` before any outbound POST. Community rule-pack **retrieval** (`fetchCommunityRules()`) was removed on November 28, 2026, and community rule sharing lives outside the extension (`POPUP_COMMUNITY_FETCH_COMMUNITY_RULES` remains stubbed off with an error in `src/service-worker/index.ts`). Nothing is downloaded from community packs.
 
 ## 1. What an attacker gains by controlling a rule pack
 
@@ -295,12 +295,9 @@ published; a change is a new rule id.
   vendored, and OCR stays fail-closed on unbundled languages.
 - This document does not change the stubbed-off state of either community path.
 
-## 12. Contribution screener: known limits
+## 12. Share Rule screener notes (historical contribution screener removed)
 
-`screenContributionPayload()` exists to enforce PRIVACY.md's "your contribution
-is the logic, not the source data" promise. An independent review flagged
-"separator and normalisation gaps" without listing them, so they were then
-enumerated empirically. Nine were real and are now closed:
+`screenContributionPayload()` was removed on November 28, 2026 alongside `fetchCommunityRules()`; active rule sharing through the gateway (`POPUP_API_SUBMIT_LOGIC`) uses `screenSubmissionPayload()` in `src/api/submissions.ts`. Historical notes below document the identifier normalisation lessons that carried forward:
 
 - Dot- and slash-separated identifiers (`219.09.9999`, `219/09/9999`).
 - Non-breaking, thin, en, and em spaces and dashes as separators. `\s` already

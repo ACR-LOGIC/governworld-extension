@@ -97,7 +97,7 @@ The Extension also stores only the following non-content data:
 
 **Optional account linking.** The side panel can link the Extension to an existing GovernWorld workspace by storing the approved gateway origin locally and holding the `gw_` API key only in browser session storage after you paste it. The key is used only to request billing metadata and open the Stripe checkout. It is never used to transmit scan content, document bytes, or masked values. No account is created by the Extension — linking reuses the tenant the key already belongs to. Clearing the account removes the origin and session credential.
 
-**Community actions are disabled in this build.** The Extension does not currently create a local community account, fetch community rules from `community.governworld.acrlogic.com`, or submit rule contributions (`POPUP_COMMUNITY_CONTRIBUTE` and `POPUP_COMMUNITY_FETCH_COMMUNITY_RULES` return an explicit disabled error). A future enabled contribution flow would transmit only the rule specification and metadata — never source examples, page text, document bytes, page images, or account gateway credentials — and would require server authorization and recorded consent.
+**Community actions are removed / disabled in this build.** Community rule-pack retrieval (`fetchCommunityRules`) has been removed from the Extension, and community rule actions remain disabled (`POPUP_COMMUNITY_CONTRIBUTE` and `POPUP_COMMUNITY_FETCH_COMMUNITY_RULES` return an explicit disabled error). Community rule sharing lives outside the extension.
 
 ## 8. Local Storage
 
