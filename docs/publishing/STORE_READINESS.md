@@ -56,7 +56,7 @@ synthetic data only via `npm run capture:store`. Never capture real customer
 content.
 
 1. `01-protection-idle.png` — Redesigned Protection surface in standalone
-   `LOCAL` mode with live status pills, Scan trigger, and Document dropzone.
+   local mode with live status pills, Scan trigger, and Document dropzone.
 2. `02-findings-masked.png` — Page scan Compliance Risk Scorecard and findings
    list with masked previews before applying overlays.
 3. `03-page-masks-applied.png` — Synthetic fixture webpage with isolated Shadow
@@ -78,9 +78,9 @@ text, exactly 1280x800 PNG (`npm run capture:store` validates PNG IHDR).
       is justified in `PERMISSIONS.md` and named in `STORE_DESCRIPTION.md`.
 - [x] Single-purpose description aligned with actual behavior.
 - [x] Privacy policy updated (`PRIVACY.md` & `privacy.html`, versioned v2.1.0)
-      alongside `legal.html` Terms & Conditions (v2.0.0) reflecting `LOCAL` vs.
-      `MANAGE` modes and BSL 1.1 source-available licensing, with support contact
-      and published at the canonical URL.
+      alongside `legal.html` Terms & Conditions (v2.0.0) reflecting standalone
+      local operation and BSL 1.1 source-available licensing, with support
+      contact and published at the canonical URL.
 - [x] Permission justification drafted (`PERMISSIONS.md`).
 - [x] Listing description finalized in `STORE_DESCRIPTION.md` to match the
       enforced local-only behavior and current permissions.
@@ -165,9 +165,9 @@ cloud analysis exists.
 The side-panel **account linking** surface is a distinct, opt-in feature: it
 only stores a user-pasted gateway origin + API key for profile display and
 Stripe checkout of the extension add-on. It never sends scan content and does
-not enable cloud analysis. In `v0.5.0`, pairing is consolidated into a single
-**Office Manager Coordination** entry point under Settings → Profile & Account
-with a mandatory pre-pairing consent warning and administrator-only unpairing.
+not enable cloud analysis. Because `TRUSTED_POLICY_PUBLIC_KEY_JWK.x` is
+unconfigured (fail-closed default), managed mode is unavailable and this
+submission targets standalone local-only operation.
 
 ---
 
