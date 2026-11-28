@@ -20,7 +20,7 @@
 **GovernWorld Redaction** finds sensitive values in the visible text of the page you are viewing and in the PDF, image, and Word files you open, then lets you redact or mask them directly on your device:
 
 - **Scan on demand.** Nothing scans automatically. Open the popup or side panel and press **Scan this page** to analyze the visible text of the current tab.
-- **Local only — enforced.** Scanning, detection, OCR, and redaction all run on your device in default standalone `LOCAL` mode with zero network requests. Your page text and documents never leave your device, and the local pipeline has no network path at all. Optional organizational pairing (`MANAGE` mode via email-bound token or OS policy) synchronizes signed organization policies and lightweight health metadata only (never scan content), and optional account linking contacts GovernWorld for billing metadata only.
+- **Local only — enforced.** Scanning, detection, OCR, and redaction all run on your device in standalone local mode with zero network requests for page or document inspection. Your page text and documents never leave your device, and the local pipeline has no network path at all. Optional workspace billing linking contacts GovernWorld for subscription metadata only.
 - **Review, then act.** Findings are listed with masked previews (for example, `phone: ***-***-1234`). Choose what to cover.
 - **Temporary page masks.** Masks are an on-screen overlay only. They do not change or store anything on the website you are viewing.
 - **Preset policies.** 10 compliance presets — Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS, India DPDP, Australia Privacy, Brazil LGPD, and Developer (API keys & secrets) — auto-select the categories they cover across 24 detection categories.
@@ -44,12 +44,12 @@ Every permission declared in `manifest.json` is strictly required for core local
 | `offscreen` | Required to execute CPU-intensive local OCR extraction (Tesseract.js) and PDF canvas rendering in an isolated offscreen context without stalling UI responsiveness. |
 | `sidePanel` | Required to provide a persistent side panel interface (`Alt+Shift+P`) for document scanning, live wizard rule creation, and in-depth instruction viewing. |
 | `contextMenus` | Required to add context menu entries — "Open GovernWorld Side Panel", "Scan page for sensitive data", "Redact selection to clipboard", and "Mask selected text" — so users can open the workspace or trigger user-initiated actions directly from a right-click. The selection/page scan entries are created only while the setting is enabled and are removed when it is disabled, and each runs the existing click-to-scan path with on-screen confirmation. |
-| `alarms` | Required to schedule periodic lightweight compliance status checks and policy synchronization strictly when an employee explicitly pairs the extension in organizational `MANAGE` mode. Completely inactive with zero network calls in default standalone `LOCAL` mode. |
+| `alarms` | Reserved alarm API; completely inactive with zero scheduled alarms and zero network requests in this standalone local-only release. |
 | `notifications` *(optional)* | Requested only if the user explicitly opts into a desktop notification when a scan finds sensitive data. |
 | `http://*/*`, `https://*/*` *(optional host access)* | Requested only if the user switches the always-on paste mode on, so it can guard pages on every visited site. The default this-tab mode needs no site access. Revoking the grant stops always-on coverage. |
 
 ### Host Permissions Justification
-- **Pinned Supabase pairing & management origin (`https://lkgcehdwasewwoieyoip.supabase.co/*`):** Declared in `host_permissions` solely as the pairing origin for optional organizational `MANAGE` mode (8-digit email-bound pairing redemption, Ed25519-signed policy delivery, closed-schema heartbeats, and uninstall status checks). Completely unused with zero network requests in default standalone `LOCAL` mode; no broad or wildcard install-time site access is declared.
+- **Pinned Supabase pairing origin (`https://lkgcehdwasewwoieyoip.supabase.co/*`):** Declared in `host_permissions` as the pinned 8-digit Supabase pairing origin (replacing the removed coordinator endpoint); completely inactive with zero network requests in this standalone local-only submission while the policy-signing key remains unconfigured (fail-closed default), and zero broad or wildcard install-time site access is declared.
 - **Runtime site access (`http://*/*`, `https://*/*` via `optional_host_permissions`):** Granted only if the user explicitly enables Always-On Paste Shield across websites.
 
 ---
@@ -58,7 +58,7 @@ Every permission declared in `manifest.json` is strictly required for core local
 
 - **Single Purpose:** Provide local-first detection and redaction of sensitive data in web pages and local files.
 - **Remote Code:** The extension does NOT execute remote code or download scripts dynamically. All scripts and WebAssembly modules are bundled locally within the extension.
-- **Data Collection:** In standalone `LOCAL` mode (default on install), the extension makes zero network requests and collects **NO user data, NO page content, and NO document bytes**. Your page text and documents never leave your device.
+- **Data Collection:** This local-only build makes zero background network requests and collects **NO user data, NO page content, and NO document bytes**. Your page text and documents never leave your device.
 
 ### Data Use Disclosure Table
 
@@ -67,7 +67,6 @@ Every permission declared in `manifest.json` is strictly required for core local
 | Website content / page text | No | Never (page text and documents never leave this device) | Local detection & redaction only | No |
 | Personally identifiable info / Health info / Financial info (scanned content) | No | Never | Local on-device detection & redaction | No |
 | Web history / browsing activity | No | Never | N/A | No |
-| Optional enterprise pairing metadata (`MANAGE` mode only) | When explicitly paired | Only email hash, browser family enum, device activation hash, policy version, and status enum | Single-seat licensing & compliance health status | No (pinned coordinator backend only) |
 | Optional billing / gateway account link | When explicitly linked | Gateway auth / license tier metadata | Account status verification | User-configured gateway only |
 
 **Data Use Certification:**
@@ -77,12 +76,11 @@ Every permission declared in `manifest.json` is strictly required for core local
 
 In accordance with Chrome Web Store Developer Program Policies (Limited Use and Data Minimization requirements):
 
-1. **Manifest Alignment:** Install-time `host_permissions` is pinned strictly to the optional enterprise coordinator origin (`https://lkgcehdwasewwoieyoip.supabase.co/*`) with zero install-time site access to web pages. `activeTab` grants ephemeral page access solely upon explicit user interaction, and `http://*/*` + `https://*/*` remain optional runtime grants for always-on paste coverage. All code and WebAssembly binaries (pdf.js, Tesseract.js) are strictly bundled locally within the extension.
+1. **Manifest Alignment:** Install-time `host_permissions` contains only `https://lkgcehdwasewwoieyoip.supabase.co/*` (inactive with zero traffic in this local-only build) and zero install-time site access to web pages. `activeTab` grants ephemeral page access solely upon explicit user interaction, and `http://*/*` + `https://*/*` remain optional runtime grants for always-on paste coverage. All code and WebAssembly binaries (pdf.js, Tesseract.js) are strictly bundled locally within the extension.
 2. **Developer Dashboard Privacy Practices:** 
-   - **Local Page & Document Processing:** Not collected, not transmitted. Executed locally on the user's CPU/GPU without cloud transmission.
-   - **Optional Organizational Pairing (`MANAGE` Mode):** Disabled by default. Only after explicit pairing with an organization pairing code or OS-managed policy does the extension synchronize signed policy JSON envelopes and emit lightweight status checks (device UUID, browser metadata, extension/policy versions, timestamp, health status). Browsing history, visited URLs, search queries, page text, credentials, chats, and personal files are never transmitted.
-   - **Optional Account / Cloud Integration:** Disabled by default. If explicitly configured by the user, only billing tier metadata and authentication tokens are transmitted over TLS to the user-specified gateway origin. No scanned text or document bytes are ever included.
-   - **Community Packs:** Disabled by default. No outgoing tracking.
+   - **Local Page & Document Processing:** Not collected, not transmitted. Executed locally on-device without cloud transmission.
+   - **Optional Account / Billing Integration:** Disabled by default. If explicitly configured by the user, only billing tier metadata and authentication tokens are transmitted over TLS to the user-specified gateway origin. No scanned text or document bytes are ever included.
+   - **Community Packs:** Disabled / removed. No outgoing tracking.
    - **Audit Logs:** Stored locally in browser storage with ECDSA digital signature and SHA-256 hash chaining; exported only when the user explicitly clicks "Export Audit Log".
 3. **Hosted Privacy Policy Alignment:** Matches `PRIVACY.md` and the hosted notice at `https://governworld.acrlogic.com/chrome-extension-privacy`. Packaged as `privacy.html` in the extension.
 
@@ -90,19 +88,15 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 
 ## 4. Version History
 
-- **0.5.0 (2026-11-28):** Single-entry Office Manager pairing, non-reversible admin lock, telemetry isolation, dual-state health detection, and multi-browser single-seat licensing release.
-  - Consolidated organizational pairing into single-entry Office Manager Coordination (Settings → Profile & Account) with a mandatory pre-pairing administrator-lock consent dialog (`#pairing-consent-dialog`) and non-reversible post-pairing enforcement (admin-only revocation).
-  - Added dedicated isolated telemetry worker (`telemetry-worker.js`) enforcing a closed-schema payload (status enums, UTC timestamps, browser family enum, and policy version/integrity hashes only).
-  - Added dual-state lifecycle detection distinguishing active Online heartbeats, clean-shutdown Offline state, and Uninstalled / Terminated uninstall signals.
-  - Implemented 1-user = 1-seat multi-browser licensing across distinct browser families with email-bound pairing tokens, duplicate-browser conflict resolution, per-feature admin "Unlock for User" delegation, and fail-closed local continuity on lapsed subscriptions.
+- **0.5.0 (2026-11-28):** UI consolidation, telemetry isolation architecture, 8-digit Supabase pairing client scaffolding, and MV3 reliability release (submitted as standalone local-only).
+  - Consolidated account & settings navigation and added a non-bypassable consent gate (`#pairing-consent-dialog`).
+  - Replaced the removed coordinator flow with the 8-digit Supabase pairing client targeting `https://lkgcehdwasewwoieyoip.supabase.co/*` and added isolated telemetry schema validation (`telemetry-worker.js`), keeping signed policy enforcement fail-closed and inactive while no production signing key is configured.
   - Hardened Manifest V3 service-worker user-gesture preservation for optional notification permission requests, single-flight offscreen document creation locking, batched overlay rendering, and context-menu feedback + side panel triggers.
-- **0.4.0 (2026-11-19):** Post-pairing governance, UI/UX redesign, and structured name enrichment release.
-  - Added pairing-gated lightweight heartbeat service (`src/service-worker/heartbeatService.ts`) using `chrome.alarms`, strictly inactive in standalone `LOCAL` mode.
-  - Wired Office Manager pairing flow to persistent `ManagementEnrollment` and locked admin-mandated policy controls while preserving employee accessibility accommodations (superseded by the 8-digit Supabase pairing flow at `https://lkgcehdwasewwoieyoip.supabase.co/*`).
+- **0.4.0 (2026-11-19):** UI/UX redesign and structured name enrichment release.
   - Shipped popup and sidepanel UI/UX redesign with circular Profile Avatar Popover, honest live protection status strips, first-run onboarding card, and full 7-language parity.
   - Added census-backed structured name parsing and enrichment (`Finding.parsedName`) across detection and exports.
   - Resolved CodeQL alerts and updated dependencies cleanly.
-- **0.3.0 (2026-11-09):** Enterprise managed policy, operating modes (`LOCAL` vs. `MANAGE`), Ed25519 signature verification, anti-rollback protection, and 3-tier setting ownership enforcement.
+- **0.3.0 (2026-11-09):** Local fail-closed enterprise policy schema & Ed25519 verification scaffolding, 3-tier setting ownership, and local audit protections.
 - **0.2.0 (2026-11-08):** Explainable compliance scoring, AI leakage prevention, and clinical SOAP intelligence release.
   - Implemented the GovernWorld Explainable Compliance Scorecard (0–100 Risk Formula v1) with deterministic factors: Base Sensitivity, Destination Risk, Action Risk, Volume Risk, and Confidence Modifier.
   - Added HIPAA Combination Rules (e.g. `Patient Name + DOB`, `Patient Name + MRN`, `MRN + DOB + Diagnosis`, and `Complete Patient Profile`).
