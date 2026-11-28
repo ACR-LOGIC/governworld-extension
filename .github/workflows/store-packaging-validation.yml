@@ -1,0 +1,158 @@
+# Store Packaging Validation (DRAFT — not yet in the repo)
+#
+# Purpose: prove, on every PR, that the exact Chrome build about to be
+# packaged is submittable to the Chrome Web Store — before any release tag
+# is cut. This is the check that .github/workflows/release.yml does NOT run
+# on PRs today: release.yml only verifies the packaged zip on tags / manual
+# dispatch, and ci.yml validates source + built manifest but never zips or
+# scans the built bundle for remote code.
+#
+# What this workflow ADDS over ci.yml (do not duplicate ci.yml):
+#   1. Runs the store-focused test files explicitly so the check is visible
+#      by name: tests/store-readiness.test.ts (every manifest permission
+#      justified in PERMISSIONS.md / STORE_DESCRIPTION.md /
+#      CHROMEWEBSTORE.md; no blanket permissions; single canonical privacy
+#      URL; no open source wording; name/description within store limits),
+#      tests/dist-manifest.test.ts, tests/offline-assets.test.ts,
+#      tests/mv3-compliance.test.ts (no eval / new Function in source).
+#   2. Validates the BUILT dist/manifest.json (MV3, version == package.json,
+#      all four icons exist in dist/icons/, no disallowed keys).
+#   3. Scans the BUILT dist/*.js bundles for remote-code patterns
+#      (eval, new Function, remote script/import URLs). The source-level
+#      scan already exists in tests/mv3-compliance.test.ts; this one catches
+#      anything a dependency or the bundler introduces into the shipped
+#      artifact.
+#   4. Packages the Chrome zip exactly the way release.yml does and runs
+#      scripts/verify-release-zip.mjs --check-only on it.
+#
+# First-run note: esbuild bundles vendored pdf.js / Tesseract code into the
+# same dist/*.js files (see build.mjs). If a future dependency introduces a
+# matching string, the scan step fails with the matching lines printed — add
+# a narrow, commented exclusion for that exact vendored string. Do not widen
+# the patterns or skip the step.
+#
+# This workflow creates no release and submits nothing to any store.
+
+name: Store Packaging Validation
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-store-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Node 20 reached end-of-life on 2026-04-30. pdfjs-dist 6 requires
+          # >=22.13. Node 24 is Active LTS, supported until 2028-04-30.
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Verify Single-Source Version Parity
+        run: npm run sync:version:check
+
+      - name: Build Extension (Chromium)
+        run: npm run build
+
+      - name: Run Store-Readiness Tests
+        run: npx vitest run tests/store-readiness.test.ts tests/dist-manifest.test.ts tests/offline-assets.test.ts tests/mv3-compliance.test.ts
+
+      - name: Validate Built Manifest
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const manifest = JSON.parse(fs.readFileSync("dist/manifest.json", "utf8"));
+            const fail = (msg) => { console.error("FAIL: " + msg); process.exit(1); };
+            if (manifest.manifest_version !== 3) fail("dist manifest is not MV3");
+            if (manifest.version !== pkg.version) fail(`dist manifest version ${manifest.version} != package.json ${pkg.version}`);
+            if (typeof manifest.description !== "string" || manifest.description.length > 132) fail("dist manifest description missing or over the 132-character store limit");
+            for (const size of ["16", "32", "48", "128"]) {
+              const icon = manifest.icons && manifest.icons[size];
+              if (!icon) fail(`dist manifest is missing icon size ${size}`);
+              if (!fs.existsSync("dist/" + icon)) fail(`dist is missing icon file ${icon}`);
+            }
+            const disallowed = ["browser_action", "page_action", "update_url"];
+            for (const key of disallowed) {
+              if (key in manifest) fail(`dist manifest declares disallowed key ${key}`);
+            }
+            if (manifest.background && manifest.background.scripts) fail("dist manifest uses MV2 background.scripts");
+            const csp = (manifest.content_security_policy && manifest.content_security_policy.extension_pages) || "";
+            if (/https?:\/\//.test(csp)) fail("dist manifest CSP references a remote origin");
+            console.log(`OK: dist manifest MV3, version ${manifest.version}, icons 16/32/48/128 present, no disallowed keys`);
+          '
+
+      - name: Scan Built Bundles For Remote Code
+        run: |
+          echo "Scanning dist/*.js for eval / new Function / remote script & import URLs"
+          node --input-type=module - <<'EOF'
+          import fs from "node:fs";
+          import path from "node:path";
+
+          const pattern = /\beval\s*\(|\bnew\s+Function\s*\(|import\s*\(\s*['"]https?:|<script[^>]+src\s*=\s*['"]https?:/g;
+
+          // Exact vendored matches inside dist/offscreen.js (checked per-match, never whole-line,
+          // because minified chunks can exceed 100 KB on a single line).
+          const VENDORED_OFFSCREEN_EXCLUSIONS = [
+            {
+              // underscore (_.template, bundled via mammoth DOCX parser; unused by GovernWorld)
+              snippet: 'try{s=new Function(o,"_",a)}catch(u){throw u.source=a,u}',
+            },
+            {
+              // setimmediate polyfill (string-callback branch, bundled via mammoth/jszip; unused by GovernWorld)
+              snippet: 'typeof v!="function"&&(v=new Function(""+v))',
+            },
+          ];
+
+          const files = fs.readdirSync("dist").filter((f) => f.endsWith(".js")).sort();
+          let unexpected = 0;
+          let excluded = 0;
+
+          for (const file of files) {
+            const fullPath = path.join("dist", file);
+            const content = fs.readFileSync(fullPath, "utf8");
+            for (const m of content.matchAll(pattern)) {
+              const idx = m.index ?? 0;
+              const win = content.slice(Math.max(0, idx - 40), idx + m[0].length + 60);
+              if (file === "offscreen.js" && VENDORED_OFFSCREEN_EXCLUSIONS.some((v) => win.includes(v.snippet))) {
+                excluded += 1;
+                continue;
+              }
+              const line = content.slice(0, idx).split("\n").length;
+              const snippet = content.slice(Math.max(0, idx - 40), idx + m[0].length + 80).replace(/\r?\n/g, "\\n");
+              console.error(`dist/${file}:${line}:${snippet}`);
+              unexpected += 1;
+            }
+          }
+
+          if (unexpected > 0) {
+            console.error("::error::Remote-code pattern found in a built bundle (see matches above). If the match is vendored library code, add a narrow commented exclusion for that exact string — do not widen the patterns.");
+            process.exit(1);
+          }
+
+          console.log(`OK: no unexpected remote-code patterns in built bundles (${excluded} exact vendored offscreen.js exclusions matched)`);
+          EOF
+
+      - name: Package Chrome Zip (same layout as release.yml)
+        run: |
+          (cd dist && zip -r -q "../store-chrome.zip" .)
+          ls -la store-chrome.zip
+          sha256sum store-chrome.zip
+
+      - name: Verify Packaged Zip Structure
+        run: node scripts/verify-release-zip.mjs store-chrome.zip --check-only

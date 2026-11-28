@@ -1,0 +1,135 @@
+# Store Zip Artifact (DRAFT — not yet in the repo)
+#
+# Purpose: on every PR, build the exact Chrome, Firefox, and Safari-handoff
+# zips a reviewer or the store submission would use, verify the Chrome zip,
+# and keep the zips as downloadable workflow artifacts for 30 days. This
+# closes the gap where today the only packaged zips are produced by
+# .github/workflows/release.yml on tags / manual dispatch — so a PR can merge
+# without anyone ever having seen the shippable artifact.
+#
+# Mirrors release.yml exactly for the packaging steps (same build scripts,
+# same zip commands, same checksum file, same verify-release-zip call) so
+# the PR artifact and the release artifact cannot drift apart.
+#
+# Notes:
+#   - Safari: npm run build:safari produces dist-safari/, the complete
+#     web-extension file set. This workflow zips it as a HANDOFF payload
+#     (governworld-safari-handoff-<sha>.zip, with docs/DEV-MODE-INSTALL.md
+#     staged as INSTALL.txt), mirroring scripts/make-browser-releases.mjs.
+#     It is a packaging input for xcrun safari-web-extension-packager or
+#     the App Store Connect web packager — NOT an installable Safari
+#     extension. The -handoff suffix and INSTALL.txt say so explicitly.
+#     verify-release-zip.mjs is Chrome-specific and is NOT run on it; a
+#     structural check (manifest.json + icons + INSTALL.txt) runs instead.
+#   - No CRX in this workflow: nothing in the repo packs a .crx (no tool,
+#     no script, no npm dependency). The v0.5.0 release's .crx asset was
+#     packed and uploaded by hand and its hash is not in SHA256SUMS.txt.
+#     Packing a CRX needs a publisher signing key (Andres-owned, stored as
+#     a GitHub secret) — see the README and the store-readiness directive
+#     Part 5. Do not fake a CRX step here.
+#   - This workflow creates NO GitHub Release and submits NOTHING to any
+#     store. Tagged releases stay owned by release.yml.
+#   - The local equivalent is npm run release:zip <reviewed-commit-sha>
+#     (scripts/make-release.mjs), which refuses dirty trees and un-reviewed
+#     HEAD. In CI the checkout is clean and github.sha is the reviewed head.
+#   - actions/upload-artifact is referenced by version tag below. Pin it to
+#     a commit SHA before merging, per the repo convention (ci.yml and
+#     release.yml pin checkout and setup-node by SHA).
+
+name: Store Zip Artifact
+
+on:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-store-zips:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Node 20 reached end-of-life on 2026-04-30. pdfjs-dist 6 requires
+          # >=22.13. Node 24 is Active LTS, supported until 2028-04-30.
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: TypeScript Typecheck
+        run: npm run typecheck
+
+      - name: ESLint Security Linter
+        run: npm run lint:security
+
+      - name: Verify Single-Source Version Parity
+        run: npm run sync:version:check
+
+      - name: Build Extension (Chromium)
+        run: npm run build
+
+      - name: Run Test Suite
+        run: npm test
+
+      - name: Build Extension (Firefox)
+        run: npm run build:firefox
+
+      - name: Build Extension Payload (Safari)
+        run: npm run build:safari
+
+      - name: Verify Release Digests
+        run: npm run verify:digests
+
+      - name: Package Multi-Browser Releases
+        id: package
+        env:
+          RELEASE_TAG: ${{ github.sha }}
+        run: |
+          mkdir -p artifacts
+          (cd dist && zip -r -q "../artifacts/governworld-chrome-${RELEASE_TAG}.zip" .)
+          (cd dist-firefox && zip -r -q "../artifacts/governworld-firefox-${RELEASE_TAG}.zip" .)
+          cp docs/DEV-MODE-INSTALL.md dist-safari/INSTALL.txt
+          (cd dist-safari && zip -r -q "../artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip" .)
+          CHROMIUM_ZIP="artifacts/governworld-chrome-${RELEASE_TAG}.zip"
+          FIREFOX_ZIP="artifacts/governworld-firefox-${RELEASE_TAG}.zip"
+          SAFARI_ZIP="artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip"
+          echo "chromium_zip=$CHROMIUM_ZIP" >> "$GITHUB_OUTPUT"
+          echo "firefox_zip=$FIREFOX_ZIP" >> "$GITHUB_OUTPUT"
+          echo "safari_zip=$SAFARI_ZIP" >> "$GITHUB_OUTPUT"
+          sha256sum "$CHROMIUM_ZIP" "$FIREFOX_ZIP" "$SAFARI_ZIP" > artifacts/SHA256SUMS.txt
+          cat artifacts/SHA256SUMS.txt
+
+      - name: Verify Packaged Zip Structure
+        env:
+          CHROMIUM_ZIP: ${{ steps.package.outputs.chromium_zip }}
+        run: |
+          node scripts/verify-release-zip.mjs "$CHROMIUM_ZIP" --check-only
+
+      - name: Verify Safari Handoff Zip Structure
+        env:
+          SAFARI_ZIP: ${{ steps.package.outputs.safari_zip }}
+        run: |
+          unzip -l "$SAFARI_ZIP" | grep -q "manifest.json" || { echo "::error::Safari handoff zip is missing manifest.json"; exit 1; }
+          unzip -l "$SAFARI_ZIP" | grep -q "icons/icon-128.png" || { echo "::error::Safari handoff zip is missing icons/icon-128.png"; exit 1; }
+          unzip -l "$SAFARI_ZIP" | grep -q "INSTALL.txt" || { echo "::error::Safari handoff zip is missing INSTALL.txt"; exit 1; }
+          echo "OK: Safari handoff zip contains manifest.json, icons, INSTALL.txt"
+
+      - name: Upload Store Zips
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: governworld-store-zips-${{ github.sha }}
+          path: |
+            artifacts/governworld-chrome-${{ github.sha }}.zip
+            artifacts/governworld-firefox-${{ github.sha }}.zip
+            artifacts/governworld-safari-handoff-${{ github.sha }}.zip
+            artifacts/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error
