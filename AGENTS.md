@@ -49,9 +49,11 @@ This document outlines the engineering setup for the GovernWorld Chrome Extensio
 
 ### Publishing Documentation
 
+#### Repository Root
+- `CHROMEWEBSTORE.md`: Chrome Web Store submission guidelines
+
 #### docs/publishing/
 - `BROWSER_SUPPORT.md`: Browser support matrix and compatibility
-- `CHROMEWEBSTORE.md`: Chrome Web Store submission guidelines
 - `STORE_DESCRIPTION.md`: Store description and presentation
 - `STORE_READINESS.md`: Store readiness assessment
 
