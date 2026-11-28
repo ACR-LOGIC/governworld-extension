@@ -24,6 +24,7 @@
 //
 // Run: npm run build && node tests/image-photo-e2e.browser.test.mjs
 import { chromium } from '@playwright/test';
+import { browserChannelArgs } from '../scripts/browser-launch.mjs';
 import { readFileSync, existsSync, readdirSync, rmSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -69,6 +70,10 @@ mkdirSync(downloadDir, { recursive: true });
 
 const context = await chromium.launchPersistentContext(join(WORK, 'profile'), {
   headless: false,
+  // Same fallback as scripts/verify-browser.mjs: on machines where the
+  // Playwright CDN is blocked, GW_BROWSER_EXECUTABLE / GW_BROWSER_CHANNEL
+  // point at an installed browser instead of the bundled build.
+  ...browserChannelArgs(),
   // Playwright installs a browser-level download policy that routes every
   // download - including ones started through the chrome.downloads API from the
   // service worker - into downloadsPath. That is what lets the artifact be
@@ -175,9 +180,15 @@ try {
         // Stage into the same store the service worker reads, then prove the
         // bytes are actually durable before asking for a preview.
         let stored = 0;
+        // Open without a version: the product owns this database and is
+        // already at version 2 (src/shared/docDb.ts DB_VERSION). Opening
+        // with a hardcoded 1 throws VersionError once the extension has
+        // initialised the database. Without a version the existing database
+        // opens as-is, and a fresh one is created at version 1 with the
+        // upgrade handler below creating the store.
         for (let attempt = 0; attempt < 10 && stored === 0; attempt++) {
           const db = await new Promise((resolve, reject) => {
-            const req = indexedDB.open('governworld-redaction', 1);
+            const req = indexedDB.open('governworld-redaction');
             req.onupgradeneeded = () => {
               if (!req.result.objectStoreNames.contains('docfiles')) req.result.createObjectStore('docfiles');
             };
