@@ -100,11 +100,53 @@ jobs:
       - name: Scan Built Bundles For Remote Code
         run: |
           echo "Scanning dist/*.js for eval / new Function / remote script & import URLs"
-          if grep -RInE '\beval\s*\(|\bnew\s+Function\s*\(|import\s*\(\s*['\''"]https?:|<script[^>]+src\s*=\s*['\''"]https?:' dist/*.js; then
-            echo "::error::Remote-code pattern found in a built bundle (see matches above). If the match is vendored library code, add a narrow commented exclusion for that exact string — do not widen the patterns."
-            exit 1
-          fi
-          echo "OK: no remote-code patterns in built bundles"
+          node --input-type=module - <<'EOF'
+          import fs from "node:fs";
+          import path from "node:path";
+
+          const pattern = /\beval\s*\(|\bnew\s+Function\s*\(|import\s*\(\s*['"]https?:|<script[^>]+src\s*=\s*['"]https?:/g;
+
+          // Exact vendored matches inside dist/offscreen.js (checked per-match, never whole-line,
+          // because minified chunks can exceed 100 KB on a single line).
+          const VENDORED_OFFSCREEN_EXCLUSIONS = [
+            {
+              // underscore (_.template, bundled via mammoth DOCX parser; unused by GovernWorld)
+              snippet: 'try{s=new Function(o,"_",a)}catch(u){throw u.source=a,u}',
+            },
+            {
+              // setimmediate polyfill (string-callback branch, bundled via mammoth/jszip; unused by GovernWorld)
+              snippet: 'typeof v!="function"&&(v=new Function(""+v))',
+            },
+          ];
+
+          const files = fs.readdirSync("dist").filter((f) => f.endsWith(".js")).sort();
+          let unexpected = 0;
+          let excluded = 0;
+
+          for (const file of files) {
+            const fullPath = path.join("dist", file);
+            const content = fs.readFileSync(fullPath, "utf8");
+            for (const m of content.matchAll(pattern)) {
+              const idx = m.index ?? 0;
+              const win = content.slice(Math.max(0, idx - 40), idx + m[0].length + 60);
+              if (file === "offscreen.js" && VENDORED_OFFSCREEN_EXCLUSIONS.some((v) => win.includes(v.snippet))) {
+                excluded += 1;
+                continue;
+              }
+              const line = content.slice(0, idx).split("\n").length;
+              const snippet = content.slice(Math.max(0, idx - 40), idx + m[0].length + 80).replace(/\r?\n/g, "\\n");
+              console.error(`dist/${file}:${line}:${snippet}`);
+              unexpected += 1;
+            }
+          }
+
+          if (unexpected > 0) {
+            console.error("::error::Remote-code pattern found in a built bundle (see matches above). If the match is vendored library code, add a narrow commented exclusion for that exact string — do not widen the patterns.");
+            process.exit(1);
+          }
+
+          console.log(`OK: no unexpected remote-code patterns in built bundles (${excluded} exact vendored offscreen.js exclusions matched)`);
+          EOF
 
       - name: Package Chrome Zip (same layout as release.yml)
         run: |
