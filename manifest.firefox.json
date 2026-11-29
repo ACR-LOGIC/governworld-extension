@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "GovernWorld Redaction",
+  "name": "GovernWorld Data Authority",
   "version": "0.5.0",
   "description": "Local-first PII/PHI detection and redaction for pages and documents you choose to scan. Content stays on this device.",
   "browser_specific_settings": {
@@ -72,7 +72,7 @@
     }
   },
   "sidebar_action": {
-    "default_title": "GovernWorld Redaction",
+    "default_title": "GovernWorld Data Authority",
     "default_panel": "sidepanel.html",
     "default_icon": {
       "16": "icons/icon-16.png",

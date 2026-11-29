@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
-// Playwright demos for GovernWorld Redaction — run without extension load for quick buyer proof.
+// Playwright demos for GovernWorld Data Authority — run without extension load for quick buyer proof.
 // For full extension E2E (with persistent context + --load-extension), see tests/extension.e2e.spec.ts
 // Run: npx playwright test tests/playwright-demos.spec.ts --reporter=list
 // Screenshots: test-results/demo-*/
@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 const FIXTURE_HTML = readFileSync(join(import.meta.dirname, "fixtures/page.html"), "utf8");
 
-test.describe("GovernWorld Redaction — Playwright Demos (no extension required)", () => {
+test.describe("GovernWorld Data Authority — Playwright Demos (no extension required)", () => {
   // Demo 1: 5-minute local scan proof — synthetic PHI is present, hidden fields are ignored
   test("demo: 5-minute local scan — synthetic PHI present", async ({ page }) => {
     await page.setContent(FIXTURE_HTML);

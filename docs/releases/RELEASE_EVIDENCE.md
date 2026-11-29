@@ -1,4 +1,4 @@
-# GovernWorld Redaction — Release Evidence
+# GovernWorld Data Authority — Release Evidence
 
 Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 
@@ -111,7 +111,7 @@ Note that the `NOTES.md` files under `release/` are text documentation and are e
 
 ### Previous (superseded): Chrome Web Store release (`20df75a`; version 0.3.0)
 
-Official Chrome Web Store submission artifact for GovernWorld Redaction v0.3.0.
+Official Chrome Web Store submission artifact for GovernWorld Data Authority v0.3.0.
 
 | Field | Value |
 |---|---|
@@ -154,7 +154,7 @@ Per-browser release packaging for GovernWorld v0.3.0 across Chromium, Firefox, a
 
 ### Previous (superseded): Chrome Web Store release (`2597aec`; version 0.2.0)
 
-Official Chrome Web Store submission artifact for GovernWorld Redaction v0.2.0.
+Official Chrome Web Store submission artifact for GovernWorld Data Authority v0.2.0.
 
 | Field | Value |
 |---|---|

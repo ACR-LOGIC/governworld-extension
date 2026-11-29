@@ -12,7 +12,7 @@ describe("Cross-Browser Compatibility Gates (Chrome, Firefox, Edge, Safari, Brav
   describe("Chromium Ecosystem (Google Chrome, Microsoft Edge, Brave, Opera, Vivaldi, Arc)", () => {
     it("conforms to standard Manifest V3 specification", () => {
       expect(manifest.manifest_version).toBe(3);
-      expect(manifest.name).toBe("GovernWorld Redaction");
+      expect(manifest.name).toBe("GovernWorld Data Authority");
       expect(manifest.version).toBeDefined();
       expect(manifest.description).toBeDefined();
     });
