@@ -1,4 +1,4 @@
-# GovernWorld Redaction — Enterprise Deployment & Policy Guide
+# GovernWorld Data Authority — Enterprise Deployment & Policy Guide
 
 GovernWorld supports centralized enterprise policy management via `chrome.storage.managed` (`schema/policy.json`).
 
@@ -99,7 +99,7 @@ Create `/etc/opt/chrome/policies/managed/governworld_policy.json`:
 
 1. Navigate to **Devices > Chrome > Apps & extensions > Users & browsers**.
 2. Select target Organizational Unit (OU).
-3. Add GovernWorld Redaction by extension ID.
+3. Add GovernWorld Data Authority by extension ID.
 4. Set installation policy to **Force install** or **Force install + pin to browser toolbar**.
 5. In **Policy for extensions**, paste the JSON configuration:
 

@@ -1,4 +1,4 @@
-# GovernWorld Redaction — Chrome Web Store Readiness
+# GovernWorld Data Authority — Chrome Web Store Readiness
 
 Status of the store-submission materials for the local-first redaction
 extension. All user-facing copy uses **synthetic examples only**; no real
@@ -8,7 +8,7 @@ PII/PHI appears in screenshots, listing copy, or disclosures.
 
 ## Listing materials
 
-- **Name:** GovernWorld Redaction
+- **Name:** GovernWorld Data Authority
 - **Summary:** Local-first PII/PHI detection and redaction for pages and documents. On-device processing keeps your data private.
 - **Full description:** See `STORE_DESCRIPTION.md`.
 - **Category:** Productivity

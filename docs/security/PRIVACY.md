@@ -57,7 +57,7 @@ Local processing does not, by itself, constitute transmission of that content to
 
 ## 5. What the Extension Does
 
-GovernWorld Redaction scans the visible text on the web pages you choose to scan, and the PDF/image/Word documents you choose to open, to find sensitive values such as phone numbers, email addresses, credit-card-like numbers, API keys and secrets, and other identifiers. It also checks accessibility attributes (`aria-label`, `alt`, `placeholder`, `title`) on pages you scan, in report-only form.
+GovernWorld Data Authority scans the visible text on the web pages you choose to scan, and the PDF/image/Word documents you choose to open, to find sensitive values such as phone numbers, email addresses, credit-card-like numbers, API keys and secrets, and other identifiers. It also checks accessibility attributes (`aria-label`, `alt`, `placeholder`, `title`) on pages you scan, in report-only form.
 
 The Extension allows you to:
 

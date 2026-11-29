@@ -208,7 +208,7 @@ const page = `<!doctype html>
     <div class="mark-container">
       <img class="mark" src="data:image/png;base64,${emblemB64}" alt="GovernWorld Emblem" />
     </div>
-    <div class="brand-sub">GovernWorld Redaction</div>
+    <div class="brand-sub">GovernWorld Data Authority</div>
   </div>
 </body>
 </html>`;

@@ -327,7 +327,7 @@ GovernWorld Extension is engineered for high-assurance data privacy, but users m
 
 ## Local-First Architecture & Privacy Guarantees
 
-GovernWorld Redaction is built from the ground up on a **local-processing-by-default** security model:
+GovernWorld Data Authority is built from the ground up on a **local-processing-by-default** security model:
 
 ```mermaid
 flowchart TD

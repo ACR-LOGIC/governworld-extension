@@ -109,7 +109,7 @@ const page = `<!doctype html><html><head><meta charset="utf-8"><style>
     <div class="row">
       <img class="mark" src="data:image/png;base64,${emblemB64}" alt="" />
       <div>
-        <h1>GovernWorld Redaction</h1>
+        <h1>GovernWorld Data Authority</h1>
         <p class="sub">Detect &amp; redact PII, PHI, cards, and secrets on pages and documents — on your device.</p>
       </div>
     </div>
