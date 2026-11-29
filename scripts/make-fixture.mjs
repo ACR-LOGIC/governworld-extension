@@ -20,7 +20,7 @@ const lines = [
   "DISCHARGE SUMMARY",
   "",
   "Synthetic demonstration record. This is fictional discharge",
-  "paperwork generated for the GovernWorld Redaction demo.",
+  "paperwork generated for the GovernWorld Data Authority demo.",
   "",
   "Patient name: Jane Doe",
   "Date of birth: 1984-03-14",

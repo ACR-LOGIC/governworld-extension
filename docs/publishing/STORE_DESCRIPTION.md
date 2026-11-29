@@ -1,4 +1,4 @@
-# GovernWorld Redaction — Store Description
+# GovernWorld Data Authority — Store Description
 
 Draft listing copy for the Chrome Web Store. Uses synthetic examples only.
 Review before submission; final copy lives here until pasted into the store
@@ -12,7 +12,7 @@ viewing and the documents you open — processed locally on your device.
 
 ## Full description
 
-**GovernWorld Redaction** finds sensitive values in the visible text of the
+**GovernWorld Data Authority** finds sensitive values in the visible text of the
 page you are viewing and in the PDF, image, and Word files you open, then lets
 you cover them up:
 

@@ -2,7 +2,7 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * End-to-end integration spec for the GovernWorld Redaction extension.
+ * End-to-end integration spec for the GovernWorld Data Authority extension.
  *
  * Prerequisites:
  *  - Build the extension first: `npm run build` in apps/redaction-extension.

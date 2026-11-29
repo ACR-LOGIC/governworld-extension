@@ -1,7 +1,7 @@
-# Chrome Web Store Listing — GovernWorld Redaction
+# Chrome Web Store Listing — GovernWorld Data Authority
 
 > **Last Updated:** 2026-11-28  
-> **Extension Name:** GovernWorld Redaction  
+> **Extension Name:** GovernWorld Data Authority  
 > **Extension Version:** 0.5.0  
 > **Target Manifest Version:** Manifest V3  
 > **Status:** Ready for Submission
@@ -11,13 +11,13 @@
 ## 1. Store Listing Details
 
 ### Product Details
-- **Name:** GovernWorld Redaction
+- **Name:** GovernWorld Data Authority
 - **Summary (up to 132 chars):** Local-first PII/PHI detection and redaction for pages and documents. On-device processing keeps your data private.
 - **Category:** Productivity / Privacy & Security
 - **Language:** English (United States)
 
 ### Detailed Description
-**GovernWorld Redaction** finds sensitive values in the visible text of the page you are viewing and in the PDF, image, and Word files you open, then lets you redact or mask them directly on your device:
+**GovernWorld Data Authority** finds sensitive values in the visible text of the page you are viewing and in the PDF, image, and Word files you open, then lets you redact or mask them directly on your device:
 
 - **Scan on demand.** Nothing scans automatically. Open the popup or side panel and press **Scan this page** to analyze the visible text of the current tab.
 - **Local only — enforced.** Scanning, detection, OCR, and redaction all run on your device in standalone local mode with zero network requests for page or document inspection. Your page text and documents never leave your device, and the local pipeline has no network path at all. Optional workspace billing linking contacts GovernWorld for subscription metadata only.
