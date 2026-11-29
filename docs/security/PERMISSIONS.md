@@ -1,4 +1,4 @@
-# GovernWorld Redaction — Permission Justification
+# GovernWorld Data Authority — Permission Justification
 
 Chrome Web Store reviewers ask why an extension needs each permission. This
 document maps every permission in `manifest.json` to the exact feature that

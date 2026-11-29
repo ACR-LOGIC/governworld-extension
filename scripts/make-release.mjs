@@ -96,7 +96,7 @@ function sha256(file) {
 }
 const artifacts = [outZip, outTar].filter((f) => existsSync(f));
 const sums = [
-  `GovernWorld Redaction release ${shortSha}`,
+  `GovernWorld Data Authority release ${shortSha}`,
   `manifest version: ${JSON.parse(readFileSync(join(distDir, "manifest.json"), "utf8")).version}`,
   "",
   ...artifacts.map((f) => `${sha256(f)}  ${f.split(/[\\/]/).pop()}`),
