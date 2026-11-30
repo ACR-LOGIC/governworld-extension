@@ -22,7 +22,7 @@ import { build } from "esbuild";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { inputSwitchPolyfillPlugin } from "./lib/esbuild-plugins.mjs";
+import { inputSwitchPolyfillPlugin, tesseractOfflineOnlyPlugin } from "./lib/esbuild-plugins.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "dist-safari");
@@ -37,7 +37,7 @@ const common = {
   minify: true,
   target: "safari16",
   logLevel: "info",
-  plugins: [inputSwitchPolyfillPlugin()],
+  plugins: [inputSwitchPolyfillPlugin(), tesseractOfflineOnlyPlugin()],
 };
 
 const entries = [
