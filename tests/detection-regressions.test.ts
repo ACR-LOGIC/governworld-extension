@@ -502,4 +502,59 @@ describe("Evasion resistance: normalization is wired into detection", () => {
     expect(values("Patient Name: Jane Q Public", "possible_name")).toContain("Jane Q Public");
     expect(values("Name: Jane Synth", "possible_name")).toContain("Jane Synth");
   });
+
+  it("captures names when label and value are on adjacent lines (table cells)", () => {
+    // Regression: benchmark 2026-11-29 on commit 203e22e — the live-browser
+    // masking probe missed "Jane Doe" because the page puts the label in a
+    // <th> and the value in a <td>. The scanner joins text nodes with "\n",
+    // so the scan string is "Patient name\nJane Doe", and the label regex
+    // only accepted :, ., -, tab or | as the separator.
+    expect(values("Patient name\nJane Doe", "possible_name")).toContain("Jane Doe");
+    expect(values("Patient\nJane Doe", "possible_name")).toContain("Jane Doe");
+    expect(values("Full Name\nMary Jane Smith", "possible_name")).toContain("Mary Jane Smith");
+    expect(values("Patient name\r\nJane Doe", "possible_name")).toContain("Jane Doe");
+    expect(values("Patient name\n\nJane Doe", "possible_name")).toContain("Jane Doe");
+  });
+
+  it("captures the name in the full masking-fixture page text", () => {
+    // The exact combined text the scanner builds from the masking test page
+    // (one segment per text node, joined with "\n"): all seven values must
+    // be detected, including the name that was previously missed.
+    const page = [
+      "Synthetic Patient Record",
+      "Synthetic test page. Every value below is fictional test data for the GovernWorld masking check. No real patient data, no real personal information.",
+      "Patient name",
+      "Jane Doe",
+      "Date of birth",
+      "1984-03-14",
+      "Social Security number",
+      "219-09-9999",
+      "Medical record number",
+      "44219-A",
+      "Phone",
+      "(555) 234-5678",
+      "Email",
+      "test.user@example.test",
+      "Payment card",
+      "4111 1111 1111 1111",
+      "Control text with no sensitive values: the clinic opens at nine in the morning and closes at five in the afternoon.",
+    ].join("\n");
+    expect(values(page, "possible_name")).toContain("Jane Doe");
+    expect(values(page, "dob")).toContain("1984-03-14");
+    expect(values(page, "ssn")).toContain("219-09-9999");
+    expect(values(page, "medical_record_number")).toContain("44219-A");
+    expect(values(page, "phone")).toContain("(555) 234-5678");
+    expect(values(page, "email")).toContain("test.user@example.test");
+    expect(values(page, "payment_card")).toContain("4111 1111 1111 1111");
+  });
+
+  it("does not flag the first word of prose after a newline-separated label", () => {
+    // The single-token fallback must not run across a line break, or a label
+    // ending a line would flag whatever sentence follows it ("The") or a
+    // lone given name with no surname to anchor it ("Jane").
+    expect(
+      values("Patient name\nThe clinic opens at nine in the morning", "possible_name")
+    ).toEqual([]);
+    expect(values("Patient name\nJane", "possible_name")).toEqual([]);
+  });
 });
