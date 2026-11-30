@@ -13,8 +13,16 @@ import type { RawMatch } from "../detect.js";
 const NAME_LABEL_WORDS =
   "(?:possible\\s+name|patient(?:\\s+name)?|member(?:\\s+name)?|full\\s+name|name|provider|employee|customer|client|contact|attending\\s+physician|physician|doctor|clinician|guardian|subscriber|insured)";
 
+/**
+ * A label followed by its separator. The separator set includes a line break
+ * (`\r` / `\n`): the content script joins one text node per segment with
+ * "\n", so a label in one table cell and its value in the next arrive as
+ * adjacent lines ("Patient name\nJane Doe"), not "Patient name: Jane Doe".
+ * Without the line break here, table-form records — the shape real EHR
+ * pages use — never produced a possible_name finding at all.
+ */
 export const NAME_LABEL_RE = new RegExp(
-  `(?<=^|\\n)\\b${NAME_LABEL_WORDS}\\s*[:.\\-\\t|]\\s*(?=\\S)|(?<![\\w])\\b${NAME_LABEL_WORDS}\\s*[:.\\-\\t|]\\s*(?=\\S)`,
+  `(?<=^|\\n)\\b${NAME_LABEL_WORDS}\\s*[:.\\-\\t|\\r\\n]\\s*(?=\\S)|(?<![\\w])\\b${NAME_LABEL_WORDS}\\s*[:.\\-\\t|\\r\\n]\\s*(?=\\S)`,
   "gi",
 );
 
@@ -137,7 +145,14 @@ export function detectNames(text: string): RawMatch[] {
     const lineSlice = lineEnd === -1 ? rest : rest.slice(0, lineEnd);
 
     let nameMatch = lineSlice.match(NAME_RE);
-    if (!nameMatch) {
+    // Newline-separated label/value (table cells, see NAME_LABEL_RE): the
+    // label ends one line and the value starts the next. In that case require
+    // a multi-word name. The single-token fallback would flag the first word
+    // of whatever sentence follows the label ("Patient name\nThe clinic
+    // opens…" -> "The"), so it stays available only when label and value
+    // share a line ("Name: José", "Patient: Peña").
+    const newlineSeparated = /[\r\n]/.test(m[0]);
+    if (!nameMatch && !newlineSeparated) {
       const singleMatch = lineSlice.match(SINGLE_UNICODE_NAME_RE);
       if (singleMatch) {
         const candidate = singleMatch[0];
