@@ -22,8 +22,33 @@ ALTER TABLE public.heartbeat_state
   ADD COLUMN IF NOT EXISTS uninstalled_at timestamptz,
   ADD COLUMN IF NOT EXISTS policy_hash text;
 
+ALTER TABLE public.heartbeat_state
+  DROP CONSTRAINT IF EXISTS heartbeat_state_policy_status_check,
+  ADD CONSTRAINT heartbeat_state_policy_status_check
+    CHECK (policy_status IN ('compliant', 'out-of-date', 'locked_lapsed', 'unmanaged_default', 'error'));
+
+ALTER TABLE public.heartbeat_state
+  DROP CONSTRAINT IF EXISTS heartbeat_state_health_status_check,
+  ADD CONSTRAINT heartbeat_state_health_status_check
+    CHECK (health_status IN ('healthy', 'active', 'degraded', 'offline_clean'));
+
 ALTER TABLE internal.seat_sessions
   ADD COLUMN IF NOT EXISTS revocation_reason text;
+
+ALTER TABLE internal.seat_sessions
+  DROP CONSTRAINT IF EXISTS seat_sessions_seat_id_key;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'seat_sessions_seat_install_key'
+      AND conrelid = 'internal.seat_sessions'::regclass
+  ) THEN
+    ALTER TABLE internal.seat_sessions
+      ADD CONSTRAINT seat_sessions_seat_install_key UNIQUE (seat_id, installation_id);
+  END IF;
+END $$;
 
 -- 2. Per-browser-family instance table (1 user email = 1 seat; max 1 active instance per browser family).
 CREATE TABLE IF NOT EXISTS public.seat_browser_instances (
@@ -70,6 +95,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS seat_browser_instances_one_per_seat_browser_id
 CREATE UNIQUE INDEX IF NOT EXISTS seat_browser_instances_active_install_idx
   ON public.seat_browser_instances (installation_id)
   WHERE status = 'active';
+
+-- Non-partial FK covering indexes (prevents unindexed_foreign_keys advisor findings & seq scans on CASCADE).
+CREATE INDEX IF NOT EXISTS seat_browser_instances_organisation_id_idx
+  ON public.seat_browser_instances (organisation_id);
+
+CREATE INDEX IF NOT EXISTS seat_browser_instances_seat_id_idx
+  ON public.seat_browser_instances (seat_id);
 
 -- 3. Update internal.resolve_effective_policy to expose unlocked_features.
 CREATE OR REPLACE FUNCTION internal.resolve_effective_policy(p_seat_id uuid)
@@ -574,7 +606,7 @@ BEGIN
     NULL,
     NULL
   )
-  ON CONFLICT (seat_id) DO UPDATE SET
+  ON CONFLICT (seat_id, installation_id) DO UPDATE SET
     organisation_id = EXCLUDED.organisation_id,
     installation_id = EXCLUDED.installation_id,
     token_hash = EXCLUDED.token_hash,
@@ -841,7 +873,279 @@ BEGIN
 END;
 $$;
 
--- 7. Uninstall hook signal RPC + per-feature "Unlock for User" + subscription status RPCs.
+-- 7. Uninstall hook signal RPC + multi-browser session helpers + per-feature unlock + subscription status RPCs.
+CREATE OR REPLACE FUNCTION internal.verify_seat_session(p_token_hash text, p_installation_id text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_session internal.seat_sessions%ROWTYPE;
+  v_seat public.seats%ROWTYPE;
+  v_org public.organisations%ROWTYPE;
+BEGIN
+  PERFORM internal.require_service_role();
+
+  SELECT * INTO v_session
+  FROM internal.seat_sessions ss
+  WHERE ss.token_hash = p_token_hash;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  SELECT * INTO v_seat FROM public.seats WHERE id = v_session.seat_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  IF v_session.revoked_at IS NOT NULL OR v_seat.status = 'revoked' THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 403, 'status', 'revoked', 'error', 'Seat has been revoked');
+  END IF;
+
+  IF v_session.expires_at <= timezone('utc', now()) THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'expired', 'error', 'Session expired');
+  END IF;
+
+  IF v_seat.status <> 'paired'
+     OR v_session.installation_id IS DISTINCT FROM p_installation_id
+     OR NOT (
+       EXISTS (
+         SELECT 1 FROM public.seat_browser_instances sbi
+         WHERE sbi.seat_id = v_seat.id
+           AND sbi.installation_id = p_installation_id
+           AND sbi.status = 'active'
+       )
+       OR (
+         NOT EXISTS (SELECT 1 FROM public.seat_browser_instances sbi WHERE sbi.seat_id = v_seat.id)
+         AND v_seat.installation_id = p_installation_id
+       )
+     ) THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  SELECT * INTO v_org FROM public.organisations WHERE id = v_seat.organisation_id;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'seat_id', v_seat.id,
+    'organisation_id', v_org.id,
+    'organisation_name', v_org.name,
+    'installation_id', p_installation_id,
+    'unlocked', v_seat.unlocked,
+    'unlocked_features', COALESCE(v_seat.unlocked_features, '[]'::jsonb),
+    'policy_seq', v_org.policy_seq,
+    'token_generation', v_session.token_generation
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION internal.deliver_policy_for_seat(p_token_hash text, p_installation_id text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_session jsonb;
+  v_resolved jsonb;
+BEGIN
+  PERFORM internal.require_service_role();
+
+  v_session := internal.verify_seat_session(p_token_hash, p_installation_id);
+  IF NOT COALESCE((v_session ->> 'ok')::boolean, false) THEN
+    RETURN v_session;
+  END IF;
+
+  v_resolved := internal.resolve_effective_policy((v_session ->> 'seat_id')::uuid);
+  RETURN jsonb_build_object(
+    'ok', true,
+    'status', 'active',
+    'organisation_id', v_resolved -> 'organisation_id',
+    'organisation_name', v_resolved -> 'organisation_name',
+    'seat_id', v_resolved -> 'seat_id',
+    'installation_id', p_installation_id,
+    'unlocked', v_resolved -> 'unlocked',
+    'unlocked_features', COALESCE(v_resolved -> 'unlocked_features', '[]'::jsonb),
+    'policy_seq', v_resolved -> 'policy_seq',
+    'policy', v_resolved -> 'policy'
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION internal.rotate_seat_session_atomic(
+  p_old_token_hash text,
+  p_installation_id text,
+  p_new_token_hash text,
+  p_new_expires_at timestamptz
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_now timestamptz := timezone('utc', now());
+  v_session internal.seat_sessions%ROWTYPE;
+  v_seat public.seats%ROWTYPE;
+BEGIN
+  PERFORM internal.require_service_role();
+
+  SELECT * INTO v_session
+  FROM internal.seat_sessions ss
+  WHERE ss.token_hash = p_old_token_hash;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  SELECT * INTO v_seat FROM public.seats WHERE id = v_session.seat_id FOR UPDATE;
+  SELECT * INTO v_session FROM internal.seat_sessions WHERE id = v_session.id FOR UPDATE;
+
+  IF NOT FOUND OR v_session.token_hash IS DISTINCT FROM p_old_token_hash THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  IF v_session.revoked_at IS NOT NULL OR v_seat.status = 'revoked' THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 403, 'status', 'revoked', 'error', 'Seat has been revoked');
+  END IF;
+
+  IF v_session.expires_at <= v_now THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'expired', 'error', 'Session expired');
+  END IF;
+
+  IF v_seat.status <> 'paired'
+     OR v_session.installation_id IS DISTINCT FROM p_installation_id
+     OR NOT (
+       EXISTS (
+         SELECT 1 FROM public.seat_browser_instances sbi
+         WHERE sbi.seat_id = v_seat.id
+           AND sbi.installation_id = p_installation_id
+           AND sbi.status = 'active'
+       )
+       OR (
+         NOT EXISTS (SELECT 1 FROM public.seat_browser_instances sbi WHERE sbi.seat_id = v_seat.id)
+         AND v_seat.installation_id = p_installation_id
+       )
+     ) THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  UPDATE internal.seat_sessions
+  SET token_hash = p_new_token_hash,
+      token_generation = token_generation + 1,
+      rotated_at = v_now,
+      expires_at = p_new_expires_at
+  WHERE id = v_session.id;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'session_expires_at', p_new_expires_at,
+    'token_generation', v_session.token_generation + 1
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION internal.unpair_seat_atomic(p_token_hash text, p_installation_id text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_now timestamptz := timezone('utc', now());
+  v_session internal.seat_sessions%ROWTYPE;
+  v_seat public.seats%ROWTYPE;
+  v_remaining_install_id text;
+BEGIN
+  PERFORM internal.require_service_role();
+
+  SELECT * INTO v_session
+  FROM internal.seat_sessions ss
+  WHERE ss.token_hash = p_token_hash;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  SELECT * INTO v_seat FROM public.seats WHERE id = v_session.seat_id FOR UPDATE;
+  SELECT * INTO v_session FROM internal.seat_sessions WHERE id = v_session.id FOR UPDATE;
+
+  IF v_session.revoked_at IS NOT NULL OR v_seat.status = 'revoked' THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 403, 'status', 'revoked', 'error', 'Seat has been revoked');
+  END IF;
+
+  IF v_session.expires_at <= v_now
+     OR v_seat.status <> 'paired'
+     OR v_session.installation_id IS DISTINCT FROM p_installation_id
+     OR NOT (
+       EXISTS (
+         SELECT 1 FROM public.seat_browser_instances sbi
+         WHERE sbi.seat_id = v_seat.id
+           AND sbi.installation_id = p_installation_id
+           AND sbi.status = 'active'
+       )
+       OR (
+         NOT EXISTS (SELECT 1 FROM public.seat_browser_instances sbi WHERE sbi.seat_id = v_seat.id)
+         AND v_seat.installation_id = p_installation_id
+       )
+     ) THEN
+    RETURN jsonb_build_object('ok', false, 'http_status', 401, 'status', 'invalid', 'error', 'Unauthorized');
+  END IF;
+
+  UPDATE public.seat_browser_instances
+  SET status = 'uninstalled',
+      lifecycle_state = 'uninstalled_or_terminated',
+      uninstalled_at = v_now
+  WHERE seat_id = v_seat.id
+    AND installation_id = p_installation_id
+    AND status = 'active';
+
+  DELETE FROM internal.seat_sessions
+  WHERE seat_id = v_seat.id
+    AND installation_id = p_installation_id;
+
+  SELECT sbi.installation_id INTO v_remaining_install_id
+  FROM public.seat_browser_instances sbi
+  WHERE sbi.seat_id = v_seat.id
+    AND sbi.status = 'active'
+  ORDER BY sbi.paired_at DESC
+  LIMIT 1;
+
+  IF v_remaining_install_id IS NOT NULL THEN
+    UPDATE public.seats
+    SET installation_id = v_remaining_install_id
+    WHERE id = v_seat.id;
+  ELSE
+    UPDATE public.seats
+    SET status = 'free',
+        installation_id = NULL,
+        paired_at = NULL,
+        last_heartbeat_at = NULL,
+        unlocked = false,
+        unlocked_features = '[]'::jsonb
+    WHERE id = v_seat.id;
+
+    DELETE FROM public.heartbeat_state WHERE seat_id = v_seat.id;
+  END IF;
+
+  INSERT INTO public.audit_log (organisation_id, admin_id, action, target_type, target_id, before)
+  VALUES (
+    v_seat.organisation_id,
+    NULL,
+    'system.seat_unpaired',
+    'seat',
+    v_seat.id,
+    jsonb_build_object('installation_id', p_installation_id)
+  );
+
+  RETURN jsonb_build_object('ok', true, 'status', 'unpaired', 'seat_id', v_seat.id);
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.rpc_record_uninstall_signal(
   p_organisation_id uuid,
   p_installation_id text,
@@ -866,9 +1170,8 @@ BEGIN
     AND sbi.browser_family = p_browser_family
     AND sbi.status = 'active'
     AND (
-      p_activation_prefix IS NULL
-      OR sbi.device_activation_hash IS NULL
-      OR left(sbi.device_activation_hash, 16) = p_activation_prefix
+      sbi.device_activation_hash IS NULL
+      OR (p_activation_prefix IS NOT NULL AND left(sbi.device_activation_hash, 16) = p_activation_prefix)
     )
   FOR UPDATE;
 
@@ -881,6 +1184,13 @@ BEGIN
       lifecycle_state = 'uninstalled_or_terminated',
       uninstalled_at = v_now
   WHERE id = v_instance.id;
+
+  UPDATE internal.seat_sessions
+  SET revoked_at = v_now,
+      revocation_reason = 'uninstalled'
+  WHERE seat_id = v_instance.seat_id
+    AND installation_id = p_installation_id
+    AND revoked_at IS NULL;
 
   UPDATE public.heartbeat_state
   SET lifecycle_state = 'uninstalled_or_terminated',
@@ -1004,11 +1314,36 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.rpc_record_uninstall_signal(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.rpc_record_uninstall_signal(uuid, text, text, text) TO service_role;
+REVOKE ALL ON FUNCTION
+  public.rpc_generate_pairing_code(uuid, uuid, text, text, timestamptz, text),
+  public.rpc_redeem_pairing_code(text, text, text, text, text, timestamptz, text, text, text, boolean),
+  public.rpc_ingest_heartbeat(text, text, uuid, uuid, text, text, text, text, integer, text, text, jsonb, text, text, boolean, timestamptz, text),
+  public.rpc_record_uninstall_signal(uuid, text, text, text),
+  public.rpc_seat_feature_unlock(uuid, uuid, text, boolean),
+  public.rpc_set_org_subscription_status(uuid, text),
+  internal.resolve_effective_policy(uuid),
+  internal.verify_seat_session(text, text),
+  internal.deliver_policy_for_seat(text, text),
+  internal.rotate_seat_session_atomic(text, text, text, timestamptz),
+  internal.unpair_seat_atomic(text, text),
+  internal.generate_pairing_code_atomic(uuid, uuid, text, text, timestamptz, text),
+  internal.redeem_pairing_code_atomic(text, text, text, text, text, timestamptz, text, text, text, boolean),
+  internal.ingest_heartbeat_atomic(text, text, uuid, uuid, text, text, text, text, integer, text, text, jsonb, text, text, boolean, timestamptz, text)
+FROM PUBLIC, anon, authenticated;
 
-REVOKE ALL ON FUNCTION public.rpc_seat_feature_unlock(uuid, uuid, text, boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.rpc_seat_feature_unlock(uuid, uuid, text, boolean) TO service_role;
-
-REVOKE ALL ON FUNCTION public.rpc_set_org_subscription_status(uuid, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.rpc_set_org_subscription_status(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION
+  public.rpc_generate_pairing_code(uuid, uuid, text, text, timestamptz, text),
+  public.rpc_redeem_pairing_code(text, text, text, text, text, timestamptz, text, text, text, boolean),
+  public.rpc_ingest_heartbeat(text, text, uuid, uuid, text, text, text, text, integer, text, text, jsonb, text, text, boolean, timestamptz, text),
+  public.rpc_record_uninstall_signal(uuid, text, text, text),
+  public.rpc_seat_feature_unlock(uuid, uuid, text, boolean),
+  public.rpc_set_org_subscription_status(uuid, text),
+  internal.resolve_effective_policy(uuid),
+  internal.verify_seat_session(text, text),
+  internal.deliver_policy_for_seat(text, text),
+  internal.rotate_seat_session_atomic(text, text, text, timestamptz),
+  internal.unpair_seat_atomic(text, text),
+  internal.generate_pairing_code_atomic(uuid, uuid, text, text, timestamptz, text),
+  internal.redeem_pairing_code_atomic(text, text, text, text, text, timestamptz, text, text, text, boolean),
+  internal.ingest_heartbeat_atomic(text, text, uuid, uuid, text, text, text, text, integer, text, text, jsonb, text, text, boolean, timestamptz, text)
+TO service_role;

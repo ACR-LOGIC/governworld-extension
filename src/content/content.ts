@@ -1442,7 +1442,7 @@ if (g.__gwRedactionContentLoaded !== true) {
   }
 
   function isInternalUiNode(node: Node): boolean {
-    if (node.nodeType !== Node.ELEMENT_NODE) return false;
+    if (!node || node.nodeType !== 1) return false;
     const el = node as Element;
     return Boolean(
       el.hasAttribute?.("data-gw-scan-overlay") ||
