@@ -3,7 +3,7 @@ import { build } from "esbuild";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { inputSwitchPolyfillPlugin } from "./scripts/lib/esbuild-plugins.mjs";
+import { copyPatchedTesseractWorker, inputSwitchPolyfillPlugin, tesseractOfflineOnlyPlugin } from "./scripts/lib/esbuild-plugins.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const outDir = join(root, "dist");
@@ -19,7 +19,7 @@ const common = {
   minify: !dev,
   target: "chrome116",
   logLevel: "info",
-  plugins: [inputSwitchPolyfillPlugin()],
+  plugins: [inputSwitchPolyfillPlugin(), tesseractOfflineOnlyPlugin()],
 };
 
 const entries = [
@@ -80,7 +80,7 @@ copyFileSync(
   join(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"),
   join(assetsDir, "pdf.worker.min.mjs")
 );
-copyFileSync(
+copyPatchedTesseractWorker(
   join(root, "node_modules/tesseract.js/dist/worker.min.js"),
   join(assetsDir, "tesseract.worker.min.js")
 );

@@ -5,6 +5,15 @@ Historical release notes prior to directive `GW-DEV-DIRECTIVE-2026-001` are pres
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-30 — Chrome Web Store MV3 Remote-Code Hardening (`tesseract.js` Offline-Only Build)
+
+- **Removed `tesseract.js` CDN defaults & Blob `importScripts` loader (Chrome Web Store "Blue Argon" fix)**:
+  - Added build-time `tesseractOfflineOnlyPlugin()` in `scripts/lib/esbuild-plugins.mjs` (enabled in `build.mjs`, `scripts/build-firefox.mjs`, and `scripts/build-safari.mjs`) to strip the default `https://cdn.jsdelivr.net/npm/tesseract.js@.../dist/worker.min.js` `workerPath` from `tesseract.js/src/worker/browser/defaultOptions.js` and replace `tesseract.js/src/worker/browser/spawnWorker.js` (`new Blob(["importScripts(...)"])`) with an extension-origin-guarded `new Worker(workerPath)`.
+  - Added `copyPatchedTesseractWorker()` in `build.mjs` and `scripts/build-firefox.mjs` to strip `https://cdn.jsdelivr.net/npm/@tesseract.js-data/...` and `https://cdn.jsdelivr.net/npm/tesseract.js-core@...` fallbacks, remove Webpack's `new Function("return this")()` shim, and guard `importScripts(l)` so only `chrome-extension://`, `moz-extension://`, or `safari-web-extension://` URLs are permitted in `assets/tesseract.worker.min.js`.
+  - Preserved `src/document-pipeline/ocr.ts` (`buildOcrWorkerOptions()`) and full offline OCR execution unchanged.
+- **Extended built-package & release-zip remote-code regression checks**:
+  - Extended `tests/ocr-offline-assets.test.ts` and `scripts/verify-release-zip.mjs` to scan built `dist/` files and extracted release `.zip` archives for CDN hosts (`cdn.jsdelivr.net`, `unpkg.com`, `cdn.skypack.dev`, `ajax.googleapis.com`, `gstatic.com`), unguarded `offscreen.js` `importScripts(`, `tesseract.worker.min.js` `http(s)://` / `new Function(`, and remote HTML `<script src>`.
+
 ## [0.5.0] - 2026-11-28 — Single-Entry Admin-Locked Pairing, Telemetry Isolation, Multi-Browser Licensing & MV3 Hardening
 
 - **Unified Office Manager Pairing & Non-Reversible Admin Lock**: Consolidated pairing exclusively into **Office Manager Coordination** inside **Settings → Profile & Account** (removed duplicate triggers `#profile-pair-btn`, `#settings-nav-pair-btn`, `#settings-pair-now-btn`, and redundant collapsibles `Enterprise Device Enrollment & Signed Policy Sync` and `Workspace OAuth & Gateway API Connection`). Added an accessible pre-pairing `alertdialog` warning (`#pairing-consent-dialog`) disclosing administrator control and non-reversible unpairing, removed user-facing unpair controls post-pairing, and enforced fail-closed refusal of local `POPUP_MANAGEMENT_UNENROLL` attempts while in `MANAGE` mode (`src/service-worker/index.ts`, `src/popup/index.html`, `src/popup/popup.ts`).

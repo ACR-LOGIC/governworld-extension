@@ -16,9 +16,19 @@
 // filenames and the files actually copied is covered separately by
 // tests/dist-manifest.test.ts and tests/ocr-bundled-languages.test.ts.
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+function walkBuiltFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, ent.name);
+    if (ent.isDirectory()) out.push(...walkBuiltFiles(p));
+    else if (/\.(js|mjs|html|json)$/i.test(ent.name)) out.push(p);
+  }
+  return out;
+}
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -90,5 +100,37 @@ describe("bundled language data and the selector cannot drift", () => {
     // says so. If this ever changes, the size decision has to be made again and
     // the guide-card copy updated with it.
     expect(BUNDLED_OCR_CODES).toEqual(["eng"]);
+  });
+});
+
+const builtManifest = join(extRoot, "dist", "manifest.json");
+
+describe.skipIf(!existsSync(builtManifest))("built dist/ contains no remote OCR or CDN code paths", () => {
+  it("contains zero CDN host strings across all built .js/.mjs/.html/.json files", () => {
+    const cdnRe = /cdn\.jsdelivr\.net|unpkg\.com|cdn\.skypack\.dev|ajax\.googleapis\.com|gstatic\.com/i;
+    const files = walkBuiltFiles(join(extRoot, "dist"));
+    const hits = files.filter((f) => cdnRe.test(readFileSync(f, "utf8")));
+    expect(hits, `CDN host found in built files: ${hits.join(", ")}`).toEqual([]);
+  });
+
+  it("ships tesseract.worker.min.js without remote URLs or new Function() and guards importScripts()", () => {
+    const worker = readFileSync(join(extRoot, "dist/assets/tesseract.worker.min.js"), "utf8");
+    expect(worker).not.toMatch(/https?:\/\//i);
+    expect(worker).not.toMatch(/\bnew\s+Function\s*\(/);
+    expect(worker).toContain("Refusing remote importScripts");
+  });
+
+  it("bundles offscreen.js without tesseract CDN defaults or importScripts() blob loaders", () => {
+    const offscreen = readFileSync(join(extRoot, "dist/offscreen.js"), "utf8");
+    expect(offscreen).not.toMatch(/cdn\.jsdelivr\.net|unpkg\.com/i);
+    expect(offscreen).not.toMatch(/\bimportScripts\s*\(/);
+    expect(offscreen).toContain("Refusing to load Tesseract worker outside packaged extension assets");
+  });
+
+  it("loads zero remote <script src='http...'> elements in any built HTML page", () => {
+    const htmlFiles = walkBuiltFiles(join(extRoot, "dist")).filter((f) => f.endsWith(".html"));
+    const remoteScript = /<script[^>]+src\s*=\s*["']https?:/i;
+    const offenders = htmlFiles.filter((f) => remoteScript.test(readFileSync(f, "utf8")));
+    expect(offenders, `Remote <script src> in built HTML: ${offenders.join(", ")}`).toEqual([]);
   });
 });
