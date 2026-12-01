@@ -99,13 +99,17 @@ export function isInternalExtensionUrl(url?: string): boolean {
 }
 
 /**
- * A tab GovernWorld can actually act on: an identified, ordinary web page.
+ * A tab GovernWorld can actually act on: an identified web page or optional local file:// tab.
  * Internal extension pages and the extension's own URLs are never eligible.
  */
 export function isScannableTab(tab: chrome.tabs.Tab | undefined): tab is chrome.tabs.Tab {
   if (!tab?.id || !tab.url) return false;
   if (isInternalExtensionUrl(tab.url)) return false;
-  return tab.url.startsWith("http://") || tab.url.startsWith("https://");
+  return (
+    tab.url.startsWith("http://") ||
+    tab.url.startsWith("https://") ||
+    tab.url.startsWith("file://")
+  );
 }
 
 /**

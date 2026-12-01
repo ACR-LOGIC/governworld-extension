@@ -584,13 +584,53 @@ export function isInternalExtensionUrl(url?: string): boolean {
 }
 
 /**
- * A tab GovernWorld can actually scan: an identified, ordinary web page.
+ * A tab GovernWorld can actually scan: an identified web page or optional local file:// tab
+ * (when Chrome's "Allow access to file URLs" toggle is enabled by the user).
  * Internal extension pages and the extension's own URLs are never scannable.
  */
 export function isScannableTab(tab: chrome.tabs.Tab | undefined): tab is chrome.tabs.Tab {
   if (!tab?.id || !tab.url) return false;
   if (isInternalExtensionUrl(tab.url)) return false;
-  return tab.url.startsWith("http://") || tab.url.startsWith("https://");
+  return (
+    tab.url.startsWith("http://") ||
+    tab.url.startsWith("https://") ||
+    tab.url.startsWith("file://")
+  );
+}
+
+export const FILE_URL_ACCESS_ERROR_MESSAGE =
+  'Local file scanning requires Chrome\'s "Allow access to file URLs" toggle. Open chrome://extensions, select GovernWorld Data Authority -> Details, enable "Allow access to file URLs", and try again (or upload the file in Document Studio).';
+
+/**
+ * Checks whether Chrome's per-extension "Allow access to file URLs" toggle is enabled.
+ * Handles both Promise-based and callback-based Chrome APIs; returns true if unavailable.
+ */
+export async function isFileSchemeAccessAllowed(): Promise<boolean> {
+  const fn = (
+    chrome.extension as
+      | {
+          isAllowedFileSchemeAccess?: (
+            cb?: (isAllowedAccess: boolean) => void
+          ) => boolean | Promise<boolean> | void;
+        }
+      | undefined
+  )?.isAllowedFileSchemeAccess;
+  if (typeof fn !== "function") return true;
+  let settleCallback: ((allowed: boolean) => void) | undefined;
+  const callbackPromise = new Promise<boolean>((resolve) => {
+    settleCallback = (allowed: boolean) => resolve(Boolean(allowed));
+  });
+  try {
+    const maybeResult = fn((allowed: boolean) => {
+      settleCallback?.(allowed);
+    });
+    if (maybeResult !== undefined) {
+      return Boolean(await maybeResult);
+    }
+    return await callbackPromise;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -639,6 +679,7 @@ let lastPinnedTargetInfo: import("../shared/types.js").PinnedTargetInfo | undefi
 
 function tabDomain(url?: string): string {
   if (!url) return "";
+  if (url.startsWith("file://")) return "local file";
   try {
     return new URL(url).host;
   } catch {
@@ -1004,7 +1045,7 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
       await writePinnedTarget({ status: "unpinned", pinnedTabId: null });
       pinError = {
         code: "NO_SCANNABLE_TAB",
-        userMessage: "No scannable tab is active. Switch to a standard web page (http/https) and try pinning again.",
+        userMessage: "No scannable tab is active. Switch to a standard web page (http/https/file) and try pinning again.",
       };
     }
   } else if (tabId === null) {
@@ -1030,7 +1071,7 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
       await writePinnedTarget({ status: "unpinned", pinnedTabId: null });
       pinError = {
         code: "UNSUPPORTED_TAB",
-        userMessage: "Selected tab cannot be scanned or pinned. Choose a standard web page (http/https).",
+        userMessage: "Selected tab cannot be scanned or pinned. Choose a standard web page (http/https/file).",
       };
     }
   }
@@ -1041,7 +1082,7 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
   notifyPopup({ type: "POPUP_STATE", requestId, state });
 }
 
-async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?: number): Promise<void> {
+export async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?: number): Promise<void> {
   const settings = await loadSettings();
   await refreshPinnedTargetInfo();
 
@@ -1094,6 +1135,18 @@ async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?
     return;
   }
 
+  if (tab.url?.startsWith("file://") && !(await isFileSchemeAccessAllowed())) {
+    notifyPopup({
+      type: "POPUP_STATE",
+      requestId,
+      state: buildPopupState(settings, null, {
+        code: "FILE_URL_ACCESS_REQUIRED",
+        userMessage: FILE_URL_ACCESS_ERROR_MESSAGE,
+      }),
+    });
+    return;
+  }
+
   if (storedPin && storedPin.pinnedTabId === tab.id && tab.url) {
     await writePinnedTarget({
       ...storedPin,
@@ -1134,7 +1187,24 @@ async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?
     sessionId,
     settings: await buildEffectiveScanSettingsMessage(settings),
   };
-  await sendToTab(tab.id, message);
+  try {
+    await sendToTab(tab.id, message);
+  } catch {
+    clearTimeout(timer);
+    pendingScans.delete(tabId);
+    await clearSession(tabId);
+    const isFileTab = Boolean(tab.url?.startsWith("file://"));
+    notifyPopup({
+      type: "POPUP_STATE",
+      requestId,
+      state: buildPopupState(settings, null, {
+        code: isFileTab ? "FILE_URL_ACCESS_REQUIRED" : "SCAN_FAILED",
+        userMessage: isFileTab
+          ? FILE_URL_ACCESS_ERROR_MESSAGE
+          : "Unable to scan this page. Reload the tab and try again.",
+      }),
+    });
+  }
 }
 
 /** True when the action ran; false when the popup was told it could not. */
