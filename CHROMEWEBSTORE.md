@@ -1,8 +1,8 @@
 # Chrome Web Store Listing — GovernWorld Data Authority
 
-> **Last Updated:** 2026-11-28  
+> **Last Updated:** 2026-11-30  
 > **Extension Name:** GovernWorld Data Authority  
-> **Extension Version:** 0.5.0  
+> **Extension Version:** 0.5.1  
 > **Target Manifest Version:** Manifest V3  
 > **Status:** Ready for Submission
 
@@ -88,6 +88,9 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 
 ## 4. Version History
 
+- **0.5.1 (2026-11-30):** Chrome Web Store MV3 remote-code hardening (`Blue Argon` fix).
+  - Stripped bundled `tesseract.js` CDN fallback URLs (`cdn.jsdelivr.net`), `Blob`/`importScripts` wrapper (`spawnWorker.js`), and Webpack `new Function("return this")()` shim at build time (`scripts/lib/esbuild-plugins.mjs`, `build.mjs`, `scripts/build-firefox.mjs`, `scripts/build-safari.mjs`), enforcing extension-origin asset URLs only.
+  - Extended built-artifact and release-zip verification (`tests/ocr-offline-assets.test.ts`, `scripts/verify-release-zip.mjs`) to fail on any CDN host string, remote `<script>`, or unguarded dynamic worker loader.
 - **0.5.0 (2026-11-28):** UI consolidation, telemetry isolation architecture, 8-digit Supabase pairing client scaffolding, and MV3 reliability release (submitted as standalone local-only).
   - Consolidated account & settings navigation and added a non-bypassable consent gate (`#pairing-consent-dialog`).
   - Replaced the removed coordinator flow with the 8-digit Supabase pairing client targeting `https://lkgcehdwasewwoieyoip.supabase.co/*` and added isolated telemetry schema validation (`telemetry-worker.js`), keeping signed policy enforcement fail-closed and inactive while no production signing key is configured.
