@@ -5469,7 +5469,24 @@ export function applyI18nToDom(root: ParentNode = document, lang: LanguageCode =
     const key = el.getAttribute("data-i18n-aria-label");
     if (key) {
       const translated = t(lang, key);
-      if (translated) el.setAttribute("aria-label", translated);
+      if (translated) {
+        const visibleText = el.hasAttribute("data-i18n")
+          ? (el.textContent ?? "").replace(/[↗↘→←]/g, "").trim()
+          : "";
+        let label = translated;
+        if (visibleText) {
+          const visLower = visibleText.toLowerCase();
+          const transLower = translated.toLowerCase();
+          if (transLower.includes(visLower)) {
+            label = translated;
+          } else if (visLower.includes(transLower)) {
+            label = visibleText;
+          } else {
+            label = `${visibleText}: ${translated}`;
+          }
+        }
+        el.setAttribute("aria-label", label);
+      }
     }
   });
 }

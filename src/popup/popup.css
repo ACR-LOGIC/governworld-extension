@@ -12,7 +12,7 @@
   --text: #f1f5f9;
   --text-muted: #94a3b8;
   --color-text-muted: #94a3b8;
-  --text-faint: #64748b;
+  --text-faint: #94a3b8;
   --accent: #22d3ee;
   --accent-strong: #06b6d4;
   --accent-soft: rgba(34, 211, 238, 0.14);
@@ -955,7 +955,9 @@ body[data-reduced-motion="true"] *::after {
 .help-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  min-height: 24px;
   font-family: var(--sans);
   font-size: 11px;
   font-weight: 500;
@@ -963,7 +965,7 @@ body[data-reduced-motion="true"] *::after {
   background: var(--accent-soft);
   border: 1px solid rgba(34, 211, 238, 0.25);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   cursor: pointer;
   text-decoration: none;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
@@ -1754,8 +1756,9 @@ body[data-reduced-motion="true"] *::after {
 }
 
 .help-link--sm {
+  min-height: 24px;
   font-size: 10px;
-  padding: 1px 6px;
+  padding: 2px 8px;
   align-self: flex-start;
 }
 
@@ -3014,7 +3017,7 @@ body[data-reduced-motion="true"] *::after {
 .coverage-warning-banner__title {
   font-size: 12px;
   font-weight: 700;
-  color: #b45309;
+  color: var(--warning);
 }
 
 .coverage-warning-banner__list {
@@ -3097,7 +3100,7 @@ body[data-reduced-motion="true"] *::after {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
-  color: #b45309;
+  color: var(--warning);
   line-height: 1.35;
 }
 
