@@ -7,7 +7,7 @@
 //   node scripts/verify-release-zip.mjs artifacts/governworld-chrome-<sha>.zip --check-only
 import { chromium } from "@playwright/test";
 import { browserChannelArgs, browserProfileDir } from "./browser-launch.mjs";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -102,6 +102,42 @@ try {
     if (popupHtml.includes(`id="${id}"`)) ok(`popup links ${id}`);
     else fail.push(`popup has no ${id}; the legal page would be unreachable`);
   }
+
+  // Static store remote-code scan across the exact extracted archive contents.
+  const walkArchiveFiles = (dir) => {
+    const out = [];
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, ent.name);
+      if (ent.isDirectory()) out.push(...walkArchiveFiles(p));
+      else if (/\.(js|mjs|html|json)$/i.test(ent.name)) out.push(p);
+    }
+    return out;
+  };
+  const cdnPattern = /cdn\.jsdelivr\.net|unpkg\.com|cdn\.skypack\.dev|ajax\.googleapis\.com|gstatic\.com/i;
+  const archiveFiles = walkArchiveFiles(work);
+  for (const full of archiveFiles) {
+    const rel = full.slice(work.length + 1).replace(/\\/g, "/");
+    const content = readFileSync(full, "utf8");
+    const cdnHit = content.match(cdnPattern);
+    if (cdnHit) {
+      fail.push(`forbidden CDN host "${cdnHit[0]}" in packaged file ${rel}`);
+    }
+    if (rel.endsWith(".html") && /<script[^>]+src\s*=\s*["']https?:/i.test(content)) {
+      fail.push(`remote <script src> found in packaged HTML ${rel}`);
+    }
+  }
+  const tessWorkerPath = join(work, "assets/tesseract.worker.min.js");
+  if (existsSync(tessWorkerPath)) {
+    const tessWorker = readFileSync(tessWorkerPath, "utf8");
+    if (/https?:\/\//i.test(tessWorker)) fail.push("assets/tesseract.worker.min.js contains an http(s) URL");
+    if (/\bnew\s+Function\s*\(/.test(tessWorker)) fail.push("assets/tesseract.worker.min.js contains new Function()");
+  }
+  const offscreenPath = join(work, "offscreen.js");
+  if (existsSync(offscreenPath)) {
+    const offscreen = readFileSync(offscreenPath, "utf8");
+    if (/\bimportScripts\s*\(/.test(offscreen)) fail.push("offscreen.js contains importScripts()");
+  }
+  ok("remote-code & CDN zip scan", `${archiveFiles.length} archive file(s) clean`);
 
   if (fail.length) {
     console.error(`\nFAIL: ${fail.length} packaging problem(s):`);
