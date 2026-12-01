@@ -42,8 +42,47 @@ describe("popup & sidepanel accessibility and metadata", () => {
         /\.coverage-warning-banner__title\s*\{[^}]*color:\s*var\(--warning\)/
       );
 
+      expect(css, file).toContain("color-scheme: dark;");
+      expect(css, file).toContain(".preset-select::picker-icon");
+      expect(css, file).toMatch(/\.howto-steps\s*\{[^}]*list-style:\s*none/);
+      expect(css, file).toMatch(/\.guide-badge\s*\{[^}]*white-space:\s*nowrap/);
       expect(css, file).toMatch(/\.help-link\s*\{[^}]*min-height:\s*24px/);
       expect(css, file).toMatch(/\.help-link--sm\s*\{[^}]*min-height:\s*24px/);
+    }
+  });
+
+  it("associates form labels, dialog modal attributes, and document heading hierarchy cleanly", () => {
+    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
+      const html = readRepoFile(file);
+      const doc = new DOMParser().parseFromString(html, "text/html");
+
+      // Zero orphaned inputs outside labels / aria-label.
+      const orphaned = Array.from(doc.querySelectorAll("input, select, textarea")).filter((el) => {
+        if ((el as HTMLInputElement).type === "hidden") return false;
+        const hasFor = el.id && doc.querySelector(`label[for="${el.id}"]`);
+        const hasAria = el.getAttribute("aria-label") || el.getAttribute("aria-labelledby");
+        return !hasFor && !hasAria && !el.closest("label");
+      });
+      expect(orphaned, `${file} orphaned inputs`).toHaveLength(0);
+
+      // Profile button has static fallback aria-label.
+      expect(doc.getElementById("profile-avatar-btn")?.getAttribute("aria-label"), file).toBe(
+        "Profile and mode menu"
+      );
+
+      // Document tab uses h3 directly beneath h2 (no h2 -> h4 skip).
+      const docTabHeadings = Array.from(
+        doc.querySelectorAll("#tab-document h2, #tab-document h3, #tab-document h4")
+      ).map((h) => h.tagName);
+      expect(docTabHeadings[0], file).toBe("H2");
+      expect(docTabHeadings, file).not.toContain("H4");
+
+      // Every modal <dialog> declares aria-modal="true".
+      const dialogs = Array.from(doc.querySelectorAll("dialog"));
+      expect(dialogs.length, file).toBeGreaterThan(0);
+      for (const dlg of dialogs) {
+        expect(dlg.getAttribute("aria-modal"), `${file} #${dlg.id}`).toBe("true");
+      }
     }
   });
 

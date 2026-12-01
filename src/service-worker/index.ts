@@ -171,12 +171,20 @@ interface SessionState {
   scanning: boolean;
   /** Stack of previously-applied finding-id sets for undo. Newest last. */
   maskHistory?: string[][];
+  /** Finding IDs currently painted on the page overlay (used to snapshot prior state for undo). */
+  activeMaskIds?: string[];
 }
 
 const MAX_MASK_HISTORY = 10;
 
-function pushMaskHistory(state: SessionState, appliedIds: string[]): SessionState {
-  const history = [...(state.maskHistory ?? []), appliedIds];
+function sameIdSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const setB = new Set(b);
+  return a.every((id) => setB.has(id));
+}
+
+function pushMaskHistory(state: SessionState, previousIds: string[]): SessionState {
+  const history = [...(state.maskHistory ?? []), previousIds];
   return { ...state, maskHistory: history.slice(-MAX_MASK_HISTORY) };
 }
 
@@ -1223,8 +1231,15 @@ async function handlePopupApplyMasks(findingIds: string[], requestId: string, ex
     return false;
   }
   const idSet = new Set(findingIds);
-  const withHistory = pushMaskHistory(session, findingIds);
-  const updated: SessionState = { ...withHistory, findings: withHistory.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })) };
+  const previousIds = session.activeMaskIds ?? [];
+  const withHistory = sameIdSet(previousIds, findingIds)
+    ? session
+    : pushMaskHistory(session, previousIds);
+  const updated: SessionState = {
+    ...withHistory,
+    activeMaskIds: [...findingIds],
+    findings: withHistory.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })),
+  };
   await writeSession(tab.id, updated);
   void recordAudit({
     ts: new Date().toISOString(),
@@ -1253,7 +1268,12 @@ async function handlePopupUndoMasks(requestId: string, explicitTabId?: number): 
     return;
   }
   const idSet = new Set(previousIds);
-  const updated: SessionState = { ...session, maskHistory: history, findings: session.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })) };
+  const updated: SessionState = {
+    ...session,
+    maskHistory: history,
+    activeMaskIds: [...previousIds],
+    findings: session.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })),
+  };
   await writeSession(tab.id, updated);
   notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, updated) });
 }
@@ -1273,7 +1293,13 @@ async function handlePopupRemoveMasks(requestId: string, explicitTabId?: number)
     notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, session, { code: "STALE_SESSION", userMessage: "This scan session is no longer active. Run a scan again." }) });
     return false;
   }
-  const updated: SessionState = { ...session, findings: session.findings.map((f) => ({ ...f, selected: false })) };
+  const previousIds = session.activeMaskIds ?? [];
+  const withHistory = previousIds.length > 0 ? pushMaskHistory(session, previousIds) : session;
+  const updated: SessionState = {
+    ...withHistory,
+    activeMaskIds: [],
+    findings: withHistory.findings.map((f) => ({ ...f, selected: false })),
+  };
   await writeSession(tab.id, updated);
   void recordAudit({ ts: new Date().toISOString(), action: "masks_removed", outcome: "ok" });
   notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, updated) });
