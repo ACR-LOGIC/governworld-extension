@@ -2532,6 +2532,14 @@ if (chrome.permissions?.onRemoved) {
 
 void syncSiteProtection();
 void reconcileTabStatuses();
+const sidePanelEvents = chrome.sidePanel as
+  | (typeof chrome.sidePanel & { onOpened?: { addListener: (cb: () => void) => void } })
+  | undefined;
+if (sidePanelEvents?.onOpened && typeof sidePanelEvents.onOpened.addListener === "function") {
+  sidePanelEvents.onOpened.addListener(() => {
+    void reconcileTabStatuses();
+  });
+}
 void syncManagedPolicy(false);
 void refreshOperatingMode();
 void scheduleHeartbeatAlarm();

@@ -48,6 +48,37 @@ const port = chrome.runtime.connect({ name: OFFSCREEN_CHANNEL });
 const activeJobs = new Map<string, { controller: AbortController; fileKey?: string }>();
 
 /**
+ * Reclaim Tesseract WASM memory after an idle period once all document jobs finish,
+ * while keeping staged bytes intact in IndexedDB.
+ */
+const OCR_IDLE_RESET_MS = 180_000;
+let idleResetTimer: ReturnType<typeof setTimeout> | undefined;
+
+function clearIdleOcrReset(): void {
+  if (idleResetTimer !== undefined) {
+    clearTimeout(idleResetTimer);
+    idleResetTimer = undefined;
+  }
+}
+
+function scheduleIdleOcrReset(): void {
+  clearIdleOcrReset();
+  idleResetTimer = setTimeout(() => {
+    idleResetTimer = undefined;
+    if (activeJobs.size === 0 && activeJobCount === 0) {
+      void resetOcr().catch(() => undefined);
+    }
+  }, OCR_IDLE_RESET_MS);
+}
+
+port.onDisconnect?.addListener(() => {
+  clearIdleOcrReset();
+  if (activeJobs.size === 0) {
+    void resetOcr().catch(() => undefined);
+  }
+});
+
+/**
  * Bounded document job scheduler.
  *
  * Document jobs share offscreen resources — the OCR workers, canvas contexts
@@ -147,6 +178,7 @@ port.onMessage.addListener((raw: unknown) => {
     return;
   }
 
+  clearIdleOcrReset();
   const controller = new AbortController();
   const fileKey = op === "preview" ? raw.previewKeyPrefix : op === "redact" ? raw.fileKey : undefined;
   activeJobs.set(jobId, { controller, fileKey });
@@ -234,6 +266,9 @@ port.onMessage.addListener((raw: unknown) => {
     } finally {
       releaseSlot();
       activeJobs.delete(jobId);
+      if (activeJobs.size === 0 && activeJobCount === 0) {
+        scheduleIdleOcrReset();
+      }
     }
   })();
 });
