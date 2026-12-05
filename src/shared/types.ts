@@ -283,6 +283,8 @@ export type PopupMessage =
   | { type: "POPUP_ACCOUNT_SAVE"; requestId: string; gatewayOrigin: string; apiKey: string }
   | { type: "POPUP_ACCOUNT_CLEAR"; requestId: string }
   | { type: "POPUP_ACCOUNT_PURCHASE"; requestId: string; planId: string }
+  | { type: "POPUP_ACCOUNT_PORTAL"; requestId: string }
+  | { type: "POPUP_MANAGEMENT_CHECK_RECOVERY"; requestId: string }
   | { type: "POPUP_WIZARD_ANALYZE"; requestId: string; positiveExamples: string[]; negativeExamples: string[] }
   | { type: "POPUP_WIZARD_TEST"; requestId: string; regex: string; sampleText: string }
   | { type: "POPUP_CUSTOM_PATTERNS_GET"; requestId: string }
@@ -610,6 +612,7 @@ export type PopupFromWorker =
       error?: { code: string; userMessage: string };
     }
   | { type: "POPUP_ACCOUNT_PURCHASE_URL"; requestId: string; url: string }
+  | { type: "POPUP_ACCOUNT_PORTAL_URL"; requestId: string; url: string }
   | {
       type: "POPUP_OAUTH_STATUS";
       requestId: string;
@@ -785,10 +788,12 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_ACCOUNT_SAVE",
   "POPUP_ACCOUNT_CLEAR",
   "POPUP_ACCOUNT_PURCHASE",
+  "POPUP_ACCOUNT_PORTAL",
   "POPUP_NOTIFICATIONS_STATE",
   "POPUP_NOTIFICATION_PREFS_STATE",
   "POPUP_ACCOUNT_STATE",
   "POPUP_ACCOUNT_PURCHASE_URL",
+  "POPUP_ACCOUNT_PORTAL_URL",
   "POPUP_WIZARD_ANALYZE",
   "POPUP_WIZARD_TEST",
   "POPUP_CUSTOM_PATTERNS_GET",
@@ -820,6 +825,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_MANAGEMENT_ENROLL",
   "POPUP_MANAGEMENT_UNENROLL",
   "POPUP_SYNC_MANAGED_POLICY",
+  "POPUP_MANAGEMENT_CHECK_RECOVERY",
   "POPUP_MANAGEMENT_STATUS_STATE",
   "SUPABASE_PAIR_REDEEM",
   "SUPABASE_PAIR_STATUS",

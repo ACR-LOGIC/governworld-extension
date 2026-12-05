@@ -18,6 +18,8 @@ import { syncSiteProtection } from "./siteProtection.js";
 import { recordAudit } from "./auditService.js";
 import { dispatchExtensionNotification } from "./index.js";
 import { fetchSupabaseManagedPolicy } from "../api/supabasePairing.js";
+import { exitLapsedSubscriptionContinuity } from "../shared/multiBrowserLicensing.js";
+import { scheduleHeartbeatAlarm, syncUninstallHook } from "./heartbeatService.js";
 
 const STORAGE_KEY_LAST_SYNC_TS = "gw_policy_last_sync_ts";
 /** Minimum interval between background sync check-ins (15 minutes). */
@@ -194,6 +196,120 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
       policyId: lastApplied?.policy_id,
       policyVersion: lastApplied?.policy_version,
       error: error instanceof Error ? error.message : "Network error during policy sync",
+    };
+  }
+}
+
+/**
+ * Explicit user/admin-triggered subscription recovery check.
+ *
+ * Unlike automatic background `syncManagedPolicy()` (which remains strictly zero-egress
+ * while `subscription_lapsed === true`), calling this handler performs a one-shot
+ * authenticated `policy-deliver` request to verify whether the organization's Stripe
+ * subscription has been restored. Only on HTTP 200 with a valid Ed25519-signed policy
+ * envelope does it clear `subscription_lapsed`, apply the verified policy, and re-arm
+ * lifecycle alarms/uninstall hooks. Fail-closed on 402/error/invalid signature.
+ */
+export async function checkSubscriptionRecovery(): Promise<PolicySyncResult> {
+  const enrollment = await loadManagementEnrollment();
+  if (!enrollment || enrollment.management_mode !== "MANAGE") {
+    return { mode: "LOCAL", status: "idle" };
+  }
+
+  if (enrollment.subscription_lapsed !== true) {
+    return syncManagedPolicy(true);
+  }
+
+  const lastApplied = await loadLastAppliedManagedPolicy();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return {
+      mode: "MANAGE",
+      status: "offline",
+      policyId: lastApplied?.policy_id,
+      policyVersion: lastApplied?.policy_version,
+    };
+  }
+
+  const now = Date.now();
+  try {
+    const response = await fetchSupabaseManagedPolicy();
+    if (!response.ok) {
+      if (response.revoked) {
+        return { mode: "LOCAL", status: "idle" };
+      }
+      return {
+        mode: "MANAGE",
+        status: "offline_continuity",
+        policyId: lastApplied?.policy_id,
+        policyVersion: lastApplied?.policy_version,
+        error: response.error,
+      };
+    }
+
+    const verification = await verifyAndValidateManagedPolicy(
+      response.envelope,
+      enrollment,
+      lastApplied,
+      now,
+    );
+
+    if (!verification.valid || !verification.policy) {
+      void recordAudit({
+        ts: new Date().toISOString(),
+        action: "policy_enforced",
+        outcome: "error",
+      });
+      return {
+        mode: "MANAGE",
+        status: "rejected",
+        error: verification.reason,
+        policyId: lastApplied?.policy_id,
+        policyVersion: lastApplied?.policy_version,
+      };
+    }
+
+    await exitLapsedSubscriptionContinuity();
+    await setLastSyncTimestamp(now);
+
+    const isSamePolicy = Boolean(
+      lastApplied &&
+        verification.policy.policy_id === lastApplied.policy_id &&
+        verification.policy.policy_version === lastApplied.policy_version &&
+        verification.policy.nonce === lastApplied.nonce,
+    );
+
+    if (!isSamePolicy) {
+      await saveAppliedManagedPolicy(verification.policy);
+      void syncSiteProtection();
+      void recordAudit({
+        ts: new Date().toISOString(),
+        action: "policy_enforced",
+        outcome: "ok",
+      });
+      void dispatchExtensionNotification({
+        event: "policy_change",
+        title: "GovernWorld Policy Updated",
+        message: `Administrator policy v${verification.policy.policy_version} applied.`,
+        level: "info",
+      });
+    }
+
+    await scheduleHeartbeatAlarm();
+    await syncUninstallHook();
+
+    return {
+      mode: "MANAGE",
+      status: isSamePolicy ? "up-to-date" : "applied",
+      policyId: verification.policy.policy_id,
+      policyVersion: verification.policy.policy_version,
+    };
+  } catch (error) {
+    return {
+      mode: "MANAGE",
+      status: "offline_continuity",
+      policyId: lastApplied?.policy_id,
+      policyVersion: lastApplied?.policy_version,
+      error: error instanceof Error ? error.message : "Network error during subscription recovery",
     };
   }
 }
