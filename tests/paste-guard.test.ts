@@ -503,6 +503,89 @@ describe("Paste Guard - Floating Dialog & Callbacks", () => {
 
     expect(callbacks.onSanitize).toHaveBeenCalledTimes(1);
   });
+
+  it("ignores Enter keydown while IME is composing (isComposing: true) and keeps dialog open", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("input", { type: "text" });
+    doc.body.appendChild(target);
+
+    const matches = detectPasteFindings("123-45-6789");
+    const callbacks = {
+      onSanitize: vi.fn(),
+      onRaw: vi.fn(),
+      onCancel: vi.fn(),
+    };
+
+    showPasteGuardDialog(doc, target, matches, callbacks);
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    doc.dispatchEvent({
+      type: "keydown",
+      key: "Enter",
+      isComposing: true,
+      preventDefault,
+      stopPropagation,
+    });
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(stopPropagation).not.toHaveBeenCalled();
+    expect(callbacks.onSanitize).not.toHaveBeenCalled();
+    expect(callbacks.onRaw).not.toHaveBeenCalled();
+    expect(callbacks.onCancel).not.toHaveBeenCalled();
+
+    // Subsequent non-composing Enter still activates the primary action
+    doc.dispatchEvent({
+      type: "keydown",
+      key: "Enter",
+      isComposing: false,
+      keyCode: 13,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    expect(callbacks.onSanitize).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores Enter keydown with keyCode 229 (Safari IME fallback) and keeps dialog open", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("input", { type: "text" });
+    doc.body.appendChild(target);
+
+    const matches = detectPasteFindings("123-45-6789");
+    const callbacks = {
+      onSanitize: vi.fn(),
+      onRaw: vi.fn(),
+      onCancel: vi.fn(),
+    };
+
+    showPasteGuardDialog(doc, target, matches, callbacks);
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    doc.dispatchEvent({
+      type: "keydown",
+      key: "Enter",
+      isComposing: false,
+      keyCode: 229,
+      preventDefault,
+      stopPropagation,
+    });
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(stopPropagation).not.toHaveBeenCalled();
+    expect(callbacks.onSanitize).not.toHaveBeenCalled();
+    expect(callbacks.onRaw).not.toHaveBeenCalled();
+    expect(callbacks.onCancel).not.toHaveBeenCalled();
+
+    // Subsequent normal Enter still triggers sanitize
+    doc.dispatchEvent({
+      type: "keydown",
+      key: "Enter",
+      isComposing: false,
+      keyCode: 13,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    expect(callbacks.onSanitize).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Paste Guard - Event Interception & Lifecycle", () => {
@@ -702,5 +785,273 @@ describe("Paste Guard - Event Interception & Lifecycle", () => {
     expect(isPromptOrSendableInput(textInput)).toBe(true);
     expect(isPromptOrSendableInput(chatTextarea)).toBe(true);
     expect(isPromptOrSendableInput(genericTextarea)).toBe(false);
+  });
+
+  it("treats contenteditable='plaintext-only' elements as editable", () => {
+    const plaintextEl = createMockElement("div", {
+      isContentEditable: false,
+      getAttribute: (name: string) => (name === "contenteditable" ? "plaintext-only" : null),
+    });
+    expect(isEditableElement(plaintextEl)).toBe(true);
+  });
+
+  it("ignores Enter keydown in Prompt Shield when keyCode === 229 (Safari IME fallback)", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("textarea", {
+      placeholder: "Send a message...",
+      value: "Patient SSN is 123-45-6789",
+    });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc);
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    doc.dispatchEvent({
+      type: "keydown",
+      key: "Enter",
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 229,
+      target,
+      preventDefault,
+      stopPropagation,
+    });
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(stopPropagation).not.toHaveBeenCalled();
+    expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+    teardown();
+  });
+
+  it("inspects text/html clipboard fallback when text/plain is empty", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("div", { isContentEditable: true });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc);
+    const preventDefault = vi.fn();
+    const stopImmediatePropagation = vi.fn();
+    doc.dispatchEvent({
+      type: "paste",
+      target,
+      clipboardData: {
+        getData: (type: string) => (type === "text/html" ? "<span>SSN 219-09-9999</span>" : ""),
+      },
+      preventDefault,
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation,
+    });
+
+    expect(preventDefault).toHaveBeenCalled();
+    expect(stopImmediatePropagation).toHaveBeenCalled();
+    expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    teardown();
+  });
+
+  it("stops file input change synchronously before async read and replays clean files", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const fileInput = createMockElement("input", {
+      type: "file",
+      value: "C:\\fakepath\\notes.txt",
+      files: [
+        {
+          name: "notes.txt",
+          type: "text/plain",
+          text: async () => "Hello world, no sensitive identifiers here.",
+        },
+      ],
+    });
+    doc.body.appendChild(fileInput);
+
+    let replayedEvents = 0;
+    fileInput.addEventListener("change", () => {
+      replayedEvents += 1;
+    });
+
+    const teardown = initPasteGuard(doc);
+    const stopImmediatePropagation = vi.fn();
+    const preventDefault = vi.fn();
+    doc.dispatchEvent({
+      type: "change",
+      target: fileInput,
+      preventDefault,
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation,
+    });
+
+    // Synchronous race fix: stopImmediatePropagation runs before file.text() resolves
+    expect(stopImmediatePropagation).toHaveBeenCalledTimes(1);
+
+    await vi.waitFor(() => {
+      expect(replayedEvents).toBe(1);
+    });
+    expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+    teardown();
+  });
+
+  it("clears file input and blocks upload when text file contains sensitive data", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const fileInput = createMockElement("input", {
+      type: "file",
+      value: "C:\\fakepath\\patient.txt",
+      files: [
+        {
+          name: "patient.txt",
+          type: "text/plain",
+          text: async () => "Patient SSN: 219-09-9999",
+        },
+      ],
+    });
+    doc.body.appendChild(fileInput);
+
+    const teardown = initPasteGuard(doc);
+    const preventDefault = vi.fn();
+    const stopImmediatePropagation = vi.fn();
+    doc.dispatchEvent({
+      type: "change",
+      target: fileInput,
+      preventDefault,
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation,
+    });
+
+    await vi.waitFor(() => {
+      expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(fileInput.value).toBe("");
+    teardown();
+  });
+
+  it("warns on binary .pdf upload on guarded sites and honors user Cancel vs Allow", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const fileInput = createMockElement("input", {
+      type: "file",
+      value: "C:\\fakepath\\chart.pdf",
+      files: [{ name: "chart.pdf", type: "application/pdf" }],
+    });
+    doc.body.appendChild(fileInput);
+
+    let replayed = 0;
+    fileInput.addEventListener("change", () => {
+      replayed += 1;
+    });
+
+    const teardown = initPasteGuard(doc);
+    doc.dispatchEvent({
+      type: "change",
+      target: fileInput,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+
+    const host = doc.getElementById("__governworld-paste-guard-host");
+    expect(host).not.toBeNull();
+    const cancelBtn = host.shadowRoot.getElementById("gw-btn-cancel");
+    cancelBtn.dispatchEvent({ type: "click" });
+    expect(fileInput.value).toBe("");
+    expect(replayed).toBe(0);
+
+    // Explicit user Allow Upload replays change
+    fileInput.value = "C:\\fakepath\\chart.pdf";
+    doc.dispatchEvent({
+      type: "change",
+      target: fileInput,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+    const host2 = doc.getElementById("__governworld-paste-guard-host");
+    expect(host2).not.toBeNull();
+    const allowBtn = host2.shadowRoot.getElementById("gw-btn-raw");
+    allowBtn.dispatchEvent({ type: "click" });
+    expect(replayed).toBe(1);
+    teardown();
+  });
+
+  it("enforces custom Policy Studio rules for file uploads on non-AI domains", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://internal.example.com/upload", hostname: "internal.example.com" };
+    const fileInput = createMockElement("input", {
+      type: "file",
+      value: "C:\\fakepath\\secrets.txt",
+      files: [
+        {
+          name: "secrets.txt",
+          type: "text/plain",
+          text: async () => "API key: sk-1234567890abcdef1234567890",
+        },
+      ],
+    });
+    doc.body.appendChild(fileInput);
+
+    const teardown = initPasteGuard(doc, {
+      initialSitePolicies: [
+        {
+          id: "pol-upload-1",
+          name: "Block internal leaks",
+          urlPattern: "internal.example.com",
+          scope: "secrets",
+          action: "block",
+          enabled: true,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+
+    const preventDefault = vi.fn();
+    doc.dispatchEvent({
+      type: "change",
+      target: fileInput,
+      preventDefault,
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+
+    await vi.waitFor(() => {
+      expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(fileInput.value).toBe("");
+    teardown();
+  });
+
+  it("intercepts sensitive files dropped onto non-editable dropzones on guarded destinations", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const dropOverlay = createMockElement("div", { isContentEditable: false });
+    doc.body.appendChild(dropOverlay);
+
+    const teardown = initPasteGuard(doc);
+    const preventDefault = vi.fn();
+    const stopImmediatePropagation = vi.fn();
+    doc.dispatchEvent({
+      type: "drop",
+      target: dropOverlay,
+      dataTransfer: {
+        getData: () => "",
+        files: [
+          {
+            name: "records.txt",
+            type: "text/plain",
+            text: async () => "Patient SSN is 219-09-9999",
+          },
+        ],
+      },
+      preventDefault,
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation,
+    });
+
+    expect(preventDefault).toHaveBeenCalled();
+    expect(stopImmediatePropagation).toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    });
+    teardown();
   });
 });

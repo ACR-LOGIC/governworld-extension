@@ -78,7 +78,9 @@ export async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8
 export async function pagesToPdf(
   pages: { pngBytes: Uint8Array; widthPt: number; heightPt: number }[]
 ): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
+  // Omit default pdf-lib producer strings and wall-clock timestamps so
+  // compliance exports leave /Info metadata absent (undefined) and leak-free.
+  const doc = await PDFDocument.create({ updateMetadata: false });
   for (const page of pages) {
     const pdfPage = doc.addPage([page.widthPt, page.heightPt]);
     const image = await doc.embedPng(page.pngBytes);
