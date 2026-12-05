@@ -22,7 +22,7 @@ import { STORAGE_KEY_ENROLLMENT } from "../shared/managedPolicy.js";
 import { applySettingsWithPolicy } from "../shared/policyOwnership.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { recordAudit } from "../shared/audit.js";
-import { evaluateSitePolicies, findMatchingFullSiteBlockPolicy, parseSitePolicy, SITE_POLICIES_KEY, type SitePolicy } from "../shared/policyStudio.js";
+import { evaluateSitePolicies, findMatchingFullSiteBlockPolicy, matchesUrlPattern, parseSitePolicy, SITE_POLICIES_KEY, type SitePolicy } from "../shared/policyStudio.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { evaluateComplianceScore, extractComplianceFindings } from "../shared/complianceScore.js";
 
@@ -744,6 +744,9 @@ export function showPasteGuardDialog(
       close();
       callbacks.onCancel();
     } else if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (e.isComposing || e.keyCode === 229) {
+        return;
+      }
       if (callbacks.policyBlocked) {
         e.preventDefault();
         e.stopPropagation();
@@ -1035,6 +1038,42 @@ export function removeFullSiteBlockShield(doc: Document): void {
   }
 }
 
+function stripHtmlTagsLinear(html: string): string {
+  let out = "";
+  let inTag = false;
+  for (let i = 0; i < html.length; i++) {
+    const ch = html.charAt(i);
+    if (ch === "<") {
+      inTag = true;
+    } else if (ch === ">") {
+      if (inTag) {
+        inTag = false;
+        out += " ";
+      }
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+export function extractClipboardText(data: DataTransfer | null | undefined): string {
+  if (!data || typeof data.getData !== "function") return "";
+  const plain = data.getData("text/plain") || data.getData("text") || "";
+  if (plain) return plain;
+  const html = data.getData("text/html") || "";
+  if (!html) return "";
+  if (typeof DOMParser !== "undefined") {
+    try {
+      const parsed = new DOMParser().parseFromString(html, "text/html");
+      return parsed.body?.textContent ?? "";
+    } catch {
+      // fall through to linear tag stripping
+    }
+  }
+  return stripHtmlTagsLinear(html);
+}
+
 export function isEditableElement(el: unknown): el is HTMLElement {
   if (!isHtmlElement(el)) return false;
   if (isInputElement(el)) {
@@ -1043,7 +1082,8 @@ export function isEditableElement(el: unknown): el is HTMLElement {
   }
   if (isTextAreaElement(el)) return true;
   if (el.isContentEditable) return true;
-  if (typeof el.closest === "function" && el.closest("[contenteditable='true'], [contenteditable='']")) return true;
+  if (el.getAttribute?.("contenteditable") === "plaintext-only") return true;
+  if (typeof el.closest === "function" && el.closest("[contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']")) return true;
   if (el.ownerDocument && el.ownerDocument.designMode === "on") return true;
   return false;
 }
@@ -1358,12 +1398,59 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
+  const stopEventPropagation = (e: Event): void => {
+    if (typeof e.stopImmediatePropagation === "function") {
+      e.stopImmediatePropagation();
+    } else if (typeof e.stopPropagation === "function") {
+      e.stopPropagation();
+    }
+  };
+
+  const approvedSyntheticEvents = new WeakSet<Event>();
+
+  const isInspectableTextFile = (file: { name?: string; type?: string }): boolean =>
+    (file.type || "").startsWith("text/") ||
+    /\.(txt|csv|json|md|tsv|log|env|xml|yaml|yml)$/i.test(file.name || "");
+
+  const isBinaryDocumentFile = (file: { name?: string; type?: string }): boolean =>
+    file.type === "application/pdf" ||
+    (file.type || "").startsWith("image/") ||
+    /\.(pdf|docx?|png|jpe?g|webp|tiff?)$/i.test(file.name || "");
+
+  const shouldInspectFileTransfer = (currentUrl: string) => {
+    const dest = classifyDestination(currentUrl);
+    const matchingPolicies = cachedSitePolicies.filter(
+      (p) => p.enabled && matchesUrlPattern(p.urlPattern, currentUrl)
+    );
+    return {
+      inspect:
+        dest.category === "EXTERNAL_AI" ||
+        dest.category === "PERSONAL_STORAGE" ||
+        matchingPolicies.length > 0,
+      dest,
+      matchingPolicies,
+    };
+  };
+
+  const replayApprovedChange = (target: HTMLInputElement): void => {
+    const ev =
+      typeof Event === "function"
+        ? new Event("change", { bubbles: true })
+        : ({ type: "change", bubbles: true } as Event);
+    approvedSyntheticEvents.add(ev);
+    try {
+      target.dispatchEvent(ev);
+    } catch {
+      // ignore synthetic dispatch failures
+    }
+  };
+
   const onPaste = (e: ClipboardEvent) => {
     if (isHandlingEvent) return;
     const target = e.target;
     if (!isEditableElement(target)) return;
 
-    const text = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+    const text = extractClipboardText(e.clipboardData);
     if (text) {
       handlePastedContent(text, target, e);
     }
@@ -1377,36 +1464,179 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     // Note: most browsers expose no clipboard data on beforeinput; this is a
     // backstop for engines that do. The paste/drop handlers are authoritative.
-    const text = e.dataTransfer?.getData("text/plain") || e.dataTransfer?.getData("text") || "";
+    const text = extractClipboardText(e.dataTransfer);
     if (text) {
       handlePastedContent(text, target, e);
     }
   };
 
-  const onDrop = async (e: DragEvent) => {
-    if (isHandlingEvent) return;
-    const target = e.target;
-    if (!isEditableElement(target)) return;
-
-    // Synchronous preventDefault to block the drop before any async work
-    e.preventDefault();
-    if (typeof e.stopImmediatePropagation === "function") {
-      e.stopImmediatePropagation();
-    } else {
-      e.stopPropagation();
+  const inspectBinaryAttachment = (
+    file: File,
+    anchor: HTMLElement,
+    matchingPolicies: SitePolicy[],
+    destCategory: string,
+    onAllow: () => void,
+    onReject: () => void
+  ): void => {
+    const blockingPolicy = matchingPolicies.find((p) => p.action === "block");
+    if (blockingPolicy) {
+      onReject();
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        void recordAudit({
+          ts: new Date().toISOString(),
+          action: "policy_enforced",
+          host: doc.defaultView?.location?.hostname,
+          policyId: blockingPolicy.id,
+          policyAction: "block",
+          destinationCategory: destCategory as any,
+          complianceAction: "BLOCK",
+          outcome: "denied",
+        }).catch(() => {});
+      }
+      isHandlingEvent = true;
+      try {
+        showPasteGuardDialog(doc, anchor, [], {
+          title: "GovernWorld — Upload Blocked",
+          subtitle: `Policy "${blockingPolicy.name}" blocks unscanned binary attachments on this site. Redact "${file.name}" locally in Document Studio first.`,
+          policyBlocked: true,
+          onSanitize: () => {
+            isHandlingEvent = false;
+          },
+          onCancel: () => {
+            isHandlingEvent = false;
+          },
+        });
+        if (cachedSettings.notificationPrefs?.toastEnabled) {
+          showToast({
+            title: "GovernWorld — Upload Blocked",
+            message: `Blocked "${file.name}" under policy "${blockingPolicy.name}".`,
+            level: "danger",
+            durationMs: 4000,
+          });
+        }
+      } catch {
+        isHandlingEvent = false;
+      }
+      return;
     }
 
-    const text = e.dataTransfer?.getData("text/plain") || e.dataTransfer?.getData("text") || "";
+    isHandlingEvent = true;
+    try {
+      showPasteGuardDialog(doc, anchor, [], {
+        title: "GovernWorld — Unscanned File Attachment",
+        subtitle: `"${file.name}" may contain hidden PII/PHI or metadata. Redact it locally in Document Studio first, or allow upload explicitly.`,
+        sanitizeLabel: "Cancel & Keep Local",
+        rawLabel: "Allow Upload",
+        onSanitize: () => {
+          isHandlingEvent = false;
+          onReject();
+        },
+        onRaw: () => {
+          isHandlingEvent = false;
+          onAllow();
+        },
+        onCancel: () => {
+          isHandlingEvent = false;
+          onReject();
+        },
+      });
+    } catch {
+      isHandlingEvent = false;
+      onReject();
+    }
+  };
+
+  const onDrop = async (e: DragEvent) => {
+    if (isHandlingEvent || cachedMode === "off") return;
+    const rawTarget = e.target;
+    const editable = isEditableElement(rawTarget);
+    const files = e.dataTransfer?.files;
+    const hasFiles = Boolean(files && files.length > 0);
+    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const { inspect, dest, matchingPolicies } = shouldInspectFileTransfer(currentUrl);
+
+    if (!editable) {
+      // Non-editable drop zones (e.g., full-page AI upload overlays) are only
+      // intercepted when actual files are dropped on a guarded destination.
+      // Plain text dropped onto non-editable DOM remains untouched.
+      if (!hasFiles || !inspect || !files) return;
+      e.preventDefault();
+      stopEventPropagation(e);
+      const anchor = isHtmlElement(rawTarget) ? rawTarget : (doc.body || doc.documentElement);
+      for (const file of Array.from(files)) {
+        if (isInspectableTextFile(file) && typeof file.text === "function") {
+          try {
+            const fileText = await file.text();
+            if (fileText) {
+              const matches = detectPasteFindings(fileText, cachedEnabledCategories, cachedCustomPatterns, {
+                medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+                clinicMode: cachedClinicMode,
+              });
+              if (matches.length > 0) {
+                const complianceFindings = extractComplianceFindings(fileText, matches);
+                const complianceEval = evaluateComplianceScore(complianceFindings, dest, "upload");
+                const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
+                const blocked =
+                  complianceEval.decision === "BLOCK" || (policyEval.hasMatch && policyEval.action === "block");
+                isHandlingEvent = true;
+                try {
+                  showPasteGuardDialog(doc, anchor, matches, {
+                    title: blocked ? "GovernWorld — Drop Blocked" : "GovernWorld — Sensitive File Drop",
+                    subtitle: blocked
+                      ? complianceEval.reason
+                      : `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} found in dropped file "${file.name}".`,
+                    complianceScore: complianceEval.riskScore,
+                    complianceBand: complianceEval.riskBand,
+                    complianceReason: complianceEval.reason,
+                    policyBlocked: blocked,
+                    sanitizeLabel: blocked ? undefined : "Cancel & Keep Local",
+                    rawLabel: undefined,
+                    onSanitize: () => {
+                      isHandlingEvent = false;
+                    },
+                    onCancel: () => {
+                      isHandlingEvent = false;
+                    },
+                  });
+                } catch {
+                  isHandlingEvent = false;
+                }
+                return;
+              }
+            }
+          } catch {
+            // File read failure
+          }
+        } else if (isBinaryDocumentFile(file)) {
+          inspectBinaryAttachment(
+            file,
+            anchor,
+            matchingPolicies,
+            dest.category,
+            () => {},
+            () => {}
+          );
+          return;
+        }
+      }
+      return;
+    }
+
+    const target = rawTarget;
+    // Synchronous preventDefault to block the drop before any async work
+    e.preventDefault();
+    stopEventPropagation(e);
+
+    const text = extractClipboardText(e.dataTransfer);
     if (text) {
       handlePastedContent(text, target, e);
       return;
     }
 
-    // Inspect dropped text/code/csv/json files (async but event already cancelled)
-    const files = e.dataTransfer?.files;
+    // Inspect dropped text/code/csv/json or binary files
     if (files && files.length > 0) {
       for (const file of Array.from(files)) {
-        if (file.type.startsWith("text/") || /\.(txt|csv|json|md|tsv|log)$/i.test(file.name)) {
+        if (isInspectableTextFile(file)) {
           try {
             if (typeof file.text === "function") {
               const fileText = await file.text();
@@ -1418,6 +1648,16 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           } catch {
             // File read failure
           }
+        } else if (inspect && isBinaryDocumentFile(file)) {
+          inspectBinaryAttachment(
+            file,
+            target,
+            matchingPolicies,
+            dest.category,
+            () => {},
+            () => {}
+          );
+          return;
         }
       }
     }
@@ -1428,7 +1668,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (isHandlingEvent || cachedMode === "off") return;
-    if (e.key !== "Enter" || e.shiftKey || (e as any).isComposing) return;
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
     const target = e.target;
     if (!isHtmlElement(target) || !isEditableElement(target)) return;
     if (!isPromptOrSendableInput(target)) return;
@@ -1735,27 +1975,44 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
 
   const onFileInputChange = async (e: Event): Promise<void> => {
-    if (isHandlingEvent || cachedMode === "off") return;
+    if (approvedSyntheticEvents.has(e) || isHandlingEvent || cachedMode === "off") return;
     const target = e.target as HTMLInputElement | null;
     if (!target || target.tagName !== "INPUT" || target.type !== "file" || !target.files || target.files.length === 0) {
       return;
     }
     const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
-    const dest = classifyDestination(currentUrl);
-    if (dest.category !== "EXTERNAL_AI" && dest.category !== "PERSONAL_STORAGE") {
-      return;
-    }
-    for (const file of Array.from(target.files)) {
-      if (file.type.startsWith("text/") || /\.(txt|csv|json|md|tsv|log)$/i.test(file.name)) {
+    const { inspect, dest, matchingPolicies } = shouldInspectFileTransfer(currentUrl);
+    if (!inspect) return;
+
+    const files = Array.from(target.files);
+    const hasInspectable = files.some((file) => isInspectableTextFile(file) || isBinaryDocumentFile(file));
+    if (!hasInspectable) return;
+
+    // Stop host page upload listeners synchronously BEFORE awaiting file.text(),
+    // eliminating the race where frameworks read target.files in the same turn.
+    stopEventPropagation(e);
+
+    let intercepted = false;
+    for (const file of files) {
+      if (isInspectableTextFile(file)) {
         try {
           if (typeof file.text === "function") {
             const fileText = await file.text();
             if (fileText) {
-              const matches = detectPasteFindings(fileText, cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
+              const matches = detectPasteFindings(fileText, cachedEnabledCategories, cachedCustomPatterns, {
+                medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+                clinicMode: cachedClinicMode,
+              });
               if (matches.length > 0) {
+                intercepted = true;
                 const complianceFindings = extractComplianceFindings(fileText, matches);
                 const complianceEval = evaluateComplianceScore(complianceFindings, dest, "upload");
-                if (complianceEval.decision === "BLOCK") {
+                const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
+                const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
+                const isComplianceBlocked = complianceEval.decision === "BLOCK";
+                const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
+
+                if (isPolicyBlocked || isComplianceBlocked) {
                   e.preventDefault();
                   target.value = "";
                   if (typeof chrome !== "undefined" && chrome.storage?.local) {
@@ -1763,7 +2020,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                       ts: new Date().toISOString(),
                       action: "policy_enforced",
                       host: doc.defaultView?.location?.hostname,
-                      policyAction: "compliance_block",
+                      policyId: policyEval.matchedPolicy?.id,
+                      policyAction: isPolicyBlocked ? "block" : "compliance_block",
                       complianceScore: complianceEval.riskScore,
                       complianceBand: complianceEval.riskBand,
                       complianceReason: complianceEval.reason,
@@ -1776,7 +2034,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                   try {
                     showPasteGuardDialog(doc, target, matches, {
                       title: "GovernWorld — Upload Blocked",
-                      subtitle: complianceEval.reason,
+                      subtitle: isPolicyBlocked
+                        ? `Policy "${policyEval.matchedPolicy?.name}" blocks uploading ${policyEval.matchedCategories.join(", ")} on this site.`
+                        : complianceEval.reason,
                       complianceScore: complianceEval.riskScore,
                       complianceBand: complianceEval.riskBand,
                       complianceReason: complianceEval.reason,
@@ -1791,7 +2051,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                     if (cachedSettings.notificationPrefs?.toastEnabled) {
                       showToast({
                         title: "GovernWorld — Upload Blocked",
-                        message: complianceEval.reason,
+                        message: isPolicyBlocked
+                          ? `Upload blocked by policy "${policyEval.matchedPolicy?.name}".`
+                          : complianceEval.reason,
                         level: "danger",
                         durationMs: 4000,
                       });
@@ -1801,13 +2063,64 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                   }
                   return;
                 }
+
+                isHandlingEvent = true;
+                try {
+                  showPasteGuardDialog(doc, target, matches, {
+                    title: "GovernWorld — Sensitive File Upload",
+                    subtitle: isRedactOnly
+                      ? `Policy "${policyEval.matchedPolicy?.name}" restricts uploading unredacted ${policyEval.matchedCategories.join(", ")}.`
+                      : `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} found in "${file.name}".`,
+                    complianceScore: complianceEval.riskScore,
+                    complianceBand: complianceEval.riskBand,
+                    complianceReason: complianceEval.reason,
+                    sanitizeLabel: "Cancel & Keep Local",
+                    rawLabel: isRedactOnly || complianceEval.decision === "MASK" ? undefined : "Upload Unchanged",
+                    onSanitize: () => {
+                      isHandlingEvent = false;
+                      target.value = "";
+                    },
+                    onRaw:
+                      isRedactOnly || complianceEval.decision === "MASK"
+                        ? undefined
+                        : () => {
+                            isHandlingEvent = false;
+                            replayApprovedChange(target);
+                          },
+                    onCancel: () => {
+                      isHandlingEvent = false;
+                      target.value = "";
+                    },
+                  });
+                } catch {
+                  isHandlingEvent = false;
+                  target.value = "";
+                }
+                return;
               }
             }
           }
         } catch {
           // File read error
         }
+      } else if (isBinaryDocumentFile(file)) {
+        intercepted = true;
+        inspectBinaryAttachment(
+          file,
+          target,
+          matchingPolicies,
+          dest.category,
+          () => replayApprovedChange(target),
+          () => {
+            target.value = "";
+          }
+        );
+        return;
       }
+    }
+
+    if (!intercepted) {
+      replayApprovedChange(target);
     }
   };
 

@@ -38,6 +38,54 @@ const MASK_BORDER = "1px solid #000";
 /** Caps the longest placeholder so tiny spans degrade gracefully instead of overflowing. */
 const MAX_PLACEHOLDER_WIDTH = 120;
 
+const OVERLAY_STYLES = `
+:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  pointer-events: none;
+}
+.gw-ov-layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.gw-ov-rect {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.gw-ov-rect[data-kind="mask"] {
+  background-color: ${MASK_COLOR};
+  border: ${MASK_BORDER};
+}
+.gw-ov-rect[data-kind="highlight"] {
+  background-color: ${HIGHLIGHT_COLOR};
+  border: ${HIGHLIGHT_BORDER};
+  border-radius: 2px;
+}
+.gw-ov-layer[data-blocking="true"] > .gw-ov-rect[data-kind="mask"] {
+  pointer-events: auto;
+}
+.gw-ov-rect[data-has-placeholder="true"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #fff;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+`;
+
 export function createOverlay(
   root: Document,
   onRecalculate?: () => OverlayRect[] | void
@@ -56,13 +104,13 @@ export function createOverlay(
   } as Partial<CSSStyleDeclaration>);
 
   const shadow = host.attachShadow({ mode: "closed" });
+  const styleEl = root.createElement("style");
+  styleEl.textContent = OVERLAY_STYLES;
+  shadow.appendChild(styleEl);
+
   const layer = root.createElement("div");
-  Object.assign(layer.style, {
-    position: "fixed",
-    inset: "0",
-    overflow: "hidden",
-    pointerEvents: "none",
-  } as Partial<CSSStyleDeclaration>);
+  layer.className = "gw-ov-layer";
+  layer.setAttribute("data-blocking", "false");
   shadow.appendChild(layer);
 
   let rects: OverlayRect[] = [];
@@ -72,38 +120,15 @@ export function createOverlay(
   let recalculator: (() => OverlayRect[] | void) | undefined = onRecalculate;
 
   const applyStyle = (el: HTMLElement, rect: OverlayRect) => {
-    Object.assign(el.style, {
-      position: "absolute",
-      left: `${rect.x}px`,
-      top: `${rect.y}px`,
-      width: `${rect.width}px`,
-      height: `${rect.height}px`,
-      pointerEvents: blocking && rect.kind === "mask" ? "auto" : "none",
-    } as Partial<CSSStyleDeclaration>);
-    if (rect.kind === "mask") {
-      el.style.backgroundColor = MASK_COLOR;
-      el.style.border = MASK_BORDER;
-    } else {
-      el.style.backgroundColor = HIGHLIGHT_COLOR;
-      el.style.border = HIGHLIGHT_BORDER;
-      el.style.borderRadius = "2px";
-    }
+    el.className = "gw-ov-rect";
+    el.style.left = `${rect.x}px`;
+    el.style.top = `${rect.y}px`;
+    el.style.width = `${rect.width}px`;
+    el.style.height = `${rect.height}px`;
     el.setAttribute("data-kind", rect.kind);
     el.setAttribute("data-label", rect.label);
     if (rect.kind === "mask" && rect.placeholder) {
-      el.style.display = "flex";
-      el.style.alignItems = "center";
-      el.style.justifyContent = "center";
-      el.style.overflow = "hidden";
-      el.style.whiteSpace = "nowrap";
-      el.style.color = "#fff";
-      el.style.fontFamily = '"Segoe UI", system-ui, sans-serif';
-      el.style.fontWeight = "600";
-      el.style.fontSize = "10px";
-      el.style.lineHeight = "1";
-      el.style.letterSpacing = "0.04em";
-      el.style.textAlign = "center";
-      el.style.textTransform = "uppercase";
+      el.setAttribute("data-has-placeholder", "true");
       el.style.maxWidth = `${Math.max(rect.width, MAX_PLACEHOLDER_WIDTH)}px`;
       el.textContent = rect.placeholder;
     }
@@ -209,6 +234,7 @@ export function createOverlay(
     },
     setBlocking(value: boolean) {
       blocking = value;
+      layer.setAttribute("data-blocking", value ? "true" : "false");
       paint();
     },
     setRecalculator(fn) {
