@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved. */
 
 :root {
+  color-scheme: dark;
   --ui-scale: 1;
   --bg: #070b14;
   --bg-elevated: #0f172a;
@@ -12,7 +13,7 @@
   --text: #f1f5f9;
   --text-muted: #94a3b8;
   --color-text-muted: #94a3b8;
-  --text-faint: #64748b;
+  --text-faint: #94a3b8;
   --accent: #22d3ee;
   --accent-strong: #06b6d4;
   --accent-soft: rgba(34, 211, 238, 0.14);
@@ -439,6 +440,16 @@ body[data-reduced-motion="true"] *::after {
   text-underline-offset: 3px;
 }
 
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
 .segmented__option {
   display: flex;
   align-items: center;
@@ -460,9 +471,10 @@ body[data-reduced-motion="true"] *::after {
 }
 
 .segmented__option:has(input:checked) {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
+  background: rgba(34, 211, 238, 0.14);
+  border: 1px solid rgba(34, 211, 238, 0.45);
   color: var(--text);
+  font-weight: 600;
   box-shadow: 0 1px 0 rgba(148, 163, 184, 0.08) inset;
   margin: -1px;
 }
@@ -485,6 +497,18 @@ body[data-reduced-motion="true"] *::after {
   color: var(--text-faint);
   font-size: 11px;
   line-height: 1.4;
+}
+
+.footnote a,
+.settings-page a {
+  color: #38bdf8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.footnote a:hover,
+.settings-page a:hover {
+  color: #7dd3fc;
 }
 
 /* ---------- Scan summary card ---------- */
@@ -555,6 +579,35 @@ body[data-reduced-motion="true"] *::after {
 
 .finding:hover {
   border-color: var(--border-strong);
+}
+
+.finding--interactive {
+  cursor: pointer;
+}
+
+.finding--selected {
+  border-color: rgba(34, 211, 238, 0.35);
+  background: rgba(34, 211, 238, 0.06);
+}
+
+.findings-filter-bar {
+  margin: 2px 0;
+}
+
+.findings-filter-input {
+  width: 100%;
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+}
+
+.findings-filter-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .finding__check {
@@ -707,11 +760,18 @@ body[data-reduced-motion="true"] *::after {
   border-radius: var(--radius-sm);
   padding: 6px 32px 6px 10px;
   cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
   -webkit-appearance: none;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
+}
+
+.preset-select::picker-icon {
+  display: none;
 }
 
 .preset-select:hover {
@@ -891,6 +951,40 @@ body[data-reduced-motion="true"] *::after {
   background: rgba(2, 6, 16, 0.6);
 }
 
+.dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dialog__header h3 {
+  margin: 0;
+}
+
+.dialog__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dialog__close:hover {
+  background: var(--surface-alt);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
 .tab-btn {
   flex: 1;
   min-width: fit-content;
@@ -955,7 +1049,9 @@ body[data-reduced-motion="true"] *::after {
 .help-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  min-height: 24px;
   font-family: var(--sans);
   font-size: 11px;
   font-weight: 500;
@@ -963,7 +1059,7 @@ body[data-reduced-motion="true"] *::after {
   background: var(--accent-soft);
   border: 1px solid rgba(34, 211, 238, 0.25);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   cursor: pointer;
   text-decoration: none;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
@@ -1039,6 +1135,8 @@ body[data-reduced-motion="true"] *::after {
   font-family: var(--mono);
   font-size: 9px;
   text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
   padding: 2px 6px;
   border-radius: 4px;
   background: rgba(34, 211, 238, 0.1);
@@ -1681,6 +1779,7 @@ body[data-reduced-motion="true"] *::after {
 }
 
 .results-section h3,
+.doc-findings-section h3,
 .doc-findings-section h4,
 .review-stats h3,
 .coverage-section h3,
@@ -1710,6 +1809,12 @@ body[data-reduced-motion="true"] *::after {
 }
 
 .results-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding: 8px 0 4px;
+  border-top: 1px solid var(--border-subtle);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
@@ -1754,8 +1859,9 @@ body[data-reduced-motion="true"] *::after {
 }
 
 .help-link--sm {
+  min-height: 24px;
   font-size: 10px;
-  padding: 1px 6px;
+  padding: 2px 8px;
   align-self: flex-start;
 }
 
@@ -2888,8 +2994,9 @@ body[data-reduced-motion="true"] *::after {
 }
 
 .howto-steps {
+  list-style: none;
   margin: 8px 0 0;
-  padding-left: 16px;
+  padding-left: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3014,7 +3121,7 @@ body[data-reduced-motion="true"] *::after {
 .coverage-warning-banner__title {
   font-size: 12px;
   font-weight: 700;
-  color: #b45309;
+  color: var(--warning);
 }
 
 .coverage-warning-banner__list {
@@ -3097,7 +3204,7 @@ body[data-reduced-motion="true"] *::after {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
-  color: #b45309;
+  color: var(--warning);
   line-height: 1.35;
 }
 
@@ -3283,10 +3390,16 @@ body[data-reduced-motion="true"] *::after {
 
 /* Compact overflow menus (Logic Import/Export, More Tools) */
 .overflow-menu {
+  width: fit-content;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
+  padding: 4px 6px;
   background: var(--bg-inset);
+}
+
+.overflow-menu[open] {
+  width: 100%;
+  padding: 6px 8px;
 }
 
 .overflow-menu > summary {
@@ -3542,6 +3655,7 @@ html[data-surface="sidepanel"] .doc-thumbs {
   padding: 10px 12px;
 }
 
+.doc-tools-card h3,
 .doc-tools-card h4 {
   margin: 0;
   font-size: 12px;
@@ -3561,21 +3675,16 @@ html[data-surface="sidepanel"] .doc-thumbs {
 .doc-tools-list li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  gap: 6px;
 }
 
 .doc-tools-list__btn {
   flex: 1;
-  justify-content: flex-start;
+  justify-content: space-between;
 }
 
 .doc-tools-list__chevron {
-  color: var(--text-faint);
-  font-size: 14px;
+  display: none;
 }
 
 .settings-nav-card__icon {

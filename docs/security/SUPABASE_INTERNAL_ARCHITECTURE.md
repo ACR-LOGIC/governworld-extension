@@ -17,7 +17,7 @@
 
 ## 2. Database Schema Architecture
 
-All tables reside in PostgreSQL 17 across two schemas (`public` and `internal`), defined in [`20261122000200_core_schema_and_internal_tables.sql`](file:///c:/Projects/governworld-chrome-extension/supabase/migrations/20261122000200_core_schema_and_internal_tables.sql) and extended in [`20261128000100_multi_browser_licensing_and_health_states.sql`](file:///c:/Projects/governworld-chrome-extension/supabase/migrations/20261128000100_multi_browser_licensing_and_health_states.sql) (`subscription_status`, `target_email_hash`, `user_email_hash`, `unlocked_features`, `seat_browser_instances`, `heartbeat_state` lifecycle columns, `uninstall-signal` Edge Function, and HTTP `409`/`402`/`410` contracts).
+All tables reside in PostgreSQL 17 across two schemas (`public` and `internal`), defined in [`20261122000200_core_schema_and_internal_tables.sql`](file:///c:/Projects/governworld-chrome-extension/supabase/migrations/20261122000200_core_schema_and_internal_tables.sql), extended in [`20261128000100_multi_browser_licensing_and_health_states.sql`](file:///c:/Projects/governworld-chrome-extension/supabase/migrations/20261128000100_multi_browser_licensing_and_health_states.sql) (`subscription_status`, `target_email_hash`, `user_email_hash`, `unlocked_features`, `seat_browser_instances`, `heartbeat_state` lifecycle columns, `uninstall-signal` Edge Function, and HTTP `409`/`402`/`410` contracts), and extended in [`20261204000100_stripe_billing_subscriptions_and_idempotency.sql`](file:///c:/Projects/governworld-chrome-extension/supabase/migrations/20261204000100_stripe_billing_subscriptions_and_idempotency.sql) (`internal.stripe_webhook_events`, Stripe customer/subscription/grace/dunning columns on `public.organisations`, grace-aware `internal.is_org_subscription_lapsed`, atomic `internal.process_stripe_billing_event`, `public.rpc_process_stripe_billing_event`, `public.rpc_get_org_billing_context`, `public.rpc_bind_org_stripe_customer`, and `402`/`410`/`unlocked_features` parity in `internal.deliver_policy_for_seat`).
 
 ### 2.1 `public` Schema Tables (10)
 | Table | Purpose |
@@ -33,11 +33,12 @@ All tables reside in PostgreSQL 17 across two schemas (`public` and `internal`),
 | `public.audit_log` | Immutable organisation-scoped administrative & pairing audit trail. |
 | `public.heartbeat_state` | Latest per-seat device health & compliance snapshot (10 allowlisted metadata columns). |
 
-### 2.2 `internal` Schema Tables (2)
+### 2.2 `internal` Schema Tables (3)
 | Table | Purpose |
 | :--- | :--- |
 | `internal.seat_sessions` | Stores SHA-256 hashes of opaque `gws_` seat session tokens, `installation_id` binding, `token_generation`, and `expires_at` (30-day TTL). |
 | `internal.redemption_rate_limits` | Tracks failed pairing-code redemption attempts by lookup/IP keys for brute-force throttling. |
+| `internal.stripe_webhook_events` | Idempotency ledger (`event_id` PK) and billing transition audit trail for Stripe webhook events (`ENABLE` + `FORCE` RLS, deny-all client policies, `service_role` only). |
 
 ---
 
@@ -73,18 +74,23 @@ Device endpoints (`heartbeat-ingest`, `policy-deliver`, `session-rotate`, `seat-
 
 ## 5. Edge Functions & Operational Flows
 
-All 8 Edge Functions are deployed under `supabase/functions/`:
+All Edge Functions are deployed under `supabase/functions/` (13 active functions including uninstall lifecycle & Stripe billing):
 
 | Edge Function | Caller | Underlying RPC(s) | Responsibility |
 | :--- | :--- | :--- | :--- |
 | `pairing-code-generate` | Admin | `rpc_generate_pairing_code`, `rpc_revoke_pairing_code` | Generates/revokes 8-digit pairing codes (10-min TTL) hashed with Vault pepper. |
 | `pairing-code-redeem` | Extension | `rpc_find_pairing_code_candidate`, `rpc_redeem_pairing_code` | Redeems 8-digit code + `installation_id`; enforces rate limits; issues `gws_` token + signed policy envelope. |
-| `policy-deliver` | Extension | `rpc_deliver_policy_for_seat` | Resolves effective policy (`internal.resolve_effective_policy`) and returns Ed25519-signed envelope. |
+| `policy-deliver` | Extension | `rpc_deliver_policy_for_seat` | Resolves effective policy (`internal.resolve_effective_policy`), returns Ed25519-signed envelope, and enforces `402` lapsed / `410` replaced seat state. |
 | `heartbeat-ingest` | Extension | `rpc_ingest_heartbeat` | Validates strict Section-5 allowlist and upserts `public.heartbeat_state`. |
+| `uninstall-signal` | Extension | `rpc_record_uninstall_signal` | Handles `chrome.runtime.setUninstallURL` clean termination signals cleanly. |
 | `session-rotate` | Extension | `rpc_rotate_seat_session` | Rotates `gws_` token (30-day TTL) and increments `token_generation`. |
 | `seat-unpair` | Extension | `rpc_unpair_seat` | Revokes active seat session and unpairs the device installation. |
 | `admin-ops` | Admin | `rpc_create_organisation`, `rpc_delete_organisation`, `rpc_policy_ops`, `rpc_group_ops`, `rpc_seat_ops`, `rpc_read_audit_log` | Organisation, policy, group, seat, and audit-log management. |
 | `admin-grant-manage` | Admin | `rpc_issue_admin_grant`, `rpc_finalize_admin_grant_email`, `rpc_verify_grant_first_login`, `rpc_record_grant_login_failure`, `rpc_activate_admin_grant`, `rpc_change_admin_password`, `rpc_update_admin_grant`, `rpc_revoke_admin_grant`, `rpc_manage_admin_group` | Delegated admin lifecycle and admin group management. |
+| `stripe-webhook` | Stripe | `rpc_process_stripe_billing_event` | Verifies raw `Stripe-Signature`, retrieves authoritative Subscription (`2025-03-31.basil`), and atomically syncs status, 7-day dunning grace, and seat quota (`7`/`20`/`50`). |
+| `billing-checkout` | Primary Admin | `rpc_get_org_billing_context`, `rpc_bind_org_stripe_customer` | Creates Stripe Checkout Session with allowlisted plan/price IDs, `409` active-subscription guard, deterministic idempotency key, and validated HTTPS return URLs. |
+| `billing-portal` | Primary Admin | `rpc_get_org_billing_context` | Creates Stripe Billing Portal Session (`payment_method_update`, `subscription_cancel`, `subscription_update`) with validated HTTPS return URLs. |
+| `billing-status` | Admin | `rpc_get_org_billing_context` | Returns organization subscription summary (`tier`, `seats`, `grace_period_ends_at`, dunning state) and live plan catalog. |
 
 ### 5.1 Pairing Code Cryptography & Anti-Enumeration
 - **Vault Pepper:** `vault.decrypted_secrets` (`gw_pairing_code_pepper`) is fetched only by `service_role` via `internal.get_pairing_pepper()` (`public.rpc_get_pairing_pepper()`).
@@ -104,12 +110,13 @@ All 8 Edge Functions are deployed under `supabase/functions/`:
 
 ---
 
-## 6. Coexistence with Stripe Billing
+## 6. Coexistence with Stripe Billing & Webhook Sync
 
-Supabase and Stripe operate as strictly decoupled planes:
-- **Stripe:** Handles checkout and subscription billing exclusively (`https://checkout.stripe.com`, validated in [`src/service-worker/index.ts`](file:///c:/Projects/governworld-chrome-extension/src/service-worker/index.ts#L1973)). When a user links a workspace in the side panel, the `gw_` API key is held in browser session storage solely to query billing metadata and open Stripe Checkout ([`PRIVACY.md`](file:///c:/Projects/governworld-chrome-extension/docs/security/PRIVACY.md#L98)).
-- **Supabase:** Handles identity/authentication, organisation/seat management, pairing codes, signed policy distribution, and device health heartbeats. Legacy `public.stripe_events` was removed from the extension's Supabase schema in migration `20261122000100`.
+Supabase and Stripe operate with strict separation of payment processing and device telemetry:
+- **Stripe (`acct_1TY2b5LJFNTuOPZE`, API `2025-03-31.basil`):** Handles Checkout (`https://checkout.stripe.com`), Customer Portal (`https://billing.stripe.com`), payment methods, invoices, and dunning across 3 server-allowlisted tiers (`starter` 7 seats, `growth` 20 seats, `enterprise` 50 seats), returning directly to the Next.js Extension Manager console (`https://acrlogic.com/browser-extension-manager/dashboard/billing/...`). Provisioned idempotently via [`scripts/provision-stripe-billing.mjs`](file:///c:/Projects/governworld-chrome-extension/scripts/provision-stripe-billing.mjs) (`bpc_1UjB1wLJFNTuOPZE4XAhagFu`, `we_1UjBEkLJFNTuOPZEgGqz3qWp`).
+- **Supabase Billing Plane (`stripe-webhook`, `billing-checkout`, `billing-portal`, `billing-status`):** Stores only non-card billing metadata (`stripe_customer_id`, `stripe_subscription_id`, `stripe_price_id`, `billing_tier`, `subscription_status`, `grace_period_ends_at`, `dunning_attempt_count`, `last_hosted_invoice_url`) alongside idempotent `internal.stripe_webhook_events` records. Raw Stripe card numbers/PII are never stored in Supabase or the extension, and edge functions require `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` configured via Supabase Edge Function secrets.
+- **Fail-Closed Continuity & Recovery:** Both `internal.deliver_policy_for_seat` and `internal.ingest_heartbeat_atomic` enforce `internal.is_org_subscription_lapsed` (7-day grace window on `past_due`, fail-closed `402` once expired or `unpaid`/`canceled`). Automatic background heartbeats/policy syncs stop immediately with zero egress when lapsed, while an explicit user/admin recovery check (`checkSubscriptionRecovery`) can verify restored subscriptions on demand.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 4, 2026

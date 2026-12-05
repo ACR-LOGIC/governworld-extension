@@ -65,11 +65,11 @@ Besides Supabase, GovernWorld uses **Stripe** exclusively as its payment and sub
 
 | Plane | Provider | Scope & Data Handled | What It Never Sees |
 | :--- | :--- | :--- | :--- |
-| **Billing & Payments** | **Stripe** (`https://checkout.stripe.com`) | Subscription checkout, payment methods, invoices, and plan tier status. | Webpage text, PII/PHI, device heartbeats, or organization security policies. |
-| **Auth, Policy & Health** | **Supabase** (`lkgcehdwasewwoieyoip.supabase.co`) | Admin auth, pairing codes, seat sessions, signed policies, and 15-minute device health signals. | Payment card details, browsing history, page content, or scanned documents. |
+| **Billing & Payments** | **Stripe** (`https://checkout.stripe.com`, `https://billing.stripe.com`) | Subscription checkout, Billing Portal, payment methods, invoices, dunning, and plan tier status (`starter` 7 / `growth` 20 / `enterprise` 50 seats). | Webpage text, PII/PHI, device heartbeats, or organization security policies. |
+| **Auth, Policy & Health** | **Supabase** (`lkgcehdwasewwoieyoip.supabase.co`) | Admin auth, pairing codes, seat sessions, signed policies, 15-minute device health signals, and non-card subscription tier/status metadata from verified Stripe webhooks. | Payment card details, browsing history, page content, or scanned documents. |
 
-When a user opens billing or upgrades to a paid tier from the extension side panel, the extension opens Stripe Checkout over strict HTTPS (`checkout.stripe.com`). Billing state remains decoupled from on-device protection and from the metadata-only Supabase health plane.
+When an administrator opens Checkout or Customer Billing Portal from the extension side panel or the ACR LOGIC Extension Manager web console (`https://acrlogic.com/browser-extension-manager`), Checkout/Portal opens `checkout.stripe.com` or `billing.stripe.com` over strict HTTPS in a normal browser tab and returns directly to `https://acrlogic.com/browser-extension-manager/dashboard/billing/...`. Billing state remains strictly decoupled from on-device protection and never inspects page or document contents. If an organization's subscription lapses (`HTTP 402`), background sync stops with zero network traffic while enforced policies stay locked locally until an explicit user recovery check (`Recheck subscription`) verifies reactivation.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 4, 2026

@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="GovernWorld Data Authority: Local-first PII/PHI detection, page visual masking, and flattened document redaction." />
   <title>GovernWorld Data Authority</title>
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
@@ -30,6 +31,7 @@
             id="profile-avatar-btn"
             class="profile-avatar-btn profile-avatar-btn--local"
             type="button"
+            aria-label="Profile and mode menu"
             aria-haspopup="dialog"
             aria-expanded="false"
             aria-controls="profile-popover"
@@ -151,7 +153,7 @@
         </div>
         <div class="live-strip__detail">
           <span id="scanner-shield-label" class="shield-banner__label" data-i18n="shield_active">Paste protection active</span>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-paste-guard" data-i18n="info_btn" data-i18n-aria-label="guide-paste-guard">Info ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-paste-guard" data-i18n="info_btn" data-i18n-aria-label="guide-paste-guard" aria-label="Info: Paste Guard">Info ↗</button>
         </div>
       </div>
 
@@ -163,7 +165,7 @@
           </svg>
         </span>
         <div class="protection-hero__text">
-          <h2 data-i18n="scan_page_btn">Scan This Page</h2>
+          <h2>Page Privacy Scan</h2>
           <p class="footnote" data-i18n="scan_hero_desc">Check for sensitive information on this page.</p>
         </div>
       </div>
@@ -171,7 +173,7 @@
       <div class="protection-actions">
         <button id="scan-btn" class="btn btn--primary btn--block" type="button" data-i18n="scan_page_btn">Scan This Page</button>
         <div class="action-row">
-          <button type="button" class="help-link help-link--sm" data-guide="guide-page-scan" data-i18n="how_to_scan" data-i18n-aria-label="guide-page-scan">How to scan ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-page-scan" data-i18n="how_to_scan" data-i18n-aria-label="guide-page-scan" aria-label="How to scan: Page Scan">How to scan ↗</button>
         </div>
       </div>
 
@@ -355,13 +357,16 @@
           <p id="scan-compliance-reason" class="compliance-card__reason"></p>
           <div id="scan-compliance-rules" class="compliance-card__rules"></div>
         </div>
+        <div id="findings-filter-bar" class="findings-filter-bar" hidden>
+          <input id="findings-filter-input" class="findings-filter-input" type="search" placeholder="Filter findings by category or preview…" aria-label="Filter detected findings" />
+        </div>
         <ul id="findings-list" class="findings-list"></ul>
         <div class="results-actions">
           <button id="apply-masks-btn" class="btn btn--primary btn--sm" type="button" data-i18n="apply_masks_btn">Apply Masks</button>
           <button id="undo-masks-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="undo_masks_btn">Undo</button>
           <button id="remove-masks-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="remove_masks_btn">Remove All</button>
           <button id="copy-redacted-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="copy_redacted_btn">Copy Redacted</button>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-masking" data-i18n="masking_guide" data-i18n-aria-label="guide-masking">Masking guide ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-masking" data-i18n="masking_guide" data-i18n-aria-label="guide-masking" aria-label="Masking guide: Masking">Masking guide ↗</button>
         </div>
       </div>
 
@@ -385,7 +390,7 @@
               </svg>
             </span>
             <span class="tool-tile__text">
-              <span class="tool-tile__label" data-i18n="paste_guard_toggle">Paste Shield</span>
+              <span class="tool-tile__label" data-i18n="status_strip_paste">Paste Shield</span>
               <span id="tool-tile-paste-shield-sub" class="tool-tile__sub" data-i18n="status_val_this_tab">This Tab</span>
             </span>
             <span class="tool-tile__chevron" aria-hidden="true">›</span>
@@ -427,13 +432,13 @@
             <button id="paste-mode-always-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="always-on" aria-pressed="false" data-i18n="paste_mode_always">Always On</button>
             <button id="paste-mode-off-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="off" aria-pressed="false" data-i18n="paste_mode_off">Off</button>
           </div>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-paste-guard" data-i18n="info_btn" data-i18n-aria-label="guide-paste-guard">Info ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-paste-guard" data-i18n="info_btn" data-i18n-aria-label="guide-paste-guard" aria-label="Info: Paste Guard">Info ↗</button>
         </div>
         <details id="quick-tools-more" class="overflow-menu quick-tools__more">
           <summary class="btn btn--ghost btn--sm" data-i18n="more_tools_title">More Tools</summary>
           <div class="overflow-menu__body">
             <button id="clear-data-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="clear_session">Clear session</button>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-shortcuts" data-i18n="shortcuts_guide_btn" data-i18n-aria-label="guide-shortcuts">Shortcuts ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-shortcuts" data-i18n="shortcuts_guide_btn" data-i18n-aria-label="guide-shortcuts" aria-label="Shortcuts">Shortcuts ↗</button>
           </div>
         </details>
       </div>
@@ -455,7 +460,7 @@
     <section id="tab-logic" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-logic" hidden>
       <div class="section-header">
         <h2 data-i18n="my_logic">My Logic</h2>
-        <button type="button" class="help-link help-link--sm" data-guide="guide-wizard" data-i18n="wizard_guide_btn" data-i18n-aria-label="guide-wizard">Wizard guide ↗</button>
+        <button type="button" class="help-link help-link--sm" data-guide="guide-wizard" data-i18n="wizard_guide_btn" data-i18n-aria-label="guide-wizard" aria-label="Wizard guide: Wizard">Wizard guide ↗</button>
       </div>
       <p class="footnote" data-i18n="logic_desc">Create and manage personal detection logic. All processing happens locally on your device.</p>
       <details id="logic-howto-card" class="howto-card">
@@ -493,7 +498,7 @@
       </div>
       <div class="custom-patterns-section">
         <h3 data-i18n="my_custom_patterns">Personal Logic</h3>
-        <p id="no-custom-patterns" class="footnote" data-i18n="no_custom_patterns" hidden>No personal logic yet. Create your first rule.</p>
+        <p id="no-custom-patterns" class="footnote" data-i18n="no_custom_patterns">No personal logic yet. Create your first rule.</p>
         <ul id="custom-patterns-list" class="findings-list"></ul>
         <p id="logic-submit-status" class="footnote" role="status" aria-live="polite" hidden></p>
       </div>
@@ -504,14 +509,14 @@
         </div>
         <p class="footnote" data-i18n="policy_studio_desc">Enforce URL-specific privacy rules to block, redact, or warn on sensitive data.</p>
         <div class="logic-actions">
-          <button id="open-policy-btn" class="btn btn--primary" type="button" data-i18n="create_policy_btn">+ Create Site Policy</button>
+          <button id="open-policy-btn" class="btn btn--ghost" type="button" data-i18n="create_policy_btn">+ Create Site Policy</button>
           <div class="logic-actions-row">
             <button id="export-policies-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="export_policies_btn">Export Policies</button>
             <button id="import-policies-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="import_policies_btn">Import Policies</button>
           </div>
           <input id="import-policies-file" type="file" accept=".json,application/json" class="visually-hidden" aria-label="Import policies file" />
         </div>
-        <p id="no-policies" class="footnote" data-i18n="no_policies" hidden>No site policies active. Create a policy to govern specific websites.</p>
+        <p id="no-policies" class="footnote" data-i18n="no_policies">No site policies active. Create a policy to govern specific websites.</p>
         <ul id="policies-list" class="findings-list"></ul>
       </div>
     </section>
@@ -549,7 +554,7 @@
                  contain languages whose traineddata is actually bundled. -->
             <option value="eng">English (eng)</option>
           </select>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-ocr-languages" data-i18n="info_btn" data-i18n-aria-label="guide-ocr-languages">Info ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-ocr-languages" data-i18n="info_btn" data-i18n-aria-label="guide-ocr-languages" aria-label="Info: OCR Languages">Info ↗</button>
         </div>
       </div>
       <div id="doc-workspace" class="doc-workspace" hidden>
@@ -568,7 +573,7 @@
           <button id="tool-clear-custom" class="tool-btn" type="button" data-i18n="tool_clear_custom">🧹 Clear Drawn</button>
           <button id="tool-toggle-all-doc" class="tool-btn" type="button" data-i18n="tool_toggle_all">☑️ Toggle All</button>
           <button id="tool-save-location-rule" class="tool-btn" type="button" data-i18n="tool_save_location">📍 Learn Location Rule</button>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-doc-redact" data-i18n="doc_guide_btn" data-i18n-aria-label="guide-doc-redact">Document guide ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-doc-redact" data-i18n="doc_guide_btn" data-i18n-aria-label="guide-doc-redact" aria-label="Document guide: Document Redaction">Document guide ↗</button>
         </div>
         <p id="doc-location-rule-status" class="footnote" role="status" aria-live="polite" hidden></p>
         <div id="doc-thumbs" class="doc-thumbs" role="region" aria-label="Document page review thumbnails"></div>
@@ -580,7 +585,7 @@
               <option value="whiteout" data-i18n="style_whiteout">Whiteout (Solid opaque white box)</option>
               <option value="stamp" data-i18n="style_stamp">Text Stamp (Box with centered text label)</option>
             </select>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-redaction-styles" data-i18n="info_btn" data-i18n-aria-label="guide-redaction-styles">Info ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-redaction-styles" data-i18n="info_btn" data-i18n-aria-label="guide-redaction-styles" aria-label="Info: Redaction Styles">Info ↗</button>
           </div>
           <div id="doc-stamp-container" class="form-row" style="margin-top: 0;" hidden>
             <label for="doc-stamp-text" data-i18n="stamp_text_label">Stamp Text Label</label>
@@ -601,7 +606,7 @@
         </details>
         <div class="doc-findings-section">
           <div class="section-header">
-            <h4 data-i18n="doc_findings_title">Document Findings</h4>
+            <h3 data-i18n="doc_findings_title">Document Findings</h3>
             <span id="doc-findings-count" class="count-badge">0</span>
           </div>
           <div id="doc-compliance-card" class="compliance-card" hidden>
@@ -643,7 +648,7 @@
       -->
       <div class="doc-tools-card" aria-label="Document tools">
         <div class="section-header">
-          <h4 data-i18n="doc_tools_title">Document Tools</h4>
+          <h3 data-i18n="doc_tools_title">Document Tools</h3>
         </div>
         <p class="footnote" data-i18n="doc_tools_desc">Once uploaded, review the findings and redact sensitive information.</p>
         <ul class="doc-tools-list">
@@ -736,7 +741,7 @@
       </div>
       <div class="section-header">
         <h2 data-i18n="settings_title">Settings</h2>
-        <button type="button" class="help-link help-link--sm" data-guide="guide-settings" data-i18n="info_btn" data-i18n-aria-label="guide-settings">Info ↗</button>
+        <button type="button" class="help-link help-link--sm" data-guide="guide-settings" data-i18n="info_btn" data-i18n-aria-label="guide-settings" aria-label="Info: Settings">Info ↗</button>
       </div>
       <p class="footnote" data-i18n="settings_subtitle">Customize your extension experience.</p>
 
@@ -894,6 +899,7 @@
             <div id="office-browser-binding" class="office-card__binding footnote">Host browser: Detecting…</div>
             <div id="office-manager-status" class="footnote" role="status" aria-live="polite">Status: Local unmanaged</div>
             <p id="office-admin-lock-notice" class="office-card__lock-notice footnote" role="note" hidden data-i18n="office_admin_lock_notice">Managed and locked by your organization administrator. Once paired, only your administrator can unpair or reset this extension.</p>
+            <button id="office-recheck-billing-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="recheck_subscription_btn">Recheck subscription</button>
             <button id="office-pair-start-btn" class="btn btn--primary btn--sm" type="button" data-i18n="profile_pair_extension">Pair Extension</button>
             <div id="office-manager-form" class="office-card__form" hidden>
               <input id="office-pairing-email-input" class="office-card__input office-card__input--email" type="email" autocomplete="email" aria-label="Work email (for email-bound token)" placeholder="Work email (for email-bound token)" />
@@ -901,6 +907,10 @@
               <div class="office-card__actions">
                 <button id="office-pair-btn" class="btn btn--primary btn--sm" type="button">Pair with Office Manager</button>
               </div>
+            </div>
+            <div class="office-card__actions">
+              <a id="office-console-link" class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard" target="_blank" rel="noopener noreferrer" data-i18n="office_console_link">Extension Manager Console ↗</a>
+              <a id="office-billing-link" class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard/billing" target="_blank" rel="noopener noreferrer" data-i18n="office_billing_link">Billing &amp; Plans ↗</a>
             </div>
           </div>
           <hr class="section-divider" />
@@ -913,16 +923,25 @@
             <h4 data-i18n="org_settings_title">Organization Settings</h4>
             <p class="footnote" data-i18n="org_settings_intro">These settings apply to everyone using GovernWorld in your organization.</p>
             <div class="form-row">
-              <label data-i18n="gateway_origin_label">Gateway origin</label>
+              <label for="gateway-origin-input" data-i18n="gateway_origin_label">Gateway origin</label>
               <input id="gateway-origin-input" type="url" inputmode="url" autocomplete="off" placeholder="https://api.example.com" />
             </div>
             <div class="form-row">
-              <label data-i18n="api_key_label">API key</label>
+              <label for="gateway-key-input" data-i18n="api_key_label">API key</label>
               <input id="gateway-key-input" type="password" inputmode="text" autocomplete="off" placeholder="gw_live_…" />
+            </div>
+            <div id="account-plan-select-row" class="form-row" hidden>
+              <label for="account-plan-select" data-i18n="account_plan_select_label">Subscription plan</label>
+              <select id="account-plan-select">
+                <option value="starter">Starter — 7 seats ($29/mo)</option>
+                <option value="growth">Growth — 20 seats ($69/mo)</option>
+                <option value="enterprise">Enterprise — 50 seats ($249/mo)</option>
+              </select>
             </div>
             <div class="form-row">
               <button id="account-save-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="save_account_btn">Save account</button>
               <button id="account-purchase-btn" class="btn btn--primary btn--sm" type="button" hidden data-i18n="buy_addon_btn">Buy extension add-on</button>
+              <button id="account-portal-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="manage_billing_btn">Manage billing</button>
             </div>
           </div>
 
@@ -954,7 +973,7 @@
             <input id="context-menus-toggle" type="checkbox" switch role="switch" aria-checked="false" />
             <span data-i18n="context_menus_toggle">Context Menu Protection</span>
           </label>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-context-menus" data-i18n="ctx_menu_guide" data-i18n-aria-label="guide-context-menus">Context menu guide ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-context-menus" data-i18n="ctx_menu_guide" data-i18n-aria-label="guide-context-menus" aria-label="Context menu guide: Context Menus">Context menu guide ↗</button>
           <label class="toggle-row">
             <input id="auto-copy-toggle" type="checkbox" switch role="switch" aria-checked="false" />
             <span data-i18n="auto_copy_toggle">Automatically copy sanitized text</span>
@@ -1008,7 +1027,7 @@
               <option value="brazil_lgpd">Brazil LGPD</option>
               <option value="developer">Developer / Secrets</option>
             </select>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-categories" data-i18n="info_btn" data-i18n-aria-label="guide-categories">Info ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-categories" data-i18n="info_btn" data-i18n-aria-label="guide-categories" aria-label="Info: Categories">Info ↗</button>
           </div>
           <div class="form-row">
             <label data-i18n="quick_filter_label" aria-label="Quick category filters">Quick filters</label>
@@ -1129,13 +1148,13 @@
             <input id="verbose-aria-toggle" type="checkbox" switch role="switch" aria-checked="false" />
             <span data-i18n="verbose_aria_toggle">Verbose ARIA Mode</span>
           </label>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-accessibility" data-i18n="info_btn" data-i18n-aria-label="guide-accessibility">Info ↗</button>
+          <button type="button" class="help-link help-link--sm" data-guide="guide-accessibility" data-i18n="info_btn" data-i18n-aria-label="guide-accessibility" aria-label="Info: Accessibility">Info ↗</button>
         </div>
 
         <div class="settings-page" id="settings-page-notifications" data-settings-page="notifications" hidden>
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
             <h3 data-i18n="notifications_title" style="margin: 0;">Notifications</h3>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-notifications" data-i18n="info_btn" data-i18n-aria-label="guide-notifications">Info ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-notifications" data-i18n="info_btn" data-i18n-aria-label="guide-notifications" aria-label="Info: Notifications">Info ↗</button>
           </div>
           <p class="footnote" data-i18n="notifications_desc">Configure delivery channels, event triggers, and privacy modes for protection alerts.</p>
 
@@ -1199,20 +1218,22 @@
             <li><strong>alarms:</strong> <span data-i18n="perm_alarms">Run periodic status checks only when paired in MANAGE mode.</span></li>
           </ul>
           <div class="help-link-row">
-            <button type="button" class="help-link help-link--sm" data-guide="guide-privacy" data-i18n="info_btn" data-i18n-aria-label="guide-privacy">Info ↗</button>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-local-mode" data-i18n="info_btn" data-i18n-aria-label="guide-local-mode">Info ↗</button>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-shortcuts" data-i18n="shortcuts_guide_btn" data-i18n-aria-label="guide-shortcuts">Shortcuts ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-privacy" aria-label="Privacy Info: Zero-Egress Guarantee">Privacy Info ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-local-mode" aria-label="Local Mode Info">Local Mode Info ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-shortcuts" data-i18n="shortcuts_guide_btn" data-i18n-aria-label="guide-shortcuts" aria-label="Shortcuts">Shortcuts ↗</button>
           </div>
           <div class="form-row" style="margin-top: 12px;">
             <label data-i18n="local_mode_label">Processing mode</label>
-            <label class="segmented__option">
-              <input type="radio" name="mode" value="local" id="mode-local" />
-              <span data-i18n="mode_local_label">Local only</span>
-            </label>
-            <label class="segmented__option" title="Cloud scanning is not supported — all scanning runs locally">
-              <input type="radio" name="mode" value="cloud" id="mode-cloud" disabled aria-disabled="true" />
-              <span data-i18n="mode_cloud_label">Cloud (Unsupported)</span>
-            </label>
+            <div class="segmented" role="radiogroup" aria-label="Processing mode">
+              <label class="segmented__option">
+                <input type="radio" name="mode" value="local" id="mode-local" checked />
+                <span data-i18n="mode_local_label">Local only</span>
+              </label>
+              <label class="segmented__option" title="Cloud scanning is not supported — all scanning runs locally">
+                <input type="radio" name="mode" value="cloud" id="mode-cloud" disabled aria-disabled="true" />
+                <span data-i18n="mode_cloud_label">Cloud (Unsupported)</span>
+              </label>
+            </div>
           </div>
           <p class="footnote" data-i18n="local_mode_explanation" style="margin-top: 6px;">Local mode: All scanning, detection, and redaction runs entirely on your device.</p>
           <p class="footnote" data-i18n="cloud_disabled_notice">Cloud analysis is disabled in this build — all scanning runs locally on this device.</p>
@@ -1417,8 +1438,8 @@
               </a>
               <div class="contrib-sublinks">
                 <a href="https://github.com/ACR-LOGIC/governworld-extension" target="_blank" rel="noopener noreferrer" class="help-link help-link--sm">GitHub Repo ↗</a>
-                <button type="button" class="help-link help-link--sm" data-guide="guide-contributions" data-i18n="why_free_btn" data-i18n-aria-label="guide-contributions">Why Free &amp; Local? ↗</button>
-                <button type="button" class="help-link help-link--sm" data-guide="guide-troubleshooting" data-i18n="info_btn" data-i18n-aria-label="guide-troubleshooting">Info ↗</button>
+                <button type="button" class="help-link help-link--sm" data-guide="guide-contributions" data-i18n="why_free_btn" data-i18n-aria-label="guide-contributions" aria-label="Why Free &amp; Local?: Contributions">Why Free &amp; Local? ↗</button>
+                <button type="button" class="help-link help-link--sm" data-guide="guide-troubleshooting" data-i18n="info_btn" data-i18n-aria-label="guide-troubleshooting" aria-label="Info: Troubleshooting">Info ↗</button>
               </div>
             </div>
           </details>
@@ -1553,7 +1574,7 @@
     </section>
   </main>
 
-  <dialog id="doc-confirm-dialog" class="dialog" aria-labelledby="doc-confirm-title">
+  <dialog id="doc-confirm-dialog" class="dialog" aria-modal="true" aria-labelledby="doc-confirm-title">
     <h3 id="doc-confirm-title" data-i18n="dialog_doc_confirm_title">Confirm Redaction</h3>
     <p id="doc-confirm-desc" class="footnote" data-i18n="dialog_doc_confirm_desc">This will create a redacted copy of your document. The original will not be changed.</p>
     <div class="dialog-actions">
@@ -1571,7 +1592,7 @@
     long the document really is, and this dialog lets them say which 20 pages
     a pass covers - 1-20, 21-40, 5-25, anything.
   -->
-  <dialog id="doc-window-dialog" class="dialog" aria-labelledby="doc-window-title">
+  <dialog id="doc-window-dialog" class="dialog" aria-modal="true" aria-labelledby="doc-window-title">
     <h3 id="doc-window-title" data-i18n="doc_window_title">Choose which pages to scan</h3>
     <p id="doc-window-desc" class="footnote"></p>
     <div class="form-row">
@@ -1587,7 +1608,7 @@
     </div>
   </dialog>
 
-  <dialog id="copy-dialog" class="dialog" aria-labelledby="copy-dialog-title">
+  <dialog id="copy-dialog" class="dialog" aria-modal="true" aria-labelledby="copy-dialog-title">
     <h3 id="copy-dialog-title" data-i18n="dialog_copy_title">Copy Redacted Text</h3>
     <p id="copy-dialog-desc" class="footnote" data-i18n="dialog_copy_desc">Sensitive values will be replaced with [REDACTED].</p>
     <div class="dialog-actions">
@@ -1596,7 +1617,7 @@
     </div>
   </dialog>
 
-  <dialog id="verify-dialog" class="dialog" aria-labelledby="verify-dialog-title">
+  <dialog id="verify-dialog" class="dialog" aria-modal="true" aria-labelledby="verify-dialog-title">
     <h3 id="verify-dialog-title" data-i18n="dialog_verify_title">Please Verify Your Work</h3>
     <p id="verify-dialog-desc" class="footnote" data-i18n="dialog_verify_desc">GovernWorld helps identify potential sensitive data, but you should always review results before sharing or submitting.</p>
     <div class="dialog-actions">
@@ -1605,7 +1626,7 @@
     </div>
   </dialog>
 
-  <dialog id="reset-confirm-dialog" class="dialog" aria-labelledby="reset-confirm-title">
+  <dialog id="reset-confirm-dialog" class="dialog" aria-modal="true" aria-labelledby="reset-confirm-title">
     <h3 id="reset-confirm-title" data-i18n="dialog_reset_title">Reset All Settings</h3>
     <p id="reset-confirm-desc" class="footnote" data-i18n="dialog_reset_desc">This will restore all settings to their defaults. Your custom logic will be preserved.</p>
     <div class="dialog-actions">
@@ -1614,7 +1635,7 @@
     </div>
   </dialog>
 
-  <dialog id="clear-audit-dialog" class="dialog" aria-labelledby="clear-audit-title">
+  <dialog id="clear-audit-dialog" class="dialog" aria-modal="true" aria-labelledby="clear-audit-title">
     <h3 id="clear-audit-title" data-i18n="dialog_clear_audit_title">Clear Audit Trail</h3>
     <p id="clear-audit-desc" class="footnote" data-i18n="dialog_clear_audit_desc">This will permanently delete all audit records. This action cannot be undone.</p>
     <div class="dialog-actions">
@@ -1644,7 +1665,7 @@
     </div>
   </dialog>
 
-  <dialog id="wizard-dialog" class="dialog dialog--large" aria-labelledby="wizard-step-1-title">
+  <dialog id="wizard-dialog" class="dialog dialog--large" aria-modal="true" aria-labelledby="wizard-step-1-title">
     <div class="wizard-steps">
       <div id="wizard-step-1" class="wizard-step">
         <h3 data-i18n="wizard_step1_title">What are you trying to protect?</h3>
@@ -1739,8 +1760,11 @@
     </div>
   </dialog>
 
-  <dialog id="contextual-guide-dialog" class="dialog dialog--large" aria-labelledby="contextual-guide-title">
-    <h3 id="contextual-guide-title" data-i18n="guide_dialog_title">Feature Guide</h3>
+  <dialog id="contextual-guide-dialog" class="dialog dialog--large" aria-modal="true" aria-labelledby="contextual-guide-title">
+    <div class="dialog__header">
+      <h3 id="contextual-guide-title" data-i18n="guide_dialog_title">Feature Guide</h3>
+      <button id="contextual-guide-close-x" class="dialog__close" type="button" aria-label="Close guide dialog">&times;</button>
+    </div>
     <div id="contextual-guide-body" class="contextual-guide-body"></div>
     <div class="dialog-actions">
       <button id="contextual-guide-open-about" class="btn btn--ghost btn--sm" type="button" data-i18n="guide_open_all_btn">View All 21 Guides</button>
@@ -1748,7 +1772,7 @@
     </div>
   </dialog>
 
-  <dialog id="contrib-consent-dialog" class="dialog" aria-labelledby="contrib-dialog-title">
+  <dialog id="contrib-consent-dialog" class="dialog" aria-modal="true" aria-labelledby="contrib-dialog-title">
     <h3 id="contrib-dialog-title" data-i18n="contrib_title">Share with GovernWorld?</h3>
     <p class="footnote" data-i18n="contrib_desc">Your rule pattern and cues will be sent to GovernWorld after local screening, and reviewed before possible publication.</p>
     <label class="toggle-row">
@@ -1761,8 +1785,11 @@
     </div>
   </dialog>
 
-  <dialog id="policy-dialog" class="dialog dialog--large" aria-labelledby="policy-dialog-title">
-    <h3 id="policy-dialog-title" data-i18n="policy_dialog_title">Create Site Policy</h3>
+  <dialog id="policy-dialog" class="dialog dialog--large" aria-modal="true" aria-labelledby="policy-dialog-title">
+    <div class="dialog__header">
+      <h3 id="policy-dialog-title" data-i18n="policy_dialog_title">Create Site Policy</h3>
+      <button id="policy-dialog-close-x" class="dialog__close" type="button" aria-label="Close site policy dialog">&times;</button>
+    </div>
     <p class="footnote" data-i18n="policy_dialog_desc">Define site-specific URL patterns and enforcement actions (block, redact, or warn).</p>
     <div class="policy-templates-bar">
       <span class="footnote policy-templates-label" data-i18n="policy_templates_label">Quick Templates:</span>
