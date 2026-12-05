@@ -62,7 +62,7 @@ import {
 import { evaluateComplianceScore, type ComplianceAction } from "../shared/complianceScore.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { BUNDLED_OCR_LANGUAGES } from "../shared/ocrLanguages.js";
-import { t, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
+import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
 import { MAX_DOC_PAGES, MAX_DOC_BYTES, MAX_DOC_BYTES_LABEL, MAX_DOCX_CHARS, resolvePageWindow, pageWindowLabel } from "../shared/docLimits.js";
 import type { AccountView } from "../shared/account.js";
 import type {
@@ -99,13 +99,17 @@ export function isInternalExtensionUrl(url?: string): boolean {
 }
 
 /**
- * A tab GovernWorld can actually act on: an identified, ordinary web page.
+ * A tab GovernWorld can actually act on: an identified web page or optional local file:// tab.
  * Internal extension pages and the extension's own URLs are never eligible.
  */
 export function isScannableTab(tab: chrome.tabs.Tab | undefined): tab is chrome.tabs.Tab {
   if (!tab?.id || !tab.url) return false;
   if (isInternalExtensionUrl(tab.url)) return false;
-  return tab.url.startsWith("http://") || tab.url.startsWith("https://");
+  return (
+    tab.url.startsWith("http://") ||
+    tab.url.startsWith("https://") ||
+    tab.url.startsWith("file://")
+  );
 }
 
 /**
@@ -419,30 +423,7 @@ export function applyUiLanguage(lang: LanguageCode): void {
   // language instead of falling back to English.
   uiLanguage = lang;
   document.documentElement.lang = lang;
-  document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((element) => {
-    const key = element.getAttribute("data-i18n");
-    if (key) {
-      element.textContent = t(lang, key);
-    }
-  });
-  document.querySelectorAll<HTMLElement>("[data-i18n-title]").forEach((element) => {
-    const key = element.getAttribute("data-i18n-title");
-    if (key) {
-      element.title = t(lang, key);
-    }
-  });
-  document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-i18n-placeholder]").forEach((element) => {
-    const key = element.getAttribute("data-i18n-placeholder");
-    if (key) {
-      element.placeholder = t(lang, key);
-    }
-  });
-  document.querySelectorAll<HTMLElement>("[data-i18n-aria-label]").forEach((element) => {
-    const key = element.getAttribute("data-i18n-aria-label");
-    if (key) {
-      element.setAttribute("aria-label", t(lang, key));
-    }
-  });
+  applyI18nToDom(document, lang);
 
   const presetSelect = document.getElementById("preset-select") as HTMLSelectElement | null;
   if (presetSelect) {
@@ -717,22 +698,57 @@ function nameDetailText(p: ParsedName): string {
   return parts.join(" · ");
 }
 
+export function applyFindingsFilter(query: string): void {
+  const list = document.getElementById("findings-list") as HTMLUListElement | null;
+  if (!list) return;
+  const term = query.trim().toLowerCase();
+  for (const child of Array.from(list.children)) {
+    const li = child as HTMLElement;
+    if (!term) {
+      li.hidden = false;
+    } else {
+      const hay = li.dataset.searchText ?? (li.textContent ?? "").toLowerCase();
+      li.hidden = !hay.includes(term);
+    }
+  }
+}
+
 export function renderFindings(findings: Finding[]): void {
   const list = document.getElementById("findings-list") as HTMLUListElement | null;
   const count = document.getElementById("results-count") as HTMLSpanElement | null;
   const applyBtn = document.getElementById("apply-masks-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("copy-redacted-btn") as HTMLButtonElement | null;
+  const filterBar = document.getElementById("findings-filter-bar") as HTMLElement | null;
+  const filterInput = document.getElementById("findings-filter-input") as HTMLInputElement | null;
   if (!list || !count || !applyBtn) return;
-  list.replaceChildren();
+
   const authoritativeTotal = Math.max(findings.length, lastState?.totalFindings ?? 0);
   count.textContent = t(currentLang, "findings_detected_count", { count: authoritativeTotal });
+
+  const updateSelectionControls = (selectedCount: number): void => {
+    applyBtn.textContent =
+      selectedCount > 0 ? `${t(currentLang, "apply_masks_btn")} (${selectedCount})` : t(currentLang, "apply_masks_btn");
+    applyBtn.disabled = findings.length === 0 || selectedCount === 0;
+    if (copyBtn) copyBtn.disabled = findings.length === 0 || selectedCount === 0;
+  };
+
   let selected = 0;
   let selectable = 0;
+  const fragment = document.createDocumentFragment();
   for (const finding of findings) {
     const reportOnly = finding.source === "attr";
     if (!reportOnly) selectable += 1;
     if (finding.selected) selected += 1;
     const item = el("li", "finding");
-    if (reportOnly) item.classList.add("finding--report-only");
+    if (reportOnly) {
+      item.classList.add("finding--report-only");
+    } else {
+      item.classList.add("finding--interactive");
+      if (finding.selected) item.classList.add("finding--selected");
+    }
+    const categoryText = getDisplayCategoryLabel(currentLang, finding.category, finding.entityType);
+    item.dataset.searchText = `${categoryText} ${finding.category} ${finding.entityType ?? ""} ${finding.preview} ${finding.contextPreview ?? ""}`.toLowerCase();
+
     let check: HTMLInputElement | null = null;
     if (!reportOnly) {
       const checkbox = document.createElement("input");
@@ -744,17 +760,24 @@ export function renderFindings(findings: Finding[]): void {
       checkbox.setAttribute("aria-label", `Select ${getCategoryLabel(currentLang, finding.category)} finding`);
       checkbox.addEventListener("change", () => {
         checkbox.setAttribute("aria-checked", checkbox.checked ? "true" : "false");
+        item.classList.toggle("finding--selected", checkbox.checked);
         const checked = [...list.querySelectorAll("input[type='checkbox']:checked")].map(
           (c) => (c as HTMLInputElement).value
         );
+        updateSelectionControls(checked.length);
         void sendMessage({ type: "POPUP_APPLY_MASKS", requestId: requestId(), findingIds: checked });
+      });
+      item.addEventListener("click", (e) => {
+        if (e.target === checkbox) return;
+        checkbox.checked = !checkbox.checked;
+        checkbox.dispatchEvent(new Event("change"));
       });
       check = checkbox;
     }
 
     const main = el("div", "finding__main");
     const head = el("div", "finding__head");
-    const category = el("div", "finding__category", getDisplayCategoryLabel(currentLang, finding.category, finding.entityType));
+    const category = el("div", "finding__category", categoryText);
     head.append(category);
     if (finding.entityType && finding.entityType !== finding.category) {
       const entityBadge = el("span", "finding__badge-attr", finding.entityType.toUpperCase());
@@ -791,26 +814,30 @@ export function renderFindings(findings: Finding[]): void {
       main.style.paddingLeft = "0";
       item.append(main);
     }
-    list.appendChild(item);
+    fragment.appendChild(item);
   }
-  if (selected > 0) {
-    applyBtn.textContent = `${t(currentLang, "apply_masks_btn")} (${selected})`;
-  } else {
-    applyBtn.textContent = t(currentLang, "apply_masks_btn");
+  list.replaceChildren(fragment);
+
+  if (filterBar) {
+    const showFilter = findings.length > 3;
+    filterBar.hidden = !showFilter;
+    if (!showFilter && filterInput) filterInput.value = "";
   }
+  if (filterInput && filterInput.value) {
+    applyFindingsFilter(filterInput.value);
+  }
+
+  updateSelectionControls(selected);
   const hasFindings = findings.length > 0;
   const toggleAllBtn = document.getElementById("toggle-all-findings-btn") as HTMLButtonElement | null;
   const exportFindingsBtn = document.getElementById("export-findings-btn") as HTMLButtonElement | null;
   const undoMasksBtn = document.getElementById("undo-masks-btn") as HTMLButtonElement | null;
   const removeMasksBtn = document.getElementById("remove-masks-btn") as HTMLButtonElement | null;
-  const copyBtn = document.getElementById("copy-redacted-btn") as HTMLButtonElement | null;
   const exportMenu = document.getElementById("export-format-menu") as HTMLElement | null;
   if (toggleAllBtn) toggleAllBtn.disabled = selectable === 0;
   if (exportFindingsBtn) exportFindingsBtn.disabled = !hasFindings;
-  applyBtn.disabled = !hasFindings || selected === 0;
   if (undoMasksBtn) undoMasksBtn.disabled = !hasFindings;
   if (removeMasksBtn) removeMasksBtn.disabled = !hasFindings;
-  if (copyBtn) copyBtn.disabled = !hasFindings || selected === 0;
   if (!hasFindings && exportMenu) exportMenu.hidden = true;
 }
 
@@ -2645,6 +2672,7 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
       const isActive = btn.dataset.tab === tabId;
       btn.classList.toggle("tab-btn--active", isActive);
       btn.setAttribute("aria-selected", isActive ? "true" : "false");
+      btn.tabIndex = isActive ? 0 : -1;
     });
     tabPanels.forEach((panel) => {
       const isActive = panel.id === `tab-${tabId}`;
@@ -2655,10 +2683,26 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
     appEl?.classList.toggle("settings-view-open", tabId === "settings");
   }
 
-  tabButtons.forEach((btn) => {
+  tabButtons.forEach((btn, idx) => {
     btn.addEventListener("click", () => {
       const tabId = btn.dataset.tab;
       if (tabId) switchTab(tabId);
+    });
+    btn.addEventListener("keydown", (e) => {
+      let nextIdx = idx;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabButtons.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = tabButtons.length - 1;
+      else return;
+      e.preventDefault();
+      // eslint-disable-next-line security/detect-object-injection
+      const nextBtn = tabButtons[nextIdx];
+      const tabId = nextBtn?.dataset.tab;
+      if (nextBtn && tabId) {
+        switchTab(tabId);
+        nextBtn.focus();
+      }
     });
   });
 
@@ -2667,13 +2711,16 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
   const contextualGuideBody = document.getElementById("contextual-guide-body") as HTMLDivElement | null;
   const contextualGuideOpenAbout = document.getElementById("contextual-guide-open-about") as HTMLButtonElement | null;
   const contextualGuideClose = document.getElementById("contextual-guide-close") as HTMLButtonElement | null;
+  const contextualGuideCloseX = document.getElementById("contextual-guide-close-x") as HTMLButtonElement | null;
   let activeGuideId: string | null = null;
   let lastGuideTrigger: HTMLElement | null = null;
 
-  contextualGuideClose?.addEventListener("click", () => {
+  const closeContextualGuide = (): void => {
     contextualGuideDialog?.close();
     lastGuideTrigger?.focus();
-  });
+  };
+  contextualGuideClose?.addEventListener("click", closeContextualGuide);
+  contextualGuideCloseX?.addEventListener("click", closeContextualGuide);
 
   contextualGuideOpenAbout?.addEventListener("click", () => {
     contextualGuideDialog?.close();
@@ -2730,7 +2777,8 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
   const settingsNavBtns = document.querySelectorAll<HTMLButtonElement>(".settings-nav-btn");
   const settingsPages = document.querySelectorAll<HTMLElement>(".settings-page");
 
-  function switchSettingsPage(pageId: string): void {
+  function switchSettingsPage(pageId: string, scrollIntoView = false): void {
+    let activePage: HTMLElement | null = null;
     settingsNavBtns.forEach((btn) => {
       const isActive = btn.dataset.settingsPage === pageId;
       btn.classList.toggle("settings-nav-btn--active", isActive);
@@ -2741,7 +2789,17 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
       const isActive = page.dataset.settingsPage === pageId;
       page.hidden = !isActive;
       page.classList.toggle("settings-page--active", isActive);
+      if (isActive) activePage = page;
     });
+    if (scrollIntoView && activePage) {
+      const target = activePage as HTMLElement;
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      const heading = target.querySelector<HTMLElement>("h3, h2");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    }
   }
 
   switchSettingsPage("profile");
@@ -2749,7 +2807,7 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
   settingsNavBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const pageId = btn.dataset.settingsPage;
-      if (pageId) switchSettingsPage(pageId);
+      if (pageId) switchSettingsPage(pageId, true);
     });
   });
 
@@ -3194,6 +3252,10 @@ export async function initPopup(): Promise<void> {
   }
 
   const scanBtn = document.getElementById("scan-btn") as HTMLButtonElement | null;
+  const findingsFilterInput = document.getElementById("findings-filter-input") as HTMLInputElement | null;
+  findingsFilterInput?.addEventListener("input", () => {
+    applyFindingsFilter(findingsFilterInput.value);
+  });
   const clearDataBtn = document.getElementById("clear-data-btn") as HTMLButtonElement | null;
   const applyMasksBtn = document.getElementById("apply-masks-btn") as HTMLButtonElement | null;
   const removeMasksBtn = document.getElementById("remove-masks-btn") as HTMLButtonElement | null;
@@ -4433,8 +4495,11 @@ export async function initPopup(): Promise<void> {
 
   const originInput = document.getElementById("gateway-origin-input") as HTMLInputElement | null;
   const keyInput = document.getElementById("gateway-key-input") as HTMLInputElement | null;
+  const planSelectRow = document.getElementById("account-plan-select-row");
+  const planSelect = document.getElementById("account-plan-select") as HTMLSelectElement | null;
   const saveBtn = document.getElementById("account-save-btn") as HTMLButtonElement | null;
   const purchaseBtn = document.getElementById("account-purchase-btn") as HTMLButtonElement | null;
+  const portalBtn = document.getElementById("account-portal-btn") as HTMLButtonElement | null;
   const accountStatus = document.getElementById("account-status") as HTMLParagraphElement | null;
   
   const accountIdentity = document.getElementById("account-identity");
@@ -4509,6 +4574,7 @@ export async function initPopup(): Promise<void> {
   renderAccountView(null);
 
   purchaseBtn?.addEventListener("click", () => {
+    const selectedPlan = planSelect?.value?.trim() || "starter";
     if (accountStatus) {
       void (async () => {
         const current = await loadSettings();
@@ -4518,7 +4584,20 @@ export async function initPopup(): Promise<void> {
     void chrome.runtime.sendMessage({
       type: "POPUP_ACCOUNT_PURCHASE",
       requestId: requestId(),
-      planId: "redaction-extension-addon",
+      planId: selectedPlan,
+    });
+  });
+
+  portalBtn?.addEventListener("click", () => {
+    if (accountStatus) {
+      void (async () => {
+        const current = await loadSettings();
+        accountStatus.textContent = t(current.language, "opening_billing_portal");
+      })();
+    }
+    void chrome.runtime.sendMessage({
+      type: "POPUP_ACCOUNT_PORTAL",
+      requestId: requestId(),
     });
   });
 
@@ -4559,6 +4638,7 @@ export async function initPopup(): Promise<void> {
   const officeManagerStatus = document.getElementById("office-manager-status");
   const officeBrowserBinding = document.getElementById("office-browser-binding");
   const officeAdminLockNotice = document.getElementById("office-admin-lock-notice") as HTMLElement | null;
+  const officeRecheckBillingBtn = document.getElementById("office-recheck-billing-btn") as HTMLButtonElement | null;
   const pairingConsentDialog = document.getElementById("pairing-consent-dialog") as HTMLDialogElement | null;
   const pairingConsentCancel = document.getElementById("pairing-consent-cancel") as HTMLButtonElement | null;
   const pairingConsentConfirm = document.getElementById("pairing-consent-confirm") as HTMLButtonElement | null;
@@ -4623,6 +4703,7 @@ export async function initPopup(): Promise<void> {
         if (officeManagerForm) officeManagerForm.hidden = true;
         if (officePairStartBtn) officePairStartBtn.hidden = true;
         if (officeAdminLockNotice) officeAdminLockNotice.hidden = false;
+        if (officeRecheckBillingBtn) officeRecheckBillingBtn.hidden = !enrollment?.subscription_lapsed;
         return;
       }
     } else if (officeBrowserBinding) {
@@ -4630,6 +4711,7 @@ export async function initPopup(): Promise<void> {
     }
     if (profileSignoutBtn) profileSignoutBtn.hidden = false;
     if (officeAdminLockNotice) officeAdminLockNotice.hidden = true;
+    if (officeRecheckBillingBtn) officeRecheckBillingBtn.hidden = true;
     if (officePairStartBtn && officeManagerForm?.hidden) {
       officePairStartBtn.hidden = false;
     }
@@ -4650,6 +4732,17 @@ export async function initPopup(): Promise<void> {
       officePairBtn.disabled = false;
     }
   }
+
+  officeRecheckBillingBtn?.addEventListener("click", () => {
+    if (officeManagerStatus) {
+      officeManagerStatus.textContent = t(currentLang, "rechecking_subscription");
+      officeManagerStatus.style.color = "inherit";
+    }
+    void sendMessage({
+      type: "POPUP_MANAGEMENT_CHECK_RECOVERY",
+      requestId: requestId(),
+    }).catch(() => {});
+  });
 
   // Pair Extension is a deliberate step inside Office Manager Coordination:
   // the form stays hidden until the user clicks Pair Extension here.
@@ -5288,6 +5381,7 @@ export async function initPopup(): Promise<void> {
   const policyNotesInput = document.getElementById("policy-notes-input") as HTMLInputElement | null;
   const policyDialogError = document.getElementById("policy-dialog-error") as HTMLParagraphElement | null;
   const cancelPolicyBtn = document.getElementById("cancel-policy-btn") as HTMLButtonElement | null;
+  const policyDialogCloseX = document.getElementById("policy-dialog-close-x") as HTMLButtonElement | null;
   const savePolicyBtn = document.getElementById("save-policy-btn") as HTMLButtonElement | null;
   const policyTemplateBtns = document.querySelectorAll<HTMLButtonElement>(".policy-template-btn");
 
@@ -5482,6 +5576,10 @@ export async function initPopup(): Promise<void> {
 
   cancelPolicyBtn?.addEventListener("click", () => {
     policyDialog?.close();
+  });
+  policyDialogCloseX?.addEventListener("click", () => {
+    policyDialog?.close();
+    openPolicyBtn?.focus();
   });
 
   savePolicyBtn?.addEventListener("click", async () => {
@@ -6088,17 +6186,23 @@ export async function initPopup(): Promise<void> {
           if (originInput) originInput.value = message.gatewayOrigin ?? "";
           if (keyInput) keyInput.value = "";
           if (message.credentialAvailable === false) {
+            if (planSelectRow) planSelectRow.hidden = true;
             if (purchaseBtn) purchaseBtn.hidden = true;
+            if (portalBtn) portalBtn.hidden = true;
             accountStatus.textContent =
               "Linked — re-enter your key to continue purchases in this browser session.";
             return;
           }
+          if (planSelectRow) planSelectRow.hidden = false;
           if (purchaseBtn) purchaseBtn.hidden = false;
+          if (portalBtn) portalBtn.hidden = false;
           accountStatus.textContent = message.accountLabel
             ? `Linked: ${message.accountLabel}`
             : "Linked to your GovernWorld workspace.";
         } else {
+          if (planSelectRow) planSelectRow.hidden = true;
           if (purchaseBtn) purchaseBtn.hidden = true;
+          if (portalBtn) portalBtn.hidden = true;
           accountStatus.textContent = "No account linked.";
         }
       }
@@ -6108,6 +6212,13 @@ export async function initPopup(): Promise<void> {
       if (accountStatus) {
         const current = await loadSettings();
         accountStatus.textContent = t(current.language, "stripe_checkout_opened");
+      }
+      return;
+    }
+    if (message.type === "POPUP_ACCOUNT_PORTAL_URL") {
+      if (accountStatus) {
+        const current = await loadSettings();
+        accountStatus.textContent = t(current.language, "billing_portal_opened");
       }
       return;
     }

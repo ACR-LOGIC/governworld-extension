@@ -70,6 +70,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(200, {
       ok: true,
       status: "active",
+      subscription_status: data.subscription_status ?? "active",
+      grace_period_ends_at: data.grace_period_ends_at ?? null,
       organisation_id: data.organisation_id,
       organisation_name: data.organisation_name,
       seat_id: data.seat_id,

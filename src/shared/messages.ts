@@ -1111,6 +1111,8 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (typeof raw.planId !== "string" || !raw.planId || raw.planId.length > 128) return { ok: false, error: "Invalid planId" };
       return { ok: true, message: { type, requestId, planId: raw.planId } };
     }
+    case "POPUP_ACCOUNT_PORTAL":
+      return { ok: true, message: { type, requestId } };
     case "POPUP_NOTIFICATIONS_STATE": {
       if (typeof raw.granted !== "boolean") return { ok: false, error: "Invalid granted" };
       return { ok: true, message: { type, requestId, granted: raw.granted } };
@@ -1152,6 +1154,10 @@ export function validateMessage(raw: unknown): ValidationResult {
       };
     }
     case "POPUP_ACCOUNT_PURCHASE_URL": {
+      if (typeof raw.url !== "string" || !raw.url) return { ok: false, error: "Invalid url" };
+      return { ok: true, message: { type, requestId, url: raw.url } };
+    }
+    case "POPUP_ACCOUNT_PORTAL_URL": {
       if (typeof raw.url !== "string" || !raw.url) return { ok: false, error: "Invalid url" };
       return { ok: true, message: { type, requestId, url: raw.url } };
     }
@@ -1424,6 +1430,7 @@ export function validateMessage(raw: unknown): ValidationResult {
       };
     }
     case "POPUP_MANAGEMENT_GET_STATUS":
+    case "POPUP_MANAGEMENT_CHECK_RECOVERY":
     case "POPUP_MANAGEMENT_UNENROLL": {
       return { ok: true, message: { type, requestId } };
     }

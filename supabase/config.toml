@@ -23,3 +23,18 @@ verify_jwt = false
 
 [functions.admin-ops]
 verify_jwt = false
+
+[functions.uninstall-signal]
+verify_jwt = false
+
+[functions.stripe-webhook]
+verify_jwt = false
+
+[functions.billing-checkout]
+verify_jwt = false
+
+[functions.billing-portal]
+verify_jwt = false
+
+[functions.billing-status]
+verify_jwt = false

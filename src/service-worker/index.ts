@@ -68,7 +68,12 @@ import {
   loadLastAppliedManagedPolicy,
   ManagementEnrollment,
 } from "../shared/managedPolicy.js";
-import { syncManagedPolicy } from "./policySyncService.js";
+import { syncManagedPolicy, checkSubscriptionRecovery } from "./policySyncService.js";
+import {
+  buildBillingReturnUrls,
+  isAllowedBillingPortalUrl,
+  isAllowedCheckoutUrl,
+} from "../shared/billing.js";
 import {
   scheduleHeartbeatAlarm,
   clearHeartbeatAlarm,
@@ -171,12 +176,20 @@ interface SessionState {
   scanning: boolean;
   /** Stack of previously-applied finding-id sets for undo. Newest last. */
   maskHistory?: string[][];
+  /** Finding IDs currently painted on the page overlay (used to snapshot prior state for undo). */
+  activeMaskIds?: string[];
 }
 
 const MAX_MASK_HISTORY = 10;
 
-function pushMaskHistory(state: SessionState, appliedIds: string[]): SessionState {
-  const history = [...(state.maskHistory ?? []), appliedIds];
+function sameIdSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const setB = new Set(b);
+  return a.every((id) => setB.has(id));
+}
+
+function pushMaskHistory(state: SessionState, previousIds: string[]): SessionState {
+  const history = [...(state.maskHistory ?? []), previousIds];
   return { ...state, maskHistory: history.slice(-MAX_MASK_HISTORY) };
 }
 
@@ -584,13 +597,53 @@ export function isInternalExtensionUrl(url?: string): boolean {
 }
 
 /**
- * A tab GovernWorld can actually scan: an identified, ordinary web page.
+ * A tab GovernWorld can actually scan: an identified web page or optional local file:// tab
+ * (when Chrome's "Allow access to file URLs" toggle is enabled by the user).
  * Internal extension pages and the extension's own URLs are never scannable.
  */
 export function isScannableTab(tab: chrome.tabs.Tab | undefined): tab is chrome.tabs.Tab {
   if (!tab?.id || !tab.url) return false;
   if (isInternalExtensionUrl(tab.url)) return false;
-  return tab.url.startsWith("http://") || tab.url.startsWith("https://");
+  return (
+    tab.url.startsWith("http://") ||
+    tab.url.startsWith("https://") ||
+    tab.url.startsWith("file://")
+  );
+}
+
+export const FILE_URL_ACCESS_ERROR_MESSAGE =
+  'Local file scanning requires Chrome\'s "Allow access to file URLs" toggle. Open chrome://extensions, select GovernWorld Data Authority -> Details, enable "Allow access to file URLs", and try again (or upload the file in Document Studio).';
+
+/**
+ * Checks whether Chrome's per-extension "Allow access to file URLs" toggle is enabled.
+ * Handles both Promise-based and callback-based Chrome APIs; returns true if unavailable.
+ */
+export async function isFileSchemeAccessAllowed(): Promise<boolean> {
+  const fn = (
+    chrome.extension as
+      | {
+          isAllowedFileSchemeAccess?: (
+            cb?: (isAllowedAccess: boolean) => void
+          ) => boolean | Promise<boolean> | void;
+        }
+      | undefined
+  )?.isAllowedFileSchemeAccess;
+  if (typeof fn !== "function") return true;
+  let settleCallback: ((allowed: boolean) => void) | undefined;
+  const callbackPromise = new Promise<boolean>((resolve) => {
+    settleCallback = (allowed: boolean) => resolve(Boolean(allowed));
+  });
+  try {
+    const maybeResult = fn((allowed: boolean) => {
+      settleCallback?.(allowed);
+    });
+    if (maybeResult !== undefined) {
+      return Boolean(await maybeResult);
+    }
+    return await callbackPromise;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -639,6 +692,7 @@ let lastPinnedTargetInfo: import("../shared/types.js").PinnedTargetInfo | undefi
 
 function tabDomain(url?: string): string {
   if (!url) return "";
+  if (url.startsWith("file://")) return "local file";
   try {
     return new URL(url).host;
   } catch {
@@ -1004,7 +1058,7 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
       await writePinnedTarget({ status: "unpinned", pinnedTabId: null });
       pinError = {
         code: "NO_SCANNABLE_TAB",
-        userMessage: "No scannable tab is active. Switch to a standard web page (http/https) and try pinning again.",
+        userMessage: "No scannable tab is active. Switch to a standard web page (http/https/file) and try pinning again.",
       };
     }
   } else if (tabId === null) {
@@ -1030,7 +1084,7 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
       await writePinnedTarget({ status: "unpinned", pinnedTabId: null });
       pinError = {
         code: "UNSUPPORTED_TAB",
-        userMessage: "Selected tab cannot be scanned or pinned. Choose a standard web page (http/https).",
+        userMessage: "Selected tab cannot be scanned or pinned. Choose a standard web page (http/https/file).",
       };
     }
   }
@@ -1041,7 +1095,7 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
   notifyPopup({ type: "POPUP_STATE", requestId, state });
 }
 
-async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?: number): Promise<void> {
+export async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?: number): Promise<void> {
   const settings = await loadSettings();
   await refreshPinnedTargetInfo();
 
@@ -1094,6 +1148,18 @@ async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?
     return;
   }
 
+  if (tab.url?.startsWith("file://") && !(await isFileSchemeAccessAllowed())) {
+    notifyPopup({
+      type: "POPUP_STATE",
+      requestId,
+      state: buildPopupState(settings, null, {
+        code: "FILE_URL_ACCESS_REQUIRED",
+        userMessage: FILE_URL_ACCESS_ERROR_MESSAGE,
+      }),
+    });
+    return;
+  }
+
   if (storedPin && storedPin.pinnedTabId === tab.id && tab.url) {
     await writePinnedTarget({
       ...storedPin,
@@ -1134,7 +1200,24 @@ async function handlePopupScan(mode: ScanMode, requestId: string, explicitTabId?
     sessionId,
     settings: await buildEffectiveScanSettingsMessage(settings),
   };
-  await sendToTab(tab.id, message);
+  try {
+    await sendToTab(tab.id, message);
+  } catch {
+    clearTimeout(timer);
+    pendingScans.delete(tabId);
+    await clearSession(tabId);
+    const isFileTab = Boolean(tab.url?.startsWith("file://"));
+    notifyPopup({
+      type: "POPUP_STATE",
+      requestId,
+      state: buildPopupState(settings, null, {
+        code: isFileTab ? "FILE_URL_ACCESS_REQUIRED" : "SCAN_FAILED",
+        userMessage: isFileTab
+          ? FILE_URL_ACCESS_ERROR_MESSAGE
+          : "Unable to scan this page. Reload the tab and try again.",
+      }),
+    });
+  }
 }
 
 /** True when the action ran; false when the popup was told it could not. */
@@ -1153,8 +1236,15 @@ async function handlePopupApplyMasks(findingIds: string[], requestId: string, ex
     return false;
   }
   const idSet = new Set(findingIds);
-  const withHistory = pushMaskHistory(session, findingIds);
-  const updated: SessionState = { ...withHistory, findings: withHistory.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })) };
+  const previousIds = session.activeMaskIds ?? [];
+  const withHistory = sameIdSet(previousIds, findingIds)
+    ? session
+    : pushMaskHistory(session, previousIds);
+  const updated: SessionState = {
+    ...withHistory,
+    activeMaskIds: [...findingIds],
+    findings: withHistory.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })),
+  };
   await writeSession(tab.id, updated);
   void recordAudit({
     ts: new Date().toISOString(),
@@ -1183,7 +1273,12 @@ async function handlePopupUndoMasks(requestId: string, explicitTabId?: number): 
     return;
   }
   const idSet = new Set(previousIds);
-  const updated: SessionState = { ...session, maskHistory: history, findings: session.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })) };
+  const updated: SessionState = {
+    ...session,
+    maskHistory: history,
+    activeMaskIds: [...previousIds],
+    findings: session.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })),
+  };
   await writeSession(tab.id, updated);
   notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, updated) });
 }
@@ -1203,7 +1298,13 @@ async function handlePopupRemoveMasks(requestId: string, explicitTabId?: number)
     notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, session, { code: "STALE_SESSION", userMessage: "This scan session is no longer active. Run a scan again." }) });
     return false;
   }
-  const updated: SessionState = { ...session, findings: session.findings.map((f) => ({ ...f, selected: false })) };
+  const previousIds = session.activeMaskIds ?? [];
+  const withHistory = previousIds.length > 0 ? pushMaskHistory(session, previousIds) : session;
+  const updated: SessionState = {
+    ...withHistory,
+    activeMaskIds: [],
+    findings: withHistory.findings.map((f) => ({ ...f, selected: false })),
+  };
   await writeSession(tab.id, updated);
   void recordAudit({ ts: new Date().toISOString(), action: "masks_removed", outcome: "ok" });
   notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, updated) });
@@ -2016,15 +2117,6 @@ function canonicalGatewayOrigin(value: string): string {
   return new URL(value).origin;
 }
 
-function isAllowedCheckoutUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "checkout.stripe.com" && !url.port && !url.username && !url.password;
-  } catch {
-    return false;
-  }
-}
-
 async function saveAccount(gatewayOrigin: string, apiKey: string, requestId: string): Promise<void> {
   if (!isAllowedGatewayOrigin(gatewayOrigin)) {
     await notifyAccountState(requestId, {
@@ -2126,8 +2218,7 @@ async function purchasePlan(planId: string, requestId: string): Promise<void> {
     if (!plan) {
       throw new Error(`Plan '${planId}' is not available on this gateway.`);
     }
-    const successUrl = chrome.runtime.getURL("sidepanel.html");
-    const cancelUrl = chrome.runtime.getURL("sidepanel.html");
+    const { successUrl, cancelUrl } = buildBillingReturnUrls();
     const response = await fetchWithTimeout(`${origin}/v1/billing/checkout`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -2150,6 +2241,64 @@ async function purchasePlan(planId: string, requestId: string): Promise<void> {
       linked: account.linked,
       credentialAvailable: true,
       error: { code: "PURCHASE_FAILED", userMessage: error instanceof Error ? error.message : "Could not start checkout." },
+    });
+  }
+}
+
+async function openBillingPortal(requestId: string): Promise<void> {
+  const [settings, account] = await Promise.all([loadSettings(), readAccount()]);
+  const origin = settings.gatewayOrigin;
+  if (!account.linked || !origin) {
+    notifyPopup({
+      type: "POPUP_ACCOUNT_STATE",
+      requestId,
+      gatewayOrigin: origin ?? null,
+      linked: account.linked,
+      credentialAvailable: account.credentialAvailable,
+      error: { code: "ACCOUNT_NOT_LINKED", userMessage: "Link your GovernWorld account before managing billing." },
+    });
+    return;
+  }
+  const apiKey = await readAccountCredential();
+  if (!apiKey) {
+    notifyPopup({
+      type: "POPUP_ACCOUNT_STATE",
+      requestId,
+      gatewayOrigin: origin,
+      linked: true,
+      credentialAvailable: false,
+      error: {
+        code: "ACCOUNT_CREDENTIAL_REQUIRED",
+        userMessage: "Re-enter your key to continue billing actions in this browser session.",
+      },
+    });
+    return;
+  }
+
+  try {
+    const { portalReturnUrl } = buildBillingReturnUrls();
+    const response = await fetchWithTimeout(`${origin}/v1/billing/portal`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ returnUrl: portalReturnUrl }),
+    });
+    if (!response.ok) {
+      throw new Error(`Billing portal failed (${response.status})`);
+    }
+    const body = (await response.json()) as { url?: string };
+    if (!body.url || !isAllowedBillingPortalUrl(body.url)) {
+      throw new Error("Gateway returned an invalid billing portal URL.");
+    }
+    await chrome.tabs.create({ url: body.url });
+    notifyPopup({ type: "POPUP_ACCOUNT_PORTAL_URL", requestId, url: body.url });
+  } catch (error) {
+    notifyPopup({
+      type: "POPUP_ACCOUNT_STATE",
+      requestId,
+      gatewayOrigin: origin,
+      linked: account.linked,
+      credentialAvailable: true,
+      error: { code: "PORTAL_FAILED", userMessage: error instanceof Error ? error.message : "Could not open billing portal." },
     });
   }
 }
@@ -2827,6 +2976,28 @@ async function handleSyncManagedPolicy(force: boolean, requestId: string): Promi
   await handleManagementGetStatus(requestId);
 }
 
+async function handleManagementCheckRecovery(requestId: string): Promise<void> {
+  const result = await checkSubscriptionRecovery();
+  await refreshOperatingMode();
+  const enrollment = await loadManagementEnrollment();
+  const lastApplied = await loadLastAppliedManagedPolicy();
+  const deviceId = await getInstallationId();
+  notifyPopup({
+    type: "POPUP_MANAGEMENT_STATUS_STATE",
+    requestId,
+    mode: currentOperatingMode,
+    enrolled: Boolean(enrollment && enrollment.management_mode === "MANAGE"),
+    ...(enrollment?.organization_id ? { organizationId: enrollment.organization_id } : {}),
+    ...(enrollment?.organization_name ? { organizationName: enrollment.organization_name } : {}),
+    ...(enrollment?.employee_id ? { employeeId: enrollment.employee_id } : {}),
+    ...(enrollment?.employee_email ? { employeeEmail: enrollment.employee_email } : {}),
+    deviceId,
+    ...(lastApplied?.policy_id ? { appliedPolicyId: lastApplied.policy_id } : {}),
+    ...(lastApplied?.policy_version ? { appliedPolicyVersion: lastApplied.policy_version } : {}),
+    ...(result.error ? { error: result.error } : {}),
+  });
+}
+
 async function handleSupabasePairStatus(requestId: string): Promise<void> {
   await refreshOperatingMode();
   const status = await getSupabasePairingStatus();
@@ -3314,6 +3485,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
       case "POPUP_ACCOUNT_PURCHASE":
         await purchasePlan(msg.planId, msg.requestId);
         break;
+      case "POPUP_ACCOUNT_PORTAL":
+        await openBillingPortal(msg.requestId);
+        break;
       case "POPUP_WIZARD_ANALYZE": {
         const analysis = analyzeExamples(msg.positiveExamples, "custom", msg.negativeExamples);
         notifyPopup({ type: "POPUP_WIZARD_ANALYSIS_RESULT", requestId: msg.requestId, proposals: [analysis] });
@@ -3412,6 +3586,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         break;
       case "POPUP_MANAGEMENT_GET_STATUS":
         await handleManagementGetStatus(msg.requestId);
+        break;
+      case "POPUP_MANAGEMENT_CHECK_RECOVERY":
+        await handleManagementCheckRecovery(msg.requestId);
         break;
       case "POPUP_MANAGEMENT_ENROLL":
         await handleManagementEnroll(msg, msg.requestId);
