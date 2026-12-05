@@ -44,6 +44,8 @@
   --transition-fast: 120ms ease;
   --transition-base: 180ms ease;
   --transition-slow: 260ms ease;
+  --scrollbar-thumb: #475569;
+  --scrollbar-track: #0b1120;
 }
 
 /* The UA rule for [hidden] is `display: none`, which any class-level `display`
@@ -95,13 +97,34 @@ html[data-surface="sidepanel"] body {
 }
 
 /* Scrollbar polish */
-::-webkit-scrollbar {
-  width: 6px;
-  background: #0a0a0a;
+html,
+body,
+.findings-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
-::-webkit-scrollbar-thumb {
-  background: #2a2a2a;
-  border-radius: 3px;
+
+@supports not (scrollbar-color: auto) {
+  html,
+  body,
+  .findings-list {
+    scrollbar-width: auto;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
 }
 
 body {
@@ -136,6 +159,8 @@ body[data-high-contrast="true"] {
   --warning-soft: rgba(255, 255, 0, 0.25);
   --danger: #ff3333;
   --danger-soft: rgba(255, 51, 51, 0.25);
+  --scrollbar-thumb: #ffffff;
+  --scrollbar-track: #000000;
 }
 
 html[data-high-contrast="true"] .btn,
@@ -1835,6 +1860,11 @@ body[data-reduced-motion="true"] *::after {
   gap: 6px;
   max-height: 280px;
   overflow-y: auto;
+}
+
+.findings-list > .finding:nth-child(n + 12) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 64px;
 }
 
 .filter-buttons {
