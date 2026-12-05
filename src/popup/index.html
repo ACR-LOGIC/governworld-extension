@@ -899,6 +899,7 @@
             <div id="office-browser-binding" class="office-card__binding footnote">Host browser: Detecting…</div>
             <div id="office-manager-status" class="footnote" role="status" aria-live="polite">Status: Local unmanaged</div>
             <p id="office-admin-lock-notice" class="office-card__lock-notice footnote" role="note" hidden data-i18n="office_admin_lock_notice">Managed and locked by your organization administrator. Once paired, only your administrator can unpair or reset this extension.</p>
+            <button id="office-recheck-billing-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="recheck_subscription_btn">Recheck subscription</button>
             <button id="office-pair-start-btn" class="btn btn--primary btn--sm" type="button" data-i18n="profile_pair_extension">Pair Extension</button>
             <div id="office-manager-form" class="office-card__form" hidden>
               <input id="office-pairing-email-input" class="office-card__input office-card__input--email" type="email" autocomplete="email" aria-label="Work email (for email-bound token)" placeholder="Work email (for email-bound token)" />
@@ -906,6 +907,10 @@
               <div class="office-card__actions">
                 <button id="office-pair-btn" class="btn btn--primary btn--sm" type="button">Pair with Office Manager</button>
               </div>
+            </div>
+            <div class="office-card__actions">
+              <a id="office-console-link" class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard" target="_blank" rel="noopener noreferrer" data-i18n="office_console_link">Extension Manager Console ↗</a>
+              <a id="office-billing-link" class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard/billing" target="_blank" rel="noopener noreferrer" data-i18n="office_billing_link">Billing &amp; Plans ↗</a>
             </div>
           </div>
           <hr class="section-divider" />
@@ -925,9 +930,18 @@
               <label for="gateway-key-input" data-i18n="api_key_label">API key</label>
               <input id="gateway-key-input" type="password" inputmode="text" autocomplete="off" placeholder="gw_live_…" />
             </div>
+            <div id="account-plan-select-row" class="form-row" hidden>
+              <label for="account-plan-select" data-i18n="account_plan_select_label">Subscription plan</label>
+              <select id="account-plan-select">
+                <option value="starter">Starter — 7 seats ($29/mo)</option>
+                <option value="growth">Growth — 20 seats ($69/mo)</option>
+                <option value="enterprise">Enterprise — 50 seats ($249/mo)</option>
+              </select>
+            </div>
             <div class="form-row">
               <button id="account-save-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="save_account_btn">Save account</button>
               <button id="account-purchase-btn" class="btn btn--primary btn--sm" type="button" hidden data-i18n="buy_addon_btn">Buy extension add-on</button>
+              <button id="account-portal-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="manage_billing_btn">Manage billing</button>
             </div>
           </div>
 

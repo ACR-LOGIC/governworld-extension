@@ -68,7 +68,12 @@ import {
   loadLastAppliedManagedPolicy,
   ManagementEnrollment,
 } from "../shared/managedPolicy.js";
-import { syncManagedPolicy } from "./policySyncService.js";
+import { syncManagedPolicy, checkSubscriptionRecovery } from "./policySyncService.js";
+import {
+  buildBillingReturnUrls,
+  isAllowedBillingPortalUrl,
+  isAllowedCheckoutUrl,
+} from "../shared/billing.js";
 import {
   scheduleHeartbeatAlarm,
   clearHeartbeatAlarm,
@@ -2112,15 +2117,6 @@ function canonicalGatewayOrigin(value: string): string {
   return new URL(value).origin;
 }
 
-function isAllowedCheckoutUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "checkout.stripe.com" && !url.port && !url.username && !url.password;
-  } catch {
-    return false;
-  }
-}
-
 async function saveAccount(gatewayOrigin: string, apiKey: string, requestId: string): Promise<void> {
   if (!isAllowedGatewayOrigin(gatewayOrigin)) {
     await notifyAccountState(requestId, {
@@ -2222,8 +2218,7 @@ async function purchasePlan(planId: string, requestId: string): Promise<void> {
     if (!plan) {
       throw new Error(`Plan '${planId}' is not available on this gateway.`);
     }
-    const successUrl = chrome.runtime.getURL("sidepanel.html");
-    const cancelUrl = chrome.runtime.getURL("sidepanel.html");
+    const { successUrl, cancelUrl } = buildBillingReturnUrls();
     const response = await fetchWithTimeout(`${origin}/v1/billing/checkout`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -2246,6 +2241,64 @@ async function purchasePlan(planId: string, requestId: string): Promise<void> {
       linked: account.linked,
       credentialAvailable: true,
       error: { code: "PURCHASE_FAILED", userMessage: error instanceof Error ? error.message : "Could not start checkout." },
+    });
+  }
+}
+
+async function openBillingPortal(requestId: string): Promise<void> {
+  const [settings, account] = await Promise.all([loadSettings(), readAccount()]);
+  const origin = settings.gatewayOrigin;
+  if (!account.linked || !origin) {
+    notifyPopup({
+      type: "POPUP_ACCOUNT_STATE",
+      requestId,
+      gatewayOrigin: origin ?? null,
+      linked: account.linked,
+      credentialAvailable: account.credentialAvailable,
+      error: { code: "ACCOUNT_NOT_LINKED", userMessage: "Link your GovernWorld account before managing billing." },
+    });
+    return;
+  }
+  const apiKey = await readAccountCredential();
+  if (!apiKey) {
+    notifyPopup({
+      type: "POPUP_ACCOUNT_STATE",
+      requestId,
+      gatewayOrigin: origin,
+      linked: true,
+      credentialAvailable: false,
+      error: {
+        code: "ACCOUNT_CREDENTIAL_REQUIRED",
+        userMessage: "Re-enter your key to continue billing actions in this browser session.",
+      },
+    });
+    return;
+  }
+
+  try {
+    const { portalReturnUrl } = buildBillingReturnUrls();
+    const response = await fetchWithTimeout(`${origin}/v1/billing/portal`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ returnUrl: portalReturnUrl }),
+    });
+    if (!response.ok) {
+      throw new Error(`Billing portal failed (${response.status})`);
+    }
+    const body = (await response.json()) as { url?: string };
+    if (!body.url || !isAllowedBillingPortalUrl(body.url)) {
+      throw new Error("Gateway returned an invalid billing portal URL.");
+    }
+    await chrome.tabs.create({ url: body.url });
+    notifyPopup({ type: "POPUP_ACCOUNT_PORTAL_URL", requestId, url: body.url });
+  } catch (error) {
+    notifyPopup({
+      type: "POPUP_ACCOUNT_STATE",
+      requestId,
+      gatewayOrigin: origin,
+      linked: account.linked,
+      credentialAvailable: true,
+      error: { code: "PORTAL_FAILED", userMessage: error instanceof Error ? error.message : "Could not open billing portal." },
     });
   }
 }
@@ -2923,6 +2976,28 @@ async function handleSyncManagedPolicy(force: boolean, requestId: string): Promi
   await handleManagementGetStatus(requestId);
 }
 
+async function handleManagementCheckRecovery(requestId: string): Promise<void> {
+  const result = await checkSubscriptionRecovery();
+  await refreshOperatingMode();
+  const enrollment = await loadManagementEnrollment();
+  const lastApplied = await loadLastAppliedManagedPolicy();
+  const deviceId = await getInstallationId();
+  notifyPopup({
+    type: "POPUP_MANAGEMENT_STATUS_STATE",
+    requestId,
+    mode: currentOperatingMode,
+    enrolled: Boolean(enrollment && enrollment.management_mode === "MANAGE"),
+    ...(enrollment?.organization_id ? { organizationId: enrollment.organization_id } : {}),
+    ...(enrollment?.organization_name ? { organizationName: enrollment.organization_name } : {}),
+    ...(enrollment?.employee_id ? { employeeId: enrollment.employee_id } : {}),
+    ...(enrollment?.employee_email ? { employeeEmail: enrollment.employee_email } : {}),
+    deviceId,
+    ...(lastApplied?.policy_id ? { appliedPolicyId: lastApplied.policy_id } : {}),
+    ...(lastApplied?.policy_version ? { appliedPolicyVersion: lastApplied.policy_version } : {}),
+    ...(result.error ? { error: result.error } : {}),
+  });
+}
+
 async function handleSupabasePairStatus(requestId: string): Promise<void> {
   await refreshOperatingMode();
   const status = await getSupabasePairingStatus();
@@ -3410,6 +3485,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
       case "POPUP_ACCOUNT_PURCHASE":
         await purchasePlan(msg.planId, msg.requestId);
         break;
+      case "POPUP_ACCOUNT_PORTAL":
+        await openBillingPortal(msg.requestId);
+        break;
       case "POPUP_WIZARD_ANALYZE": {
         const analysis = analyzeExamples(msg.positiveExamples, "custom", msg.negativeExamples);
         notifyPopup({ type: "POPUP_WIZARD_ANALYSIS_RESULT", requestId: msg.requestId, proposals: [analysis] });
@@ -3508,6 +3586,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         break;
       case "POPUP_MANAGEMENT_GET_STATUS":
         await handleManagementGetStatus(msg.requestId);
+        break;
+      case "POPUP_MANAGEMENT_CHECK_RECOVERY":
+        await handleManagementCheckRecovery(msg.requestId);
         break;
       case "POPUP_MANAGEMENT_ENROLL":
         await handleManagementEnroll(msg, msg.requestId);

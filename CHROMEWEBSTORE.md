@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — GovernWorld Data Authority
 
-> **Last Updated:** 2026-11-30  
+> **Last Updated:** 2026-12-04  
 > **Extension Name:** GovernWorld Data Authority  
 > **Extension Version:** 0.5.1  
 > **Target Manifest Version:** Manifest V3  
@@ -67,7 +67,7 @@ Every permission declared in `manifest.json` is strictly required for core local
 | Website content / page text | No | Never (page text and documents never leave this device) | Local detection & redaction only | No |
 | Personally identifiable info / Health info / Financial info (scanned content) | No | Never | Local on-device detection & redaction | No |
 | Web history / browsing activity | No | Never | N/A | No |
-| Optional billing / gateway account link | When explicitly linked | Gateway auth / license tier metadata | Account status verification | User-configured gateway only |
+| Optional billing / gateway account link | When explicitly linked | Gateway auth / license tier metadata | Account status verification, Stripe Checkout (`https://checkout.stripe.com`), and Stripe Customer Portal (`https://billing.stripe.com`) opened in a browser tab | User-configured gateway and Stripe (no page content or document bytes) |
 
 **Data Use Certification:**
 - Data is NOT sold to third parties.
@@ -79,7 +79,7 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 1. **Manifest Alignment:** Install-time `host_permissions` contains only `https://lkgcehdwasewwoieyoip.supabase.co/*` (inactive with zero traffic in this local-only build) and zero install-time site access to web pages. `activeTab` grants ephemeral page access solely upon explicit user interaction, and `http://*/*` + `https://*/*` remain optional runtime grants for always-on paste coverage. All code and WebAssembly binaries (pdf.js, Tesseract.js) are strictly bundled locally within the extension.
 2. **Developer Dashboard Privacy Practices:** 
    - **Local Page & Document Processing:** Not collected, not transmitted. Executed locally on-device without cloud transmission.
-   - **Optional Account / Billing Integration:** Disabled by default. If explicitly configured by the user, only billing tier metadata and authentication tokens are transmitted over TLS to the user-specified gateway origin. No scanned text or document bytes are ever included.
+   - **Optional Account / Billing Integration:** Disabled by default. When explicitly linked by an organization administrator, the API key is held solely in session storage (`chrome.storage.session`) to query plan metadata (`starter` 7 seats, `growth` 20 seats, `enterprise` 50 seats), start Stripe Checkout (`https://checkout.stripe.com`) with validated HTTPS return URLs targeting the ACR LOGIC Extension Manager web console (`https://acrlogic.com/browser-extension-manager/dashboard/billing/...`), or open the Stripe Customer Portal (`https://billing.stripe.com`) in a normal browser tab. No scanned text, PII/PHI, or document bytes are ever included. In `MANAGE` mode, if an organization's subscription lapses (`HTTP 402`), background cloud sync pauses while previously enforced policies stay locked locally until the user explicitly triggers a subscription recovery check (`checkSubscriptionRecovery`).
    - **Community Packs:** Disabled / removed. No outgoing tracking.
    - **Audit Logs:** Stored locally in browser storage with ECDSA digital signature and SHA-256 hash chaining; exported only when the user explicitly clicks "Export Audit Log".
 3. **Hosted Privacy Policy Alignment:** Matches `PRIVACY.md` and the hosted notice at `https://governworld.acrlogic.com/chrome-extension-privacy`. Packaged as `privacy.html` in the extension.
@@ -88,7 +88,8 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 
 ## 4. Version History
 
-- **0.5.1 (2026-11-30):** Chrome Web Store MV3 remote-code hardening (`Blue Argon` fix).
+- **0.5.1 (2026-11-30 / 2026-12-04):** Chrome Web Store MV3 remote-code hardening (`Blue Argon` fix) and Stripe Subscription & Billing Portal Lifecycle Integration.
+  - Hardened admin-initiated Stripe billing in [`src/shared/billing.ts`](file:///c:/Projects/governworld-chrome-extension/src/shared/billing.ts), [`src/service-worker/index.ts`](file:///c:/Projects/governworld-chrome-extension/src/service-worker/index.ts), and [`src/service-worker/policySyncService.ts`](file:///c:/Projects/governworld-chrome-extension/src/service-worker/policySyncService.ts): added Starter (7 seats), Growth (20 seats), and Enterprise (50 seats) tier selection, validated Stripe Billing Portal deep-linking (`https://billing.stripe.com`), linked Stripe Checkout/Portal return URLs and console links to the ACR LOGIC Extension Manager web app (`https://acrlogic.com/browser-extension-manager/dashboard/billing/...`), and added explicit user-triggered `checkSubscriptionRecovery()` recovery from `HTTP 402` lapsed continuity while keeping automatic background sync zero-egress in standalone `LOCAL` and lapsed `MANAGE` states.
   - Stripped bundled `tesseract.js` CDN fallback URLs (`cdn.jsdelivr.net`), `Blob`/`importScripts` wrapper (`spawnWorker.js`), and Webpack `new Function("return this")()` shim at build time (`scripts/lib/esbuild-plugins.mjs`, `build.mjs`, `scripts/build-firefox.mjs`, `scripts/build-safari.mjs`), enforcing extension-origin asset URLs only.
   - Extended built-artifact and release-zip verification (`tests/ocr-offline-assets.test.ts`, `scripts/verify-release-zip.mjs`) to fail on any CDN host string, remote `<script>`, or unguarded dynamic worker loader.
 - **0.5.0 (2026-11-28):** UI consolidation, telemetry isolation architecture, 8-digit Supabase pairing client scaffolding, and MV3 reliability release (submitted as standalone local-only).
@@ -133,4 +134,4 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 4, 2026

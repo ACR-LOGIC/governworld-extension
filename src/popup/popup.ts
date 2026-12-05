@@ -4495,8 +4495,11 @@ export async function initPopup(): Promise<void> {
 
   const originInput = document.getElementById("gateway-origin-input") as HTMLInputElement | null;
   const keyInput = document.getElementById("gateway-key-input") as HTMLInputElement | null;
+  const planSelectRow = document.getElementById("account-plan-select-row");
+  const planSelect = document.getElementById("account-plan-select") as HTMLSelectElement | null;
   const saveBtn = document.getElementById("account-save-btn") as HTMLButtonElement | null;
   const purchaseBtn = document.getElementById("account-purchase-btn") as HTMLButtonElement | null;
+  const portalBtn = document.getElementById("account-portal-btn") as HTMLButtonElement | null;
   const accountStatus = document.getElementById("account-status") as HTMLParagraphElement | null;
   
   const accountIdentity = document.getElementById("account-identity");
@@ -4571,6 +4574,7 @@ export async function initPopup(): Promise<void> {
   renderAccountView(null);
 
   purchaseBtn?.addEventListener("click", () => {
+    const selectedPlan = planSelect?.value?.trim() || "starter";
     if (accountStatus) {
       void (async () => {
         const current = await loadSettings();
@@ -4580,7 +4584,20 @@ export async function initPopup(): Promise<void> {
     void chrome.runtime.sendMessage({
       type: "POPUP_ACCOUNT_PURCHASE",
       requestId: requestId(),
-      planId: "redaction-extension-addon",
+      planId: selectedPlan,
+    });
+  });
+
+  portalBtn?.addEventListener("click", () => {
+    if (accountStatus) {
+      void (async () => {
+        const current = await loadSettings();
+        accountStatus.textContent = t(current.language, "opening_billing_portal");
+      })();
+    }
+    void chrome.runtime.sendMessage({
+      type: "POPUP_ACCOUNT_PORTAL",
+      requestId: requestId(),
     });
   });
 
@@ -4621,6 +4638,7 @@ export async function initPopup(): Promise<void> {
   const officeManagerStatus = document.getElementById("office-manager-status");
   const officeBrowserBinding = document.getElementById("office-browser-binding");
   const officeAdminLockNotice = document.getElementById("office-admin-lock-notice") as HTMLElement | null;
+  const officeRecheckBillingBtn = document.getElementById("office-recheck-billing-btn") as HTMLButtonElement | null;
   const pairingConsentDialog = document.getElementById("pairing-consent-dialog") as HTMLDialogElement | null;
   const pairingConsentCancel = document.getElementById("pairing-consent-cancel") as HTMLButtonElement | null;
   const pairingConsentConfirm = document.getElementById("pairing-consent-confirm") as HTMLButtonElement | null;
@@ -4685,6 +4703,7 @@ export async function initPopup(): Promise<void> {
         if (officeManagerForm) officeManagerForm.hidden = true;
         if (officePairStartBtn) officePairStartBtn.hidden = true;
         if (officeAdminLockNotice) officeAdminLockNotice.hidden = false;
+        if (officeRecheckBillingBtn) officeRecheckBillingBtn.hidden = !enrollment?.subscription_lapsed;
         return;
       }
     } else if (officeBrowserBinding) {
@@ -4692,6 +4711,7 @@ export async function initPopup(): Promise<void> {
     }
     if (profileSignoutBtn) profileSignoutBtn.hidden = false;
     if (officeAdminLockNotice) officeAdminLockNotice.hidden = true;
+    if (officeRecheckBillingBtn) officeRecheckBillingBtn.hidden = true;
     if (officePairStartBtn && officeManagerForm?.hidden) {
       officePairStartBtn.hidden = false;
     }
@@ -4712,6 +4732,17 @@ export async function initPopup(): Promise<void> {
       officePairBtn.disabled = false;
     }
   }
+
+  officeRecheckBillingBtn?.addEventListener("click", () => {
+    if (officeManagerStatus) {
+      officeManagerStatus.textContent = t(currentLang, "rechecking_subscription");
+      officeManagerStatus.style.color = "inherit";
+    }
+    void sendMessage({
+      type: "POPUP_MANAGEMENT_CHECK_RECOVERY",
+      requestId: requestId(),
+    }).catch(() => {});
+  });
 
   // Pair Extension is a deliberate step inside Office Manager Coordination:
   // the form stays hidden until the user clicks Pair Extension here.
@@ -6155,17 +6186,23 @@ export async function initPopup(): Promise<void> {
           if (originInput) originInput.value = message.gatewayOrigin ?? "";
           if (keyInput) keyInput.value = "";
           if (message.credentialAvailable === false) {
+            if (planSelectRow) planSelectRow.hidden = true;
             if (purchaseBtn) purchaseBtn.hidden = true;
+            if (portalBtn) portalBtn.hidden = true;
             accountStatus.textContent =
               "Linked — re-enter your key to continue purchases in this browser session.";
             return;
           }
+          if (planSelectRow) planSelectRow.hidden = false;
           if (purchaseBtn) purchaseBtn.hidden = false;
+          if (portalBtn) portalBtn.hidden = false;
           accountStatus.textContent = message.accountLabel
             ? `Linked: ${message.accountLabel}`
             : "Linked to your GovernWorld workspace.";
         } else {
+          if (planSelectRow) planSelectRow.hidden = true;
           if (purchaseBtn) purchaseBtn.hidden = true;
+          if (portalBtn) portalBtn.hidden = true;
           accountStatus.textContent = "No account linked.";
         }
       }
@@ -6175,6 +6212,13 @@ export async function initPopup(): Promise<void> {
       if (accountStatus) {
         const current = await loadSettings();
         accountStatus.textContent = t(current.language, "stripe_checkout_opened");
+      }
+      return;
+    }
+    if (message.type === "POPUP_ACCOUNT_PORTAL_URL") {
+      if (accountStatus) {
+        const current = await loadSettings();
+        accountStatus.textContent = t(current.language, "billing_portal_opened");
       }
       return;
     }

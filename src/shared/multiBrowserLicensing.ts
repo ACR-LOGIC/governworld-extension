@@ -15,6 +15,7 @@ import {
   clearManagementEnrollment,
   loadManagementEnrollment,
   saveManagementEnrollment,
+  type ManagementEnrollment,
 } from "./managedPolicy.js";
 import { clearPairingState, DEFAULT_SETTINGS } from "./settings.js";
 
@@ -242,4 +243,20 @@ export async function enterLapsedSubscriptionContinuity(): Promise<void> {
       // Ignore uninstall URL clear error
     }
   }
+}
+
+/**
+ * Exits lapsed-subscription continuity once the organization's billing status
+ * has recovered (e.g. invoice paid). Never alters locked managed policies.
+ */
+export async function exitLapsedSubscriptionContinuity(): Promise<boolean> {
+  const enrollment = await loadManagementEnrollment();
+  if (!enrollment || enrollment.management_mode !== "MANAGE" || enrollment.subscription_lapsed !== true) {
+    return false;
+  }
+  const next: ManagementEnrollment = { ...enrollment };
+  delete next.subscription_lapsed;
+  delete next.lapsed_at;
+  await saveManagementEnrollment(next);
+  return true;
 }
