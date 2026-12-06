@@ -50,6 +50,8 @@ export interface CustomPattern {
   confidence: number;
   /** Optional nearby-keyword hints (max 10 items, max 40 chars each). */
   contextCues?: string[];
+  /** Whether any cue ("any", default) or every cue ("all", for AND rules) must appear nearby. */
+  contextCuesMode?: "any" | "all";
   /** Optional length bounds for the captured value. */
   minLength?: number;
   maxLength?: number;
@@ -61,6 +63,10 @@ export interface CustomPattern {
   contributionStatus: ContributionStatus;
   /** Server-assigned ID returned after a successful contribution POST. */
   contributionId?: string;
+  /** False for saved drafts that have not yet been explicitly activated. Defaults to true. */
+  enabled?: boolean;
+  /** Human-auditable plain-language description of what this rule catches. */
+  plainLanguageSummary?: string;
 }
 
 /** Lightweight free-account metadata. Tokens are kept in session storage. */
@@ -348,6 +354,14 @@ export function parseCustomPattern(raw: unknown): ParseCustomPatternResult {
       ? raw.contributionId
       : undefined;
 
+  const contextCuesMode =
+    raw.contextCuesMode === "all" || raw.contextCuesMode === "any" ? raw.contextCuesMode : undefined;
+  const enabled = typeof raw.enabled === "boolean" ? raw.enabled : undefined;
+  const plainLanguageSummary =
+    typeof raw.plainLanguageSummary === "string" && raw.plainLanguageSummary.length > 0 && raw.plainLanguageSummary.length <= 280
+      ? raw.plainLanguageSummary
+      : undefined;
+
   return {
     ok: true,
     pattern: {
@@ -361,12 +375,15 @@ export function parseCustomPattern(raw: unknown): ParseCustomPatternResult {
       captureGroup,
       confidence: raw.confidence,
       ...(contextCues ? { contextCues } : {}),
+      ...(contextCuesMode ? { contextCuesMode } : {}),
       ...(minLength !== undefined ? { minLength } : {}),
       ...(maxLength !== undefined ? { maxLength } : {}),
       createdAt: raw.createdAt,
       source: raw.source,
       contributionStatus,
       ...(contributionId ? { contributionId } : {}),
+      ...(enabled !== undefined ? { enabled } : {}),
+      ...(plainLanguageSummary ? { plainLanguageSummary } : {}),
     },
   };
 }

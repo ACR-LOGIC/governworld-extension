@@ -31,8 +31,22 @@ export interface OcrPageResult {
  * Re-exported from shared/ocrLanguages so the popup can build its language
  * selector from the same list without importing tesseract.js.
  */
-export { BUNDLED_OCR_LANGUAGES, BUNDLED_OCR_CODES, isBundledOcrLanguage, traineddataFile } from "../shared/ocrLanguages.js";
-import { BUNDLED_OCR_CODES, traineddataFile } from "../shared/ocrLanguages.js";
+export {
+  BUNDLED_OCR_LANGUAGES,
+  BUNDLED_OCR_CODES,
+  OCR_LANGUAGE_OPTIONS,
+  isBundledOcrLanguage,
+  isSupportedOcrLanguageSelection,
+  parseOcrLanguageComponents,
+  traineddataFile,
+  traineddataFilesForSelection,
+} from "../shared/ocrLanguages.js";
+import {
+  BUNDLED_OCR_CODES,
+  BUNDLED_OCR_LANGUAGES,
+  parseOcrLanguageComponents,
+  traineddataFile,
+} from "../shared/ocrLanguages.js";
 
 export type OcrLanguage = string;
 
@@ -69,16 +83,44 @@ function assetUrl(name: string): string {
 }
 
 export async function langDataPresent(lang: string): Promise<boolean> {
-  // Traineddata is vendored into dist/assets/tessdata at build time. If it is
-  // absent, fail closed rather than download from a CDN.
+  // Traineddata is vendored into dist/assets/tessdata at build time. Every
+  // component language (e.g. both "eng" and "spa" for "eng+spa") must be
+  // present locally; if any is absent, fail closed rather than downloading
+  // from a CDN or silently falling back to English.
   try {
-    const file = traineddataFile(lang);
-    if (!file) return false;
-    const res = await fetch(assetUrl(`tessdata/${file}`));
-    return res.ok;
+    const components = parseOcrLanguageComponents(lang);
+    if (!components) return false;
+    for (const part of components) {
+      const file = traineddataFile(part);
+      if (!file) return false;
+      const res = await fetch(assetUrl(`tessdata/${file}`));
+      if (!res.ok) return false;
+    }
+    return true;
   } catch {
     return false;
   }
+}
+
+export interface BundledOcrSelfCheck {
+  ok: boolean;
+  available: string[];
+  missing: string[];
+}
+
+/**
+ * Self-check every bundled OCR language declared in BUNDLED_OCR_LANGUAGES.
+ * Surfaces missing traineddata explicitly instead of silently falling back.
+ */
+export async function verifyBundledOcrAssets(): Promise<BundledOcrSelfCheck> {
+  const available: string[] = [];
+  const missing: string[] = [];
+  for (const lang of BUNDLED_OCR_LANGUAGES) {
+    const present = await langDataPresent(lang.code);
+    if (present) available.push(lang.code);
+    else missing.push(lang.code);
+  }
+  return { ok: missing.length === 0, available, missing };
 }
 
 /**
@@ -117,37 +159,53 @@ export function buildOcrWorkerOptions(): {
 }
 
 export async function getWorker(requestedLang = "eng"): Promise<Worker> {
-  // Only a bundled language is accepted. Falling back silently to English when
-  // an unbundled one is requested is what made the language selector a lie, so
-  // an unbundled request now fails closed with a message that says why.
-  if (!BUNDLED_OCR_CODES.includes(requestedLang)) {
+  // Only bundled languages (and "+" combinations such as "eng+spa") are
+  // accepted. Falling back silently to English when an unbundled language is
+  // requested would produce wrong-language OCR that looks complete, so reject
+  // fail-closed.
+  const components = parseOcrLanguageComponents(requestedLang);
+  if (!components) {
     throw new Error(
       `OCR language "${requestedLang}" is not bundled in this build. ` +
-        `Available offline: ${BUNDLED_OCR_CODES.join(", ")}.`
+        `Available offline: ${BUNDLED_OCR_CODES.join(", ")} (or combined, e.g. eng+spa).`
     );
   }
+  const activeLang = components.join("+");
 
-  // Fail closed if the data for the requested language is missing, rather than
-  // substituting English. The previous behaviour was to fall back to English
-  // whenever English happened to be present, which is unreachable today only
-  // because English is the single bundled language - the moment a second
-  // language is vendored, a user selecting it would silently get English OCR
-  // and a clean-looking result. For a tool people use to decide what is safe to
-  // disclose, a wrong answer that reports success is worse than a visible
-  // failure, so the same reasoning that rejects an unbundled language applies
-  // to bundled-but-absent.
-  const targetPresent = await langDataPresent(requestedLang);
-  if (!targetPresent) {
-    throw new Error(
-      `OCR language data for "${requestedLang}" is missing from this build, so ` +
-        `recognition was not run. This is a packaging fault, not a fallback ` +
-        `situation: silently recognising the page in a different language would ` +
-        `produce a result that looks complete and is not.`
-    );
+  // Verify every required traineddata file is present in the bundle before
+  // initializing Tesseract. Never fall back silently to English if Spanish (or
+  // another selected language) is missing.
+  for (const part of components) {
+    const present = await langDataPresent(part);
+    if (!present) {
+      const label = BUNDLED_OCR_LANGUAGES.find((l) => l.code === part)?.label ?? part;
+      throw new Error(
+        `${label} (${part}) OCR language data is missing from this build — reinstall the extension. ` +
+          `Recognition was not run to avoid silently falling back to another language.`
+      );
+    }
   }
-  const activeLang = requestedLang;
 
+  // Lazy-load on first selection: reuse an existing worker when the language
+  // matches, or reinitialize/recreate it only when the user picks a different
+  // language (e.g. switching from "eng" to "spa" or "eng+spa").
   if (workerPromise && currentWorkerLang !== activeLang) {
+    try {
+      const existing = await workerPromise;
+      const maybeReinit = (existing as Worker & { reinitialize?: (langs: string, oem?: number) => Promise<unknown> }).reinitialize;
+      if (typeof maybeReinit === "function") {
+        await withInitTimeout(
+          (async () => {
+            await maybeReinit.call(existing, activeLang, 1);
+            return existing;
+          })()
+        );
+        currentWorkerLang = activeLang;
+        return existing;
+      }
+    } catch {
+      // Fall through to clean termination + fresh worker creation.
+    }
     await resetOcr();
   }
 
@@ -165,10 +223,13 @@ export async function getWorker(requestedLang = "eng"): Promise<Worker> {
 
 export async function resetOcr(): Promise<void> {
   if (workerPromise) {
-    const w = await workerPromise;
-    await w.terminate().catch(() => undefined);
+    const p = workerPromise;
     workerPromise = null;
     currentWorkerLang = null;
+    const w = await p.catch(() => null);
+    if (w) {
+      await w.terminate().catch(() => undefined);
+    }
   }
 }
 

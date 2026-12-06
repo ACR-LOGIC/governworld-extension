@@ -79,6 +79,8 @@ export interface Finding {
   entityType?: string;
   /** Structured name components for possible_name findings (additive; never the raw value). */
   parsedName?: ParsedName;
+  /** Browser frameId where this finding originated (0 = top frame, >0 = injected subframe). */
+  frameId?: number;
   selected: boolean;
 }
 
@@ -194,6 +196,26 @@ export interface ScanStats {
   coverageStatus?: ScanCoverageStatus;
   /** Explicit unscannable or partially scanned region causes surfaced in the popup (C3). */
   coverageWarnings?: CoverageWarning[];
+  /** Raw iframe count observed in top frame DOM (Item 6). */
+  domFramesSeen?: number;
+  /** Number of same-origin iframes directly traversed by top frame (Item 6). */
+  sameOriginFramesRead?: number;
+  /** Inaccessible iframe boundaries reported by top frame for SW frame-coverage reconciliation (Item 6). */
+  frameBoundaries?: Array<{
+    skipReason?: "cross-origin-no-permission" | "sandboxed-no-same-origin" | "about-blank-or-srcdoc";
+    origin?: string;
+    fixable?: boolean;
+  }>;
+  /** Honest multi-frame coverage summary computed by the SW (Item 6). */
+  frameCoverage?: {
+    framesFound: number;
+    framesScanned: number;
+    framesSkippedCount: number;
+    complete: boolean;
+    summaryLine: string;
+  };
+  /** Custom name profiles that were skipped during this scan with human-readable reasons (Item 2). */
+  skippedProfiles?: string[];
 }
 
 
@@ -230,7 +252,7 @@ export type SupabasePairingState = "local_only" | "redeeming" | "paired" | "pair
 export type OwningBackend = "supabase" | "azure";
 
 export type PopupMessage =
-  | { type: "POPUP_SCAN"; requestId: string; mode: ScanMode; tabId?: number }
+  | { type: "POPUP_SCAN"; requestId: string; mode: ScanMode; tabId?: number; selectedProfileIds?: string[] }
   | { type: "POPUP_PIN_TAB"; requestId: string; tabId: number | null; pinCurrent?: boolean }
   | { type: "POPUP_APPLY_MASKS"; requestId: string; findingIds: string[]; tabId?: number }
   | { type: "POPUP_REMOVE_MASKS"; requestId: string; tabId?: number }
@@ -254,6 +276,10 @@ export type PopupMessage =
   | { type: "POPUP_DOC_CANCEL"; requestId: string; docId?: string; fileKey?: string }
   | { type: "POPUP_GET_STAGED_STATS"; requestId: string }
   | { type: "POPUP_PURGE_STAGED_DATA"; requestId: string; includeIdleSession?: boolean }
+  | { type: "POPUP_PENDING_DOWNLOADS_GET"; requestId: string }
+  | { type: "POPUP_PENDING_DOWNLOAD_RETRY"; requestId: string; copyId: string }
+  | { type: "POPUP_PENDING_DOWNLOAD_CANCEL"; requestId: string; copyId: string }
+  | { type: "POPUP_PENDING_DOWNLOAD_DISCARD"; requestId: string; copyId: string }
   /**
    * Opens the read-only print/PDF view for an already-redacted document. The
    * fileKey names a manifest in the shared store; the page loads the page
@@ -346,7 +372,7 @@ export interface ScanSettingsMessage {
 }
 
 export type WorkerMessage =
-  | { type: "SCAN_PAGE"; requestId: string; mode: ScanMode; sessionId: string; settings: ScanSettingsMessage }
+  | { type: "SCAN_PAGE"; requestId: string; mode: ScanMode; sessionId: string; settings: ScanSettingsMessage; selectedProfileIds?: string[] }
   | {
       type: "SCAN_PROGRESS";
       requestId: string;
@@ -376,6 +402,7 @@ export type WorkerMessage =
     }
   | { type: "CONTENT_ERROR"; requestId: string; sessionId: string; code: string; userMessage: string }
   | { type: "CONTENT_GET_NAME_DICTIONARIES"; requestId: string }
+  | { type: "CONTENT_LOGIN_MODE_STATE"; requestId: string; active: boolean }
   | { type: "CONTENT_GET_MEDICAL_DICTIONARY"; requestId: string }
   | { type: "CONTENT_GET_MEDICAL_PACKS"; requestId: string; clinicMode?: ClinicMode }
   | { type: "APPLY_MASKS"; requestId: string; sessionId: string; findingIds: string[] }
@@ -443,6 +470,16 @@ export interface PopupState {
   incompleteWindows?: IncompleteWindowInfo[];
   /** Explicit unscannable or partially scanned region causes surfaced in the popup (C3). */
   coverageWarnings?: CoverageWarning[];
+  /** Honest multi-frame coverage summary computed by the SW (Item 6). */
+  frameCoverage?: {
+    framesFound: number;
+    framesScanned: number;
+    framesSkippedCount: number;
+    complete: boolean;
+    summaryLine: string;
+  };
+  /** Custom name profiles that were skipped during this scan with human-readable reasons (Item 2). */
+  skippedProfiles?: string[];
   /** Explicit pinned scan target state and available scannable tabs (Task A2 / Decision D2). */
   pinnedTarget?: PinnedTargetInfo;
 }
@@ -530,6 +567,23 @@ export type PopupFromWorker =
        */
       truncated?: boolean;
       error?: { code: string; userMessage: string };
+    }
+  | {
+      type: "POPUP_PENDING_DOWNLOADS_STATE";
+      requestId: string;
+      downloads: Array<{
+        copyId: string;
+        fileKey: string;
+        downloadId: number | null;
+        filename: string;
+        mimeType: string;
+        bytes: number;
+        createdAt: number;
+        state: "pending" | "complete" | "interrupted";
+        error?: string;
+        canResume?: boolean;
+        needsRetentionConfirm?: boolean;
+      }>;
     }
   | {
       type: "POPUP_DOC_DONE";
@@ -758,6 +812,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "SCAN_RESULT",
   "CONTENT_ERROR",
   "CONTENT_GET_NAME_DICTIONARIES",
+  "CONTENT_LOGIN_MODE_STATE",
   "CONTENT_GET_MEDICAL_DICTIONARY",
   "CONTENT_GET_MEDICAL_PACKS",
   "APPLY_MASKS",
@@ -840,6 +895,11 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_GET_STAGED_STATS",
   "POPUP_PURGE_STAGED_DATA",
   "POPUP_STAGED_STATS_STATE",
+  "POPUP_PENDING_DOWNLOADS_GET",
+  "POPUP_PENDING_DOWNLOAD_RETRY",
+  "POPUP_PENDING_DOWNLOAD_CANCEL",
+  "POPUP_PENDING_DOWNLOAD_DISCARD",
+  "POPUP_PENDING_DOWNLOADS_STATE",
 ]);
 
 export const MAX_MESSAGE_BYTES = 64 * 1024;

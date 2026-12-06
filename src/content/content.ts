@@ -6,7 +6,22 @@ import { applySelectionExcludingAttrs, attributeAt, buildAttrScan, collectAttrRe
 import type { AttrScan } from "./attrs.js";
 import { detect, detectWithCoverage, maskValue, maskContext, placeholderLabelFor, type RawMatch } from "./detect.js";
 import { parseName, type ParsedName } from "./detectors/nameParser.js";
-import { ensureNameDictionariesLoaded, isNameDictionariesLoaded } from "./detectors/nameDictionaries.js";
+import {
+  awaitNameDictionariesReady,
+  ensureNameDictionariesLoaded,
+  isNameDictionariesLoaded,
+} from "./detectors/nameDictionaries.js";
+import {
+  detectTableLabeledNames,
+  detectTieredBareNames,
+  runFocusedNameScanPass,
+} from "./detectors/nameScanner.js";
+import {
+  detectCustomProfileEntries,
+  evaluateProfilesForScan,
+  loadCustomNameProfiles,
+  type CustomNameProfile,
+} from "../shared/nameProfiles.js";
 import {
   ensureMedicalDictionaryLoaded,
   isMedicalDictionaryLoaded,
@@ -65,12 +80,57 @@ function isNameStructured(p: ParsedName | undefined): boolean {
 const g = globalThis as unknown as Record<string, unknown>;
 if (g.__gwRedactionContentLoaded !== true) {
   g.__gwRedactionContentLoaded = true;
-  initPasteGuard();
+  const isTopFrame = (() => {
+    try {
+      return window.top === window;
+    } catch {
+      return false;
+    }
+  })();
+  const isTinyTrackingFrame =
+    !isTopFrame &&
+    typeof window !== "undefined" &&
+    typeof window.innerWidth === "number" &&
+    typeof window.innerHeight === "number" &&
+    window.innerWidth <= 1 &&
+    window.innerHeight <= 1;
+  if (!isTinyTrackingFrame) {
+    initPasteGuard();
+  }
 
   const DEFAULT_SESSION_TIMEOUT_MS = 15 * 60 * 1000;
   let activeSessionTimeoutMs = DEFAULT_SESSION_TIMEOUT_MS;
 
   let sessionId: string | null = null;
+  let activeCustomProfiles: CustomNameProfile[] = [];
+  let lastSkippedProfiles: string[] = [];
+  let lastFirstPassSpans: Array<{ start: number; end: number }> = [];
+  let pageScanCount = 0;
+
+  async function prepareNameDetectionGate(
+    settings: ScanSettings,
+    selectedProfileIds?: readonly string[]
+  ): Promise<{ dictionaryOk: boolean; activeProfiles: CustomNameProfile[]; skippedProfiles: string[] }> {
+    let dictionaryOk = true;
+    if (settings.enabledCategories.includes("possible_name") && !isNameDictionariesLoaded()) {
+      const gate = await awaitNameDictionariesReady(5000);
+      dictionaryOk = gate.ok;
+    }
+    const profiles = await loadCustomNameProfiles();
+    const evalRes = evaluateProfilesForScan(profiles, {
+      scanNumber: Math.max(1, pageScanCount),
+      url: typeof location !== "undefined" ? location.href : "",
+      documentKind: "web",
+      language: typeof document !== "undefined" ? document.documentElement?.lang || "en" : "en",
+      selectedProfileIds,
+    });
+    activeCustomProfiles = evalRes.activeProfiles;
+    return {
+      dictionaryOk,
+      activeProfiles: evalRes.activeProfiles,
+      skippedProfiles: evalRes.skipped.map((s) => s.summaryText),
+    };
+  }
   let nodeIds = new Map<string, Node>();
   let segments: import("./normalization/types.js").CanonicalSegment[] = [];
   let segmentStarts: number[] = [];
@@ -108,6 +168,8 @@ if (g.__gwRedactionContentLoaded !== true) {
     combined = "";
     attrScan = null;
     findings = [];
+    lastFirstPassSpans = [];
+    lastSkippedProfiles = [];
     placeholdersEnabled = false;
     manualSelectionRanges = [];
     pendingMutationBatch = null;
@@ -290,9 +352,11 @@ if (g.__gwRedactionContentLoaded !== true) {
           contextPreview: contextFor(match.start, match.end),
           ...(match.category === "possible_name" ? { parsedName } : {}),
           selected:
-            match.category !== "possible_name" ||
-            currentSettings?.autoMaskSingleNames === true ||
-            isNameStructured(parsedName),
+            match.reviewOnly === true
+              ? false
+              : match.category !== "possible_name" ||
+                currentSettings?.autoMaskSingleNames === true ||
+                isNameStructured(parsedName),
         } satisfies Finding;
     });
   }
@@ -366,7 +430,12 @@ if (g.__gwRedactionContentLoaded !== true) {
     }
   }
 
-  async function handleScan(mode: "local" | "cloud", requestId: string, settings: ScanSettings): Promise<void> {
+  async function handleScan(
+    mode: "local" | "cloud",
+    requestId: string,
+    settings: ScanSettings,
+    selectedProfileIds?: readonly string[]
+  ): Promise<void> {
     if (mode === "cloud") {
       respond(
         {
@@ -471,9 +540,50 @@ if (g.__gwRedactionContentLoaded !== true) {
 
     let customPatterns: CustomPattern[] = [];
     try {
-      const stored = await chrome.storage.local.get("customPatterns");
+      const stored = await chrome.storage.local.get([
+        "customPatterns",
+        "communityInstalledPacks",
+        "communityPackRevoked",
+      ]);
       if (Array.isArray(stored.customPatterns)) {
-        customPatterns = stored.customPatterns;
+        customPatterns = [...stored.customPatterns];
+      }
+      // Item 8: merge active (non-revoked, non-expired) installed community pack rules
+      const revokedIds = new Set<string>(
+        Array.isArray(stored.communityPackRevoked)
+          ? stored.communityPackRevoked.filter((id): id is string => typeof id === "string")
+          : []
+      );
+      const installedPacks = stored.communityInstalledPacks;
+      if (installedPacks && typeof installedPacks === "object" && !Array.isArray(installedPacks)) {
+        const nowMs = Date.now();
+        for (const pack of Object.values(installedPacks as Record<string, unknown>)) {
+          if (!pack || typeof pack !== "object") continue;
+          const p = pack as { packId?: unknown; expiresAt?: unknown; rules?: unknown };
+          if (typeof p.packId !== "string" || revokedIds.has(p.packId)) continue;
+          if (typeof p.expiresAt !== "string" || !(Date.parse(p.expiresAt) > nowMs)) continue;
+          if (!Array.isArray(p.rules)) continue;
+          for (let rIdx = 0; rIdx < p.rules.length; rIdx++) {
+            // eslint-disable-next-line security/detect-object-injection
+            const r = p.rules[rIdx] as Record<string, unknown>;
+            if (!r || typeof r !== "object" || typeof r.pattern !== "string" || typeof r.category !== "string") continue;
+            customPatterns.push({
+              id: `comm_${p.packId}_${rIdx}`,
+              name: typeof r.name === "string" ? r.name : `${p.packId} rule ${rIdx + 1}`,
+              category: r.category as CustomPattern["category"],
+              strategy: "text",
+              pattern: r.pattern,
+              flags: typeof r.flags === "string" ? r.flags : "gi",
+              captureGroup: typeof r.captureGroup === "number" ? r.captureGroup : 0,
+              confidence: Math.min(typeof r.confidence === "number" ? r.confidence : 0.8, 0.85),
+              ...(Array.isArray(r.contextCues) ? { contextCues: r.contextCues as string[] } : {}),
+              createdAt: typeof p.expiresAt === "string" ? p.expiresAt : new Date().toISOString(),
+              source: "community",
+              contributionStatus: "accepted",
+              enabled: true,
+            });
+          }
+        }
       }
     } catch {
       // Local storage read failed, fall back to empty
@@ -507,6 +617,10 @@ if (g.__gwRedactionContentLoaded !== true) {
       );
     }
 
+    pageScanCount += 1;
+    const nameGate = await prepareNameDetectionGate(settings, selectedProfileIds);
+    lastSkippedProfiles = nameGate.skippedProfiles;
+
     for (let wIdx = 0; wIdx < canonical.windowSlices.length; wIdx++) {
       // eslint-disable-next-line security/detect-object-injection
       const slice = canonical.windowSlices[wIdx];
@@ -519,10 +633,29 @@ if (g.__gwRedactionContentLoaded !== true) {
           end: slice.globalStartOffset + m.end,
         }));
         if (settings.enabledCategories.includes("possible_name")) {
-          if (!isNameDictionariesLoaded() && winMatches.some((m) => m.category === "possible_name")) {
-            await ensureNameDictionariesLoaded();
-          }
+          // Tier 1 & Tier 2 bare-name detection (dictionary already awaited at gate above)
+          const bareMatches = detectTieredBareNames(slice.combined, {
+            strictMode: false,
+            existingSpans: winDetected.matches,
+          }).map((m) => ({
+            ...m,
+            start: slice.globalStartOffset + m.start,
+            end: slice.globalStartOffset + m.end,
+          }));
+          winMatches.push(...bareMatches);
           winMatches = enrichAndBoostNames(winMatches);
+        }
+        // Custom name profiles / watchlists run on first pass
+        if (nameGate.activeProfiles.length > 0) {
+          const customProfileHits = detectCustomProfileEntries(slice.combined, nameGate.activeProfiles)
+            .filter((h) => !winDetected.matches.some((b) => h.start < b.end && h.end > b.start))
+            .map((m) => ({
+              ...m,
+              start: slice.globalStartOffset + m.start,
+              end: slice.globalStartOffset + m.end,
+              reviewOnly: m.entryAction === "review",
+            }));
+          winMatches.push(...customProfileHits);
         }
         if (settings.medicalDictionaryEnabled === true) {
           const mode = settings.clinicMode ?? "general";
@@ -563,6 +696,39 @@ if (g.__gwRedactionContentLoaded !== true) {
       }
     }
 
+    if (settings.enabledCategories.includes("possible_name")) {
+      // Structural DOM table-cell label pass (Item 2): catches single names in the
+      // next cell in the same row OR the cell directly below a header/label cell.
+      const tableHits = detectTableLabeledNames(document);
+      for (const hit of tableHits) {
+        // Find the canonical segment belonging to this table cell
+        for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+          // eslint-disable-next-line security/detect-object-injection
+          const seg = segments[sIdx];
+          const node = nodeIds.get(seg.nodeId);
+          if (!node || !hit.cell.contains(node)) continue;
+          const idxInSeg = seg.text.indexOf(hit.value);
+          if (idxInSeg < 0) continue;
+          // eslint-disable-next-line security/detect-object-injection
+          const absStart = segmentStarts[sIdx] + idxInSeg;
+          const absEnd = absStart + hit.value.length;
+          const alreadyCovered = rawMatches.some((m) => absStart < m.end && absEnd > m.start);
+          if (!alreadyCovered) {
+            rawMatches.push({
+              category: "possible_name",
+              confidence: hit.confidence,
+              value: hit.value,
+              start: absStart,
+              end: absEnd,
+              entityType: "patient_name",
+              reviewOnly: hit.reviewOnly,
+            });
+          }
+          break;
+        }
+      }
+    }
+
     if (frameTextParts.length > 0) {
       const frameCombined = frameTextParts.join("\n");
       const frameDetected = detectWithCoverage(frameCombined, settings.enabledCategories, customPatterns);
@@ -590,6 +756,7 @@ if (g.__gwRedactionContentLoaded !== true) {
     const filteredMatches = rawMatches.filter(
       (m) => m.confidence >= threshold(m.category)
     );
+    lastFirstPassSpans = filteredMatches.map((m) => ({ start: m.start, end: m.end }));
     findings = buildFindings(filteredMatches, settings.enabledCategories, customPatterns);
 
     // ── Layer 2 (SVG branch): Inline SVG text → run through detect ────────
@@ -797,11 +964,22 @@ if (g.__gwRedactionContentLoaded !== true) {
     lastCoverageWarnings = coverageWarnings.length > 0 ? coverageWarnings : undefined;
 
     const imageCandidates = (combined.length === 0 || (combined.length < 300 && findings.length === 0)) ? collectImageCandidates() : undefined;
+    const inaccessibleFrameBoundaries = iframeResult.boundaries
+      .filter((b) => b.kind === "cross-origin-frame" && b.status === "inaccessible")
+      .map((b) => ({
+        ...(b.skipReason ? { skipReason: b.skipReason } : {}),
+        ...(b.origin ? { origin: b.origin } : {}),
+        ...(b.fixable !== undefined ? { fixable: b.fixable } : {}),
+      }));
+    const domFramesSeen = iframeResult.frameDocuments.length + inaccessibleFrameBoundaries.length;
 
     await emitScanResult(requestId, {
       ...(imageCandidates ? { imageCandidates } : {}),
       ...(visualQueue ? { visualQueue } : {}),
       ...(pdfQueue ? { pdfQueue } : {}),
+      ...(domFramesSeen > 0 ? { domFramesSeen, sameOriginFramesRead: iframeResult.frameDocuments.length } : {}),
+      ...(inaccessibleFrameBoundaries.length > 0 ? { frameBoundaries: inaccessibleFrameBoundaries } : {}),
+      ...(lastSkippedProfiles.length > 0 ? { skippedProfiles: lastSkippedProfiles } : {}),
     });
   }
 
@@ -919,7 +1097,107 @@ if (g.__gwRedactionContentLoaded !== true) {
       return;
     }
     if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "PING") {
-      sendResponse({ ok: true, status: "ready" });
+      sendResponse({
+        ok: true,
+        status: "ready",
+        isTopFrame,
+        tiny: isTinyTrackingFrame,
+        href: typeof location !== "undefined" ? location.href : "",
+        origin: typeof location !== "undefined" ? location.origin : "",
+      });
+      return true;
+    }
+
+    if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "SCAN_FOR_NAMES_PASS") {
+      void (async () => {
+        if (!currentSettings || !combined) {
+          sendResponse({ ok: false, error: "Run a page scan first before scanning for additional names." });
+          return;
+        }
+        const gate = await awaitNameDictionariesReady(5000);
+        // Diff accurately against first-pass spans AND any already-promoted DOM findings.
+        const existingSpans: Array<{ start: number; end: number }> = [
+          ...lastFirstPassSpans,
+          ...findings
+            .filter(
+              (f) =>
+                f.source !== "attr" &&
+                f.nodeId !== "svg" &&
+                f.nodeId !== "video-caption" &&
+                typeof f.startOffset === "number" &&
+                typeof f.endOffset === "number"
+            )
+            .map((f) => ({ start: f.startOffset, end: f.endOffset })),
+        ];
+        const pass = runFocusedNameScanPass(combined, existingSpans, {
+          root: document,
+          activeProfiles: activeCustomProfiles,
+        });
+        sendResponse({
+          ok: true,
+          dictionaryReady: gate.ok,
+          degraded: gate.degraded,
+          ...(gate.error ? { dictionaryError: gate.error } : {}),
+          candidates: pass.newCandidates.map((c) => ({
+            value: maskValue(c.category, c.value),
+            tier: c.tier,
+            confidence: c.confidence,
+            reviewOnly: c.reviewOnly,
+            source: c.source,
+            contextSnippet: c.contextSnippet ? maskContext(c.contextSnippet) : undefined,
+            start: c.start,
+            end: c.end,
+          })),
+          tableCandidatesCount: pass.tableCandidates.length,
+        });
+      })();
+      return true;
+    }
+
+    if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "PROMOTE_NAME_CANDIDATE") {
+      void (async () => {
+        const req = raw as { start?: unknown; end?: unknown; confidence?: unknown };
+        if (
+          !sessionId ||
+          !currentSettings ||
+          !combined ||
+          typeof req.start !== "number" ||
+          typeof req.end !== "number" ||
+          req.start < 0 ||
+          req.end <= req.start ||
+          req.end > combined.length
+        ) {
+          sendResponse({ ok: false, error: "Invalid name candidate span." });
+          return;
+        }
+        const rawValue = combined.slice(req.start, req.end);
+        const mapped = mapRange(segments, segmentStarts, combined.length, req.start, req.end);
+        const rects = findingRectsFromRanges(mapped);
+        const id = `possible_name_${req.start}_${req.end}_promoted_${Date.now().toString(36)}`;
+        const already = findings.some((f) => f.startOffset === req.start && f.endOffset === req.end);
+        if (!already) {
+          const promoted: Finding = {
+            id,
+            category: "possible_name",
+            entityType: "patient_name",
+            confidence: typeof req.confidence === "number" ? Math.max(0.4, Math.min(1, req.confidence)) : 0.65,
+            source: "local-rules",
+            preview: maskValue("possible_name", rawValue),
+            nodeId: mapped[0]?.nodeId ?? "",
+            startOffset: req.start,
+            endOffset: req.end,
+            rects,
+            contextPreview: contextFor(req.start, req.end),
+            parsedName: parseName(rawValue),
+            selected: true,
+          };
+          findings.push(promoted);
+          lastFirstPassSpans.push({ start: req.start, end: req.end });
+          recomputeOverlay(4);
+          await emitScanResult(`promote_${Date.now()}`);
+        }
+        sendResponse({ ok: true, id });
+      })();
       return true;
     }
 
@@ -960,7 +1238,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           case "SCAN_PAGE": {
             clearSession();
             sessionId = msg.sessionId;
-            await handleScan(msg.mode, msg.requestId, msg.settings);
+            await handleScan(msg.mode, msg.requestId, msg.settings, msg.selectedProfileIds);
             sendResponse({ ok: true });
             break;
           }
@@ -1284,12 +1562,23 @@ if (g.__gwRedactionContentLoaded !== true) {
 
     // eslint-disable-next-line security/detect-object-injection
     const threshold = (cat: FindingCategory) => settings.confidenceThresholds?.[cat] ?? 0;
+    if (settings.enabledCategories.includes("possible_name") && !isNameDictionariesLoaded()) {
+      await awaitNameDictionariesReady(5000);
+    }
     let deltaMatches = detect(newBuilt.combined, settings.enabledCategories, currentCustomPatterns);
     if (settings.enabledCategories.includes("possible_name")) {
-      if (!isNameDictionariesLoaded() && deltaMatches.some((m) => m.category === "possible_name")) {
-        void ensureNameDictionariesLoaded();
-      }
+      const bareDelta = detectTieredBareNames(newBuilt.combined, {
+        strictMode: false,
+        existingSpans: deltaMatches,
+      });
+      deltaMatches.push(...bareDelta);
       deltaMatches = enrichAndBoostNames(deltaMatches);
+    }
+    if (activeCustomProfiles.length > 0) {
+      const profileDelta = detectCustomProfileEntries(newBuilt.combined, activeCustomProfiles).filter(
+        (h) => !deltaMatches.some((b) => h.start < b.end && h.end > b.start)
+      );
+      deltaMatches.push(...profileDelta);
     }
     if (settings.medicalDictionaryEnabled === true) {
       const mode = settings.clinicMode ?? "general";
@@ -1447,8 +1736,11 @@ if (g.__gwRedactionContentLoaded !== true) {
     return Boolean(
       el.hasAttribute?.("data-gw-scan-overlay") ||
       el.hasAttribute?.("data-gw-toast-host") ||
+      el.hasAttribute?.("data-governworld-ui") ||
+      el.id === "gw-autofill-detect-style" ||
+      el.id === "gw-login-mode-indicator" ||
       el.id?.startsWith?.("__governworld-") ||
-      el.closest?.("[data-gw-scan-overlay], [data-gw-toast-host], [id^='__governworld-']")
+      el.closest?.("[data-gw-scan-overlay], [data-gw-toast-host], [data-governworld-ui], [id^='__governworld-']")
     );
   }
 

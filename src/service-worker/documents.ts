@@ -26,6 +26,9 @@ import {
   getStagedFileKey,
   clearStagedMarker,
 } from "../shared/docDb.js";
+import {
+  loadPendingRedactedDownloads,
+} from "./redactedDownloads.js";
 import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.js";
 
 /**
@@ -318,6 +321,11 @@ async function collectLiveStagedRoots(): Promise<Set<string>> {
   if (await hasStagedDocument()) {
     const stagedKey = await getStagedFileKey();
     if (stagedKey) liveRoots.add(stagedKey);
+  }
+  // Never orphan-purge documents that still have a pending/interrupted redacted download copy.
+  const pendingDownloads = await loadPendingRedactedDownloads().catch(() => []);
+  for (const pd of pendingDownloads) {
+    if (pd.fileKey) liveRoots.add(pd.fileKey);
   }
   return liveRoots;
 }

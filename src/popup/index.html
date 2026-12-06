@@ -123,6 +123,14 @@
       </button>
     </nav>
 
+    <div id="pending-downloads-banner" class="summary summary--warn pending-downloads-banner" hidden role="status" aria-live="polite">
+      <div class="section-header">
+        <strong id="pending-downloads-title">Redacted copy pending — waiting for download to finish</strong>
+        <span id="pending-downloads-storage" class="footnote"></span>
+      </div>
+      <ul id="pending-downloads-list" class="pending-downloads-list"></ul>
+    </div>
+
     <!-- Protection Tab -->
     <section id="tab-protection" class="tab-panel tab-panel--active" role="tabpanel" aria-labelledby="tab-btn-protection">
       <div id="first-run-welcome" class="welcome-card" hidden>
@@ -171,10 +179,29 @@
       </div>
 
       <div class="protection-actions">
+        <div id="selected-profiles-bar" class="selected-profiles-bar" hidden role="group" aria-label="Optional name profiles for this scan"></div>
         <button id="scan-btn" class="btn btn--primary btn--block" type="button" data-i18n="scan_page_btn">Scan This Page</button>
         <div class="action-row">
+          <button id="scan-for-names-btn" class="btn btn--ghost btn--sm" type="button">Scan for Names</button>
           <button type="button" class="help-link help-link--sm" data-guide="guide-page-scan" data-i18n="how_to_scan" data-i18n-aria-label="guide-page-scan" aria-label="How to scan: Page Scan">How to scan ↗</button>
         </div>
+      </div>
+
+      <div id="dictionary-status-warning" class="summary summary--warn" role="alert" aria-live="polite" hidden>
+        <p id="dictionary-status-warning-text" class="summary__note">Name dictionary unavailable — names may be missed.</p>
+      </div>
+
+      <div id="scan-for-names-results" class="summary name-review-panel" hidden role="region" aria-label="Additional name candidates">
+        <div class="section-header">
+          <strong id="scan-for-names-title">Additional Name Candidates (Review)</strong>
+          <button id="scan-for-names-dismiss-btn" class="btn btn--ghost btn--sm" type="button">Close</button>
+        </div>
+        <ul id="scan-for-names-list" class="name-review-list"></ul>
+      </div>
+
+      <div id="protection-compact-summary" class="compact-status-bar" role="status" aria-live="polite">
+        <span id="protection-compact-stats" class="compact-status-bar__text">0 items protected</span>
+        <button id="protection-compact-coverage" class="compact-status-bar__badge compact-status-bar__badge--btn" type="button">Coverage: Ready</button>
       </div>
 
       <details id="protection-howto-card" class="howto-card">
@@ -203,6 +230,7 @@
       <div id="scan-summary" class="scan-summary" hidden>
         <p id="status" class="status-text"></p>
         <p id="summary-chars" class="footnote"></p>
+        <p id="skipped-profiles-summary" class="footnote" role="status" aria-live="polite" hidden></p>
         <p id="scan-coverage-statement" class="footnote" role="status" aria-live="polite" hidden></p>
         <div id="coverage-warnings-banner" class="coverage-warning-banner" role="alert" aria-live="polite" hidden>
           <div class="coverage-warning-banner__header">
@@ -239,6 +267,10 @@
         <button id="scan-banner-details-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="scan_banner_view_details">View Details</button>
       </div>
 
+      <details id="protection-details-stats" class="protection-accordion" data-accordion-key="stats">
+        <summary class="protection-accordion__summary" aria-expanded="false">
+          <span>Stats &amp; Coverage Details</span>
+        </summary>
       <div id="tab-scan-status" class="tab-scan-status" aria-label="Tab scan status">
         <div class="section-header">
           <h3 data-i18n="tab_scan_status_title">Tab Scan Status</h3>
@@ -318,6 +350,7 @@
         </div>
       </details>
       </div>
+      </details>
 
       <p id="cloud-notice" class="cloud-notice" hidden></p>
 
@@ -370,6 +403,10 @@
         </div>
       </div>
 
+      <details id="protection-details-tools" class="protection-accordion" data-accordion-key="tools">
+        <summary class="protection-accordion__summary" aria-expanded="false">
+          <span data-i18n="quick_tools_title">Protection Quick Tools</span>
+        </summary>
       <div id="quick-tools" class="quick-tools" aria-label="Protection quick tools">
         <div class="section-header">
           <h3 data-i18n="quick_tools_title">Protection Quick Tools</h3>
@@ -442,6 +479,7 @@
           </div>
         </details>
       </div>
+      </details>
 
       <footer class="protection-footer">
         <span class="protection-footer__icon" aria-hidden="true">
@@ -519,6 +557,72 @@
         <p id="no-policies" class="footnote" data-i18n="no_policies">No site policies active. Create a policy to govern specific websites.</p>
         <ul id="policies-list" class="findings-list"></ul>
       </div>
+
+      <details id="name-profiles-accordion" class="protection-accordion">
+        <summary class="protection-accordion__summary" aria-expanded="false">
+          <span>Custom Name Profiles &amp; Watchlists (Local-Only)</span>
+        </summary>
+        <div class="howto-card__body">
+          <p class="footnote">Stored locally, separate from the census dictionary. Runs on first pass according to each profile&rsquo;s run mode.</p>
+          <div class="form-row">
+            <label for="np-name-input">Profile name</label>
+            <input id="np-name-input" type="text" placeholder="e.g. Executive Watchlist" />
+          </div>
+          <div class="form-row">
+            <label for="np-mode-select">Run mode</label>
+            <select id="np-mode-select" class="preset-select">
+              <option value="always">Always (every scan)</option>
+              <option value="first">First scan of page/session only</option>
+              <option value="when-applicable">When applicable (URL/language trigger)</option>
+              <option value="only-if-selected">Only if selected before scan</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="np-entries-input">Names or terms (one per line or comma-separated)</label>
+            <textarea id="np-entries-input" rows="2" placeholder="Jane Doe, Project Orion"></textarea>
+          </div>
+          <div class="form-row">
+            <label for="np-url-trigger-input">Optional site filter (for &ldquo;When applicable&rdquo;)</label>
+            <input id="np-url-trigger-input" type="text" placeholder="e.g. *clinic.org*" />
+          </div>
+          <div class="action-row">
+            <button id="np-save-btn" class="btn btn--primary btn--sm" type="button">Save Profile</button>
+          </div>
+          <p id="np-status" class="footnote" role="status" aria-live="polite" hidden></p>
+          <ul id="np-list" class="findings-list"></ul>
+        </div>
+      </details>
+
+      <details id="community-sources-accordion" class="protection-accordion">
+        <summary class="protection-accordion__summary" aria-expanded="false">
+          <span>Signed Community Rule Pack Feeds (Opt-In)</span>
+        </summary>
+        <div class="howto-card__body">
+          <p class="footnote">Every manifest is verified cryptographically over exact bytes against your locally pinned public key before parsing. Nothing is fetched until you add a feed.</p>
+          <div class="form-row">
+            <label for="cs-name-input">Feed name</label>
+            <input id="cs-name-input" type="text" placeholder="e.g. Healthcare Community Pack" />
+          </div>
+          <div class="form-row">
+            <label for="cs-url-input">Signed manifest HTTPS URL</label>
+            <input id="cs-url-input" type="url" placeholder="https://example.org/packs/manifest.json" />
+          </div>
+          <div class="form-row">
+            <label for="cs-keyid-input">Signer Key ID</label>
+            <input id="cs-keyid-input" type="text" placeholder="e.g. community-root-2026" />
+          </div>
+          <div class="form-row">
+            <label for="cs-jwk-input">Pinned Verification Public Key (JWK JSON)</label>
+            <textarea id="cs-jwk-input" rows="2" placeholder='{"kty":"OKP","crv":"Ed25519","x":"..."}'></textarea>
+          </div>
+          <div class="action-row">
+            <button id="cs-save-btn" class="btn btn--primary btn--sm" type="button">Add Feed</button>
+            <button id="cs-sync-btn" class="btn btn--ghost btn--sm" type="button">Check for Updates</button>
+          </div>
+          <p id="cs-status" class="footnote" role="status" aria-live="polite" hidden></p>
+          <ul id="cs-list" class="findings-list"></ul>
+        </div>
+      </details>
     </section>
 
     <!-- Document Tab -->
@@ -1519,7 +1623,7 @@
               </div>
               <div id="guide-ocr-languages" class="guide-card">
                 <h4 data-i18n="guide-ocr-languages">OCR Languages</h4>
-                <p class="footnote">English (eng) in this build. Additional languages can be added by bundling their traineddata; nothing is downloaded at runtime. Select your bundled OCR language in the Document tab or Profile menu → Settings → Advanced before scanning image-based PDFs or screenshots.</p>
+                <p class="footnote">English (eng), Spanish (spa), and bilingual English + Spanish (eng+spa) are bundled in this build and lazy-loaded locally on selection. Nothing is downloaded from a CDN at runtime. Select your bundled OCR language in the Document tab or Profile menu → Settings → Advanced before scanning image-based PDFs or screenshots.</p>
               </div>
               <div id="guide-redaction-styles" class="guide-card">
                 <h4 data-i18n="guide-redaction-styles">Redaction Styles — Blackout, Whiteout &amp; Stamp</h4>
@@ -1665,8 +1769,95 @@
   </dialog>
 
   <dialog id="wizard-dialog" class="dialog dialog--large" aria-modal="true" aria-labelledby="wizard-step-1-title">
-    <div class="wizard-steps">
-      <div id="wizard-step-1" class="wizard-step">
+    <div id="rule-builder-panel" class="rule-builder">
+      <div class="section-header">
+        <h3 id="wizard-step-1-title">Build a Plain-Language Rule</h3>
+        <button id="rb-close-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="dialog_cancel">Cancel</button>
+      </div>
+      <p class="footnote">Pick what to match in plain language — no regular expressions required. New rules start as drafts until you review the live preview.</p>
+
+      <div id="rb-templates" class="rb-templates" role="group" aria-label="One-step exact value templates">
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="exact-email">Block exact email</button>
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="exact-name">Redact exact name</button>
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="email-domain">Emails at @domain</button>
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="id-prefix">IDs with prefix</button>
+      </div>
+
+      <div class="form-row">
+        <label for="rb-rule-name">Rule name</label>
+        <input id="rb-rule-name" type="text" placeholder="e.g. Internal Case IDs" />
+      </div>
+
+      <div class="rb-top-controls">
+        <div class="form-row">
+          <label for="rb-action-select">Action</label>
+          <select id="rb-action-select" class="preset-select">
+            <option value="redact">Redact / Mask</option>
+            <option value="warn">Warn only</option>
+            <option value="block">Block paste</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="rb-join-select">When multiple rows</label>
+          <select id="rb-join-select" class="preset-select">
+            <option value="OR">Match ANY row (OR)</option>
+            <option value="AND">Match ALL rows (AND)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="rb-clauses-list" class="rb-clauses-list" aria-label="Rule condition rows"></div>
+      <div class="action-row">
+        <button id="rb-add-clause-btn" class="btn btn--ghost btn--sm" type="button">+ Add condition</button>
+      </div>
+
+      <div class="rb-sentence-box" role="status" aria-live="polite">
+        <span class="footnote">Plain-language rule:</span>
+        <strong id="rb-sentence-preview" class="rb-sentence-text">Redact …</strong>
+      </div>
+
+      <p id="rb-missing-msg" class="summary__note status--error" role="alert" hidden></p>
+      <p id="rb-conflict-msg" class="summary__note" role="status" hidden></p>
+
+      <div class="rb-preview-panel">
+        <div class="section-header">
+          <strong>Live preview</strong>
+          <span id="rb-live-count" class="count-badge">0 matches</span>
+        </div>
+        <div class="rb-preview-columns">
+          <div class="rb-preview-col">
+            <span class="footnote">Will catch</span>
+            <ul id="rb-will-catch-list" class="rb-preview-list"></ul>
+          </div>
+          <div class="rb-preview-col">
+            <span class="footnote">Will NOT catch</span>
+            <ul id="rb-will-not-catch-list" class="rb-preview-list"></ul>
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="rb-custom-test-input">Test with your own text</label>
+          <input id="rb-custom-test-input" type="text" placeholder="Type or paste a sample line to verify…" />
+          <p id="rb-custom-test-result" class="footnote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <details id="rb-advanced-pattern" class="howto-card">
+        <summary class="howto-card__summary">
+          <span>Advanced — view as pattern (read-only)</span>
+        </summary>
+        <div class="howto-card__body">
+          <code id="rb-advanced-regex-output" class="rb-readonly-code"></code>
+        </div>
+      </details>
+
+      <div class="dialog-actions">
+        <button id="rb-save-draft-btn" class="btn btn--ghost btn--sm" type="button">Save as Draft</button>
+        <button id="rb-save-enable-btn" class="btn btn--primary btn--sm" type="button" disabled>Save &amp; Enable</button>
+      </div>
+    </div>
+
+    <div class="wizard-steps" hidden>
+      <div id="wizard-step-1" class="wizard-step" hidden>
         <h3 data-i18n="wizard_step1_title">What are you trying to protect?</h3>
         <p class="footnote" data-i18n="wizard_step1_desc">Provide examples of sensitive content. All processing happens locally.</p>
         <div class="form-row">

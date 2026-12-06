@@ -27,11 +27,13 @@ describeOfflineAssets("offline OCR model asset", () => {
     expect(statSync(modelPath).size).toBeGreaterThan(MIN_MODEL_BYTES);
   });
 
-  it("exposes exactly one traineddata file so langPath resolution is unambiguous", () => {
+  it("exposes exactly the bundled traineddata files so langPath resolution is unambiguous", () => {
     const tessdataDir = join(distAssets, "tessdata");
     expect(existsSync(tessdataDir), `run \`npm run build\` first (missing ${tessdataDir})`).toBe(true);
-    const files = readdirSync(tessdataDir);
-    expect(files).toHaveLength(1);
-    expect(files[0]).toBe("eng.traineddata.gz");
+    const files = readdirSync(tessdataDir).sort();
+    expect(files).toEqual(["eng.traineddata.gz", "spa.traineddata.gz"]);
+    for (const f of files) {
+      expect(statSync(join(tessdataDir, f)).size).toBeGreaterThan(MIN_MODEL_BYTES);
+    }
   });
 });

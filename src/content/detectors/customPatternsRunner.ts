@@ -91,6 +91,8 @@ export function runCustomPatternsWithStatus(
   let maxScannedOffset = 0;
 
   for (const pat of patterns) {
+    // Draft rules (enabled === false) stay dormant until explicitly enabled after preview.
+    if (pat.enabled === false) continue;
     if (Date.now() - startTime > budgetMs) {
       partiallyScanned = true;
       PerformanceTelemetry.record("regex_budget_exceeded", {
@@ -195,9 +197,11 @@ export function runCustomPatternsWithStatus(
             const windowStart = Math.max(0, globalStart - 120);
             const windowEnd = Math.min(text.length, globalEnd + 120);
             const windowText = text.slice(windowStart, windowEnd).toLowerCase();
-            const hasCue = pat.contextCues.some(
-              (cue) => cue && windowText.includes(cue.toLowerCase()),
-            );
+            const nonEmptyCues = pat.contextCues.filter((cue): cue is string => Boolean(cue));
+            const hasCue =
+              pat.contextCuesMode === "all"
+                ? nonEmptyCues.every((cue) => windowText.includes(cue.toLowerCase()))
+                : nonEmptyCues.some((cue) => windowText.includes(cue.toLowerCase()));
             if (!hasCue) continue;
           }
 

@@ -2,10 +2,16 @@
 // Large census name sets are stored in vendor/name-dictionaries.json and
 // lazy-loaded on demand so they are not bundled synchronously into content.js.
 
+export type NameDictionaryStatus = "unloaded" | "loading" | "ready" | "failed";
+
+export const DICTIONARY_STATUS_STORAGE_KEY = "nameDictionaryStatus";
+
 let firstNamesSet: Set<string> | null = null;
 let lastNamesSet: Set<string> | null = null;
 let loadPromise: Promise<boolean> | null = null;
 let skipNodeAutoLoad = false;
+let dictionaryStatus: NameDictionaryStatus = "unloaded";
+let dictionaryError: string | undefined;
 
 interface BuiltinProcess {
   versions?: { node?: string };
@@ -41,6 +47,8 @@ function tryLoadSyncInNode(): boolean {
       };
       firstNamesSet = new Set(raw.first ? raw.first.split("\n") : []);
       lastNamesSet = new Set(raw.last ? raw.last.split("\n") : []);
+      dictionaryStatus = "ready";
+      dictionaryError = undefined;
       return true;
     }
   } catch {
@@ -53,9 +61,30 @@ export function isNameDictionariesLoaded(): boolean {
   return firstNamesSet !== null && lastNamesSet !== null;
 }
 
+export function getNameDictionaryStatus(): { status: NameDictionaryStatus; error?: string } {
+  if (firstNamesSet && lastNamesSet) return { status: "ready" };
+  return { status: dictionaryStatus, ...(dictionaryError ? { error: dictionaryError } : {}) };
+}
+
+function persistDictionaryStatus(status: NameDictionaryStatus, error?: string): void {
+  try {
+    const cr = (globalThis as { chrome?: typeof chrome }).chrome;
+    if (cr?.storage?.local?.set) {
+      void cr.storage.local.set({
+        [DICTIONARY_STATUS_STORAGE_KEY]: { status, ...(error ? { error } : {}), updatedAt: Date.now() },
+      }).catch(() => undefined);
+    }
+  } catch {
+    // Best-effort status persistence
+  }
+}
+
 export function setNameDictionariesFromPayload(first: string, last: string): void {
   firstNamesSet = new Set(first ? first.split("\n") : []);
   lastNamesSet = new Set(last ? last.split("\n") : []);
+  dictionaryStatus = "ready";
+  dictionaryError = undefined;
+  persistDictionaryStatus("ready");
 }
 
 export function resetNameDictionariesForTests(disableAutoLoad = false): void {
@@ -63,27 +92,43 @@ export function resetNameDictionariesForTests(disableAutoLoad = false): void {
   lastNamesSet = null;
   loadPromise = null;
   skipNodeAutoLoad = disableAutoLoad;
+  dictionaryStatus = "unloaded";
+  dictionaryError = undefined;
 }
 
 export async function ensureNameDictionariesLoaded(): Promise<boolean> {
-  if (firstNamesSet && lastNamesSet) return true;
+  if (firstNamesSet && lastNamesSet) {
+    dictionaryStatus = "ready";
+    return true;
+  }
   if (tryLoadSyncInNode()) return true;
   if (loadPromise) return loadPromise;
 
+  dictionaryStatus = "loading";
   loadPromise = (async () => {
     try {
       const cr = (globalThis as { chrome?: typeof chrome }).chrome;
-      if (!cr?.runtime?.sendMessage) return false;
+      if (!cr?.runtime?.sendMessage) {
+        dictionaryStatus = "failed";
+        dictionaryError = "Extension messaging unavailable while loading name dictionary.";
+        persistDictionaryStatus("failed", dictionaryError);
+        return false;
+      }
       const resp = (await cr.runtime.sendMessage({
         type: "CONTENT_GET_NAME_DICTIONARIES",
         requestId: `nd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
-      })) as { ok?: boolean; first?: string; last?: string } | undefined;
+      })) as { ok?: boolean; first?: string; last?: string; error?: string } | undefined;
       if (resp?.ok && typeof resp.first === "string" && typeof resp.last === "string") {
         setNameDictionariesFromPayload(resp.first, resp.last);
         return true;
       }
-    } catch {
-      // Fail open to boost-only empty sets; name detection never gates on dictionary load.
+      dictionaryStatus = "failed";
+      dictionaryError = resp?.error || "Name dictionary payload was empty or rejected.";
+      persistDictionaryStatus("failed", dictionaryError);
+    } catch (err) {
+      dictionaryStatus = "failed";
+      dictionaryError = err instanceof Error ? err.message : "Failed to load name dictionary.";
+      persistDictionaryStatus("failed", dictionaryError);
     }
     return false;
   })();
@@ -91,6 +136,46 @@ export async function ensureNameDictionariesLoaded(): Promise<boolean> {
   const ok = await loadPromise;
   if (!ok) loadPromise = null;
   return ok;
+}
+
+/**
+ * Item 2: Make the name dictionary a gate, not a race.
+ * Every scan entry point awaits this before running name detection. If loading
+ * fails or times out, it sets a loud degraded-mode status instead of silently
+ * continuing as if full name coverage ran.
+ */
+export async function awaitNameDictionariesReady(timeoutMs = 5000): Promise<{
+  ok: boolean;
+  status: NameDictionaryStatus;
+  degraded: boolean;
+  error?: string;
+}> {
+  if (firstNamesSet && lastNamesSet) {
+    return { ok: true, status: "ready", degraded: false };
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const ok = await Promise.race([
+      ensureNameDictionariesLoaded(),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => {
+          dictionaryStatus = "failed";
+          dictionaryError = `Name dictionary load timed out after ${timeoutMs} ms.`;
+          persistDictionaryStatus("failed", dictionaryError);
+          resolve(false);
+        }, timeoutMs);
+      }),
+    ]);
+    if (ok) return { ok: true, status: "ready", degraded: false };
+    return {
+      ok: false,
+      status: "failed",
+      degraded: true,
+      error: dictionaryError ?? "Name dictionary unavailable — names may be missed.",
+    };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export function isFirstNameEntry(normToken: string): boolean {

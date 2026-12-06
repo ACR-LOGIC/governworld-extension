@@ -13,8 +13,10 @@ const root = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = join(root, "..");
 const assetsDir = join(pkgRoot, "dist", "assets");
 
-if (!existsSync(join(assetsDir, "tessdata", "eng.traineddata.gz"))) {
-  throw new Error("Missing dist/assets/tessdata/eng.traineddata.gz. Run `npm run build` first.");
+for (const requiredFile of ["eng.traineddata.gz", "spa.traineddata.gz"]) {
+  if (!existsSync(join(assetsDir, "tessdata", requiredFile))) {
+    throw new Error(`Missing dist/assets/tessdata/${requiredFile}. Run \`npm run build\` first.`);
+  }
 }
 
 // --- Minimal 5x7 bitmap font (synthetic glyphs, public-domain shapes) ---
@@ -157,7 +159,19 @@ try {
       throw new Error("word is missing a numeric bbox; page coordinates are required to draw redactions");
     }
   }
-  console.log("Offline OCR smoke test passed (no network, block traversal verified).");
+  console.log("Offline OCR smoke test passed for eng (no network, block traversal verified).");
+
+  // Lazy-load Spanish (spa) and bilingual (eng+spa) from the local bundle via reinitialize()
+  for (const lang of ["spa", "eng+spa"]) {
+    await worker.reinitialize(lang, 1);
+    const { data: langData } = await worker.recognize(pngPath, undefined, { blocks: true, text: true });
+    const langText = (langData.text || "").toUpperCase().replace(/\s+/g, " ").trim();
+    console.log(`OCR (${lang}) output: ${JSON.stringify(langText)} blocks=${langData.blocks?.length ?? 0}`);
+    if (!langData.blocks || langData.blocks.length === 0 || !/HELLO/.test(langText)) {
+      throw new Error(`Offline OCR failed for bundled language "${lang}": ${JSON.stringify(langText)}`);
+    }
+  }
+  console.log("Offline OCR smoke test passed for eng, spa, and eng+spa (zero network).");
 } finally {
   await worker.terminate();
 }
