@@ -44,6 +44,7 @@ The **GovernWorld Extension** (`v0.5.1`) is a local-first browser protection too
 - [Developer Setup & Build Commands](#developer-setup--build-commands)
 - [Testing & Quality Verification](#testing--quality-verification)
 - [Security & Tamper Resistance](#security--tamper-resistance)
+- [Research & Architecture Briefings](#research--architecture-briefings)
 - [💛 Community Support & Sponsorship](#-community-support--sponsorship)
 - [License](#license)
 
@@ -625,6 +626,13 @@ The codebase includes an extensive automated test suite covering all detection a
 - **Verifiable Compliance Certificate:** Alongside cryptographic JSONL audit logs, GovernWorld exports self-contained, printable HTML Compliance Certificates (`governworld-compliance-certificate-*.html`) attesting to verified local execution, action counts, and cryptographic public key fingerprints.
 - **Integrity Invariants:** Unit tests verify that audit logs fail closed if file downloads or delivery pipelines are intercepted.
 - For vulnerability reports or security inquiries, please see [SECURITY.md](SECURITY.md).
+
+---
+
+## Research & Architecture Briefings
+
+- [ACR LOGIC Insights & Architecture Briefings](https://acrlogic.com/insights) — Technical benchmarks and field research on local-first browser enforcement and runtime data governance.
+- [Who Governs the Governors? 26 AI Governance Vendors Audited](https://acrlogic.com/insights/who-governs-the-governors) — An audit of 26 vendors' DPAs, subprocessor lists, and data-custody boundaries.
 
 ---
 
