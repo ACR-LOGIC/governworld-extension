@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — GovernWorld Data Authority
 
-> **Last Updated:** 2026-12-04  
+> **Last Updated:** 2026-12-06  
 > **Extension Name:** GovernWorld Data Authority  
 > **Extension Version:** 0.5.1  
 > **Target Manifest Version:** Manifest V3  
@@ -24,8 +24,8 @@
 - **Review, then act.** Findings are listed with masked previews (for example, `phone: ***-***-1234`). Choose what to cover.
 - **Temporary page masks.** Masks are an on-screen overlay only. They do not change or store anything on the website you are viewing.
 - **Preset policies.** 10 compliance presets — Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS, India DPDP, Australia Privacy, Brazil LGPD, and Developer (API keys & secrets) — auto-select the categories they cover across 24 detection categories.
-- **Custom Redaction Wizard.** Step-by-step wizard to define custom regex, test against live sample text, and activate custom detection rules locally.
-- **Document Processing.** Open a PDF, image, or Word document, review detected values, and download a flattened, securely redacted copy.
+- **Plain-Language Rule Builder.** One-screen clause-row rule builder with live plain-language sentence echo, live will-catch / will-not-catch preview examples, one-step exact-value templates, draft-before-activation discipline, and an optional read-only Advanced pattern disclosure.
+- **Document Processing & Offline OCR.** Open a PDF, image, or Word document, run offline English (`eng`), Spanish (`spa`), or bilingual (`eng+spa`) OCR from bundled traineddata (lazy-loaded locally with zero CDN fetches), review detected values, and download a flattened, pixel-verified redacted copy backed by durable IndexedDB recovery until download completion is confirmed.
 - **Dedicated Instructions & Deep Links.** Comprehensive documentation with contextual in-app guidance jumping straight to relevant instruction cards.
 - **Signed audit export.** Every scan, mask, document, and preset change is recorded as a metadata-only audit entry, and exported logs are ECDSA-signed so an edit to an export is detectable. The signature proves the export was produced by this extension and has not been altered since; it does not prove the log is a complete history.
 
@@ -80,7 +80,7 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 2. **Developer Dashboard Privacy Practices:** 
    - **Local Page & Document Processing:** Not collected, not transmitted. Executed locally on-device without cloud transmission.
    - **Optional Account / Billing Integration:** Disabled by default. When explicitly linked by an organization administrator, the API key is held solely in session storage (`chrome.storage.session`) to query plan metadata (`starter` 7 seats, `growth` 20 seats, `enterprise` 50 seats), start Stripe Checkout (`https://checkout.stripe.com`) with validated HTTPS return URLs targeting the ACR LOGIC Extension Manager web console (`https://acrlogic.com/browser-extension-manager/dashboard/billing/...`), or open the Stripe Customer Portal (`https://billing.stripe.com`) in a normal browser tab. No scanned text, PII/PHI, or document bytes are ever included. In `MANAGE` mode, if an organization's subscription lapses (`HTTP 402`), background cloud sync pauses while previously enforced policies stay locked locally until the user explicitly triggers a subscription recovery check (`checkSubscriptionRecovery`).
-   - **Community Packs:** Disabled / removed. No outgoing tracking.
+   - **Community Packs:** Disabled by default (fail-closed while unconfigured). Only performs user-opted-in HTTPS fetches of cryptographically signed manifests/packs verified against locally pinned keys; no page content or user telemetry is transmitted.
    - **Audit Logs:** Stored locally in browser storage with ECDSA digital signature and SHA-256 hash chaining; exported only when the user explicitly clicks "Export Audit Log".
 3. **Hosted Privacy Policy Alignment:** Matches `PRIVACY.md` and the hosted notice at `https://governworld.acrlogic.com/chrome-extension-privacy`. Packaged as `privacy.html` in the extension.
 
@@ -88,7 +88,15 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 
 ## 4. Version History
 
-- **0.5.1 (2026-11-30 / 2026-12-04):** Chrome Web Store MV3 remote-code hardening (`Blue Argon` fix) and Stripe Subscription & Billing Portal Lifecycle Integration.
+- **0.5.1 (2026-11-30 / 2026-12-06):** Chrome Web Store MV3 remote-code hardening (`Blue Argon` fix), Stripe Billing integration, and 9-item Platform, Detection & UX Upgrade:
+  - **Item 1 (Durable Redacted Downloads):** Write-then-download architecture storing a separate durable redacted copy in IndexedDB and metadata in `chrome.storage.local`, top-level `chrome.downloads.onChanged` completion cleanup (preserving the original for undo), offscreen Blob URL bridge for >2 MB files, startup reconciliation, and a waiting/retry/cancel/discard UI banner.
+  - **Item 2 (Name Detection, Scan for Names & Custom Profiles):** Awaited name-dictionary readiness gate with loud failure indicator, blocklisted Tier-1/2/3 bare-name detection, DOM table-cell label association (same row & cell below), focused "Scan for Names" second pass over snapshot text, and local-only custom name/watchlist profiles with explicit run modes (`always`, `first`, `when-applicable`, `only-if-selected`) and schedules.
+  - **Items 3 & 7 (Login-Aware & Autofill-Aware Input Guard):** Scored multi-signal login form classifier (visible password anchor, excluding `new-password`/signup forms), narrow lone-email allowance with visible in-page indicator + badge + origin/count-only local audit, and three-layer autofill detection (invisible `:autofill` `animationstart`, delegated `input`/`change` keystroke value-diffing, and capture-phase `focus`/`blur`/`submit` zero-escape gate).
+  - **Item 4 (Decluttered Protection Tab):** Compact single-line status/coverage summary bar and persisted collapsed-by-default `<details>` accordions with `aria-expanded` synced across popup and side panel.
+  - **Item 5 (Plain-Language Rule Builder):** Replaced the 4-step regex wizard UI with a one-screen clause-row builder, live sentence echo, live will-catch/won't-catch preview with highlighted spans, one-step exact-value templates, draft-by-default rules, and a collapsed read-only Advanced pattern view.
+  - **Item 6 (Cross-Origin Iframe Scanning & Honest Coverage):** Multi-frame `allFrames: true` injection with `matchOriginAsFallback: true`, session-persisted `frameId`/`documentId` map, `frameId`-addressed messaging, 1×1 tracking-frame guard, and per-frame skip classification (`cross-origin-no-permission`, `sandboxed-no-same-origin`, `about-blank-or-srcdoc`).
+  - **Item 8 (Signed Community Rule Packs Pipeline):** Verify-before-parse signed manifest verification, wire-level size-capped HTTPS fetch (256 KiB manifest / 512 KiB pack), SHA-256 hash binding, monotonic version/seq anti-rollback, signed revocation list, root-authenticated key rotation, offline expiry stop condition, and daily `chrome.alarms` sync for opt-in pinned feeds (fail-closed by default when unconfigured).
+  - **Item 9 (Bundled Spanish OCR Traineddata):** Vendored standard Tesseract 4.0.0 `spa.traineddata.gz` alongside `eng.traineddata.gz`, lazy-loaded on selection with single-pass bilingual `eng+spa`, single source of truth in `src/shared/ocrLanguages.ts`, and fail-closed rejection (never silent English fallback).
   - Hardened admin-initiated Stripe billing in [`src/shared/billing.ts`](file:///c:/Projects/governworld-chrome-extension/src/shared/billing.ts), [`src/service-worker/index.ts`](file:///c:/Projects/governworld-chrome-extension/src/service-worker/index.ts), and [`src/service-worker/policySyncService.ts`](file:///c:/Projects/governworld-chrome-extension/src/service-worker/policySyncService.ts): added Starter (7 seats), Growth (20 seats), and Enterprise (50 seats) tier selection, validated Stripe Billing Portal deep-linking (`https://billing.stripe.com`), linked Stripe Checkout/Portal return URLs and console links to the ACR LOGIC Extension Manager web app (`https://acrlogic.com/browser-extension-manager/dashboard/billing/...`), and added explicit user-triggered `checkSubscriptionRecovery()` recovery from `HTTP 402` lapsed continuity while keeping automatic background sync zero-egress in standalone `LOCAL` and lapsed `MANAGE` states.
   - Stripped bundled `tesseract.js` CDN fallback URLs (`cdn.jsdelivr.net`), `Blob`/`importScripts` wrapper (`spawnWorker.js`), and Webpack `new Function("return this")()` shim at build time (`scripts/lib/esbuild-plugins.mjs`, `build.mjs`, `scripts/build-firefox.mjs`, `scripts/build-safari.mjs`), enforcing extension-origin asset URLs only.
   - Extended built-artifact and release-zip verification (`tests/ocr-offline-assets.test.ts`, `scripts/verify-release-zip.mjs`) to fail on any CDN host string, remote `<script>`, or unguarded dynamic worker loader.
@@ -134,4 +142,4 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 
 ---
 
-Last verified on: December 4, 2026
+Last verified on: December 6, 2026

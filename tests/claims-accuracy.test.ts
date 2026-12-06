@@ -174,7 +174,9 @@ describe("no claim outruns the implementation", () => {
       const card = read(file).match(/id="guide-ocr-languages"[\s\S]{0,600}?<\/div>/)?.[0];
       expect(card, `${file} has no OCR guide card`).toBeDefined();
       const text = card as string;
+      const bundledLabels = new Set(BUNDLED_OCR_LANGUAGES.map((l) => l.label.toLowerCase()));
       for (const name of ["Spanish", "French", "German", "Japanese", "Portuguese"]) {
+        if (bundledLabels.has(name.toLowerCase())) continue;
         expect(text, `${file} guide card offers unbundled ${name}`).not.toContain(name);
       }
       // Every bundled language must still be named, or the card is useless.
