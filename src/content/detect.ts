@@ -70,6 +70,8 @@ export interface RawMatch {
    * credentials / gender / age / dob), attached only to possible_name matches
    * by enrichPossibleNames(). Detection behavior is unchanged. */
   parsedName?: ParsedName;
+  /** True for review-only candidates (e.g. single bare names / table single names / watchlist review entries). */
+  reviewOnly?: boolean;
 }
 
 const CATEGORY_PRIORITY: FindingCategory[] = [

@@ -199,6 +199,7 @@ function isFinding(value: unknown): value is Finding {
     value.endOffset < value.startOffset
   ) return false;
   if (value.entityType !== undefined && (typeof value.entityType !== "string" || value.entityType.length > 64)) return false;
+  if (value.frameId !== undefined && (typeof value.frameId !== "number" || !Number.isSafeInteger(value.frameId) || value.frameId < 0)) return false;
   if (!Array.isArray(value.rects) || value.rects.length > 1000 || !value.rects.every(isRect)) return false;
   if (value.source === "attr") {
     if (typeof value.attribute !== "string" || !ATTRIBUTE_NAMES.has(value.attribute) || value.selected !== false) return false;
@@ -221,6 +222,7 @@ function normalizeFindingArray(value: unknown): Finding[] | null {
     ...(finding.contextPreview !== undefined ? { contextPreview: finding.contextPreview } : {}),
     ...(finding.entityType !== undefined ? { entityType: finding.entityType } : {}),
     ...(finding.attribute !== undefined ? { attribute: finding.attribute } : {}),
+    ...(finding.frameId !== undefined ? { frameId: finding.frameId } : {}),
     selected: finding.selected,
   }));
 }
@@ -418,6 +420,51 @@ function normalizeScanStats(value: unknown): ScanStats | null {
     typeof value.coverageStatus === "string" && SCAN_COVERAGE_STATUSES.has(value.coverageStatus)
       ? (value.coverageStatus as import("../shared/types.js").ScanCoverageStatus)
       : undefined;
+  const domFramesSeen =
+    typeof value.domFramesSeen === "number" && Number.isSafeInteger(value.domFramesSeen) && value.domFramesSeen >= 0
+      ? value.domFramesSeen
+      : undefined;
+  const sameOriginFramesRead =
+    typeof value.sameOriginFramesRead === "number" && Number.isSafeInteger(value.sameOriginFramesRead) && value.sameOriginFramesRead >= 0
+      ? value.sameOriginFramesRead
+      : undefined;
+  let frameBoundaries: ScanStats["frameBoundaries"];
+  if (Array.isArray(value.frameBoundaries)) {
+    const validReasons = new Set(["cross-origin-no-permission", "sandboxed-no-same-origin", "about-blank-or-srcdoc"]);
+    const out: NonNullable<ScanStats["frameBoundaries"]> = [];
+    for (const b of value.frameBoundaries.slice(0, 64)) {
+      if (!isRecord(b)) continue;
+      out.push({
+        ...(typeof b.skipReason === "string" && validReasons.has(b.skipReason)
+          ? { skipReason: b.skipReason as "cross-origin-no-permission" | "sandboxed-no-same-origin" | "about-blank-or-srcdoc" }
+          : {}),
+        ...(typeof b.origin === "string" && b.origin.length <= 256 ? { origin: b.origin } : {}),
+        ...(typeof b.fixable === "boolean" ? { fixable: b.fixable } : {}),
+      });
+    }
+    if (out.length > 0) frameBoundaries = out;
+  }
+  let frameCoverage: ScanStats["frameCoverage"];
+  if (
+    isRecord(value.frameCoverage) &&
+    typeof value.frameCoverage.framesFound === "number" &&
+    typeof value.frameCoverage.framesScanned === "number" &&
+    typeof value.frameCoverage.framesSkippedCount === "number" &&
+    typeof value.frameCoverage.complete === "boolean" &&
+    typeof value.frameCoverage.summaryLine === "string"
+  ) {
+    frameCoverage = {
+      framesFound: value.frameCoverage.framesFound,
+      framesScanned: value.frameCoverage.framesScanned,
+      framesSkippedCount: value.frameCoverage.framesSkippedCount,
+      complete: value.frameCoverage.complete,
+      summaryLine: value.frameCoverage.summaryLine.slice(0, 256),
+    };
+  }
+  const skippedProfiles =
+    Array.isArray(value.skippedProfiles)
+      ? value.skippedProfiles.filter((s): s is string => typeof s === "string" && s.length <= 200).slice(0, 50)
+      : undefined;
   return {
     visibleChars: value.visibleChars,
     ...(value.attrChars !== undefined ? { attrChars: value.attrChars } : {}),
@@ -435,6 +482,11 @@ function normalizeScanStats(value: unknown): ScanStats | null {
     ...(deferredMediaCount !== undefined ? { deferredMediaCount } : {}),
     ...(coverageStatus !== undefined ? { coverageStatus } : {}),
     ...(coverageWarnings ? { coverageWarnings } : {}),
+    ...(domFramesSeen !== undefined ? { domFramesSeen } : {}),
+    ...(sameOriginFramesRead !== undefined ? { sameOriginFramesRead } : {}),
+    ...(frameBoundaries ? { frameBoundaries } : {}),
+    ...(frameCoverage ? { frameCoverage } : {}),
+    ...(skippedProfiles && skippedProfiles.length > 0 ? { skippedProfiles } : {}),
   };
 }
 
@@ -624,6 +676,27 @@ function normalizePopupState(value: unknown): PopupState | null {
     value.coverageWarnings === undefined ? undefined : normalizeCoverageWarnings(value.coverageWarnings);
   const pinnedTarget =
     value.pinnedTarget === undefined ? undefined : normalizePinnedTargetInfo(value.pinnedTarget);
+  let frameCoverage: PopupState["frameCoverage"];
+  if (
+    isRecord(value.frameCoverage) &&
+    typeof value.frameCoverage.framesFound === "number" &&
+    typeof value.frameCoverage.framesScanned === "number" &&
+    typeof value.frameCoverage.framesSkippedCount === "number" &&
+    typeof value.frameCoverage.complete === "boolean" &&
+    typeof value.frameCoverage.summaryLine === "string"
+  ) {
+    frameCoverage = {
+      framesFound: value.frameCoverage.framesFound,
+      framesScanned: value.frameCoverage.framesScanned,
+      framesSkippedCount: value.frameCoverage.framesSkippedCount,
+      complete: value.frameCoverage.complete,
+      summaryLine: value.frameCoverage.summaryLine.slice(0, 256),
+    };
+  }
+  const skippedProfiles =
+    Array.isArray(value.skippedProfiles)
+      ? value.skippedProfiles.filter((s): s is string => typeof s === "string" && s.length <= 200).slice(0, 50)
+      : undefined;
   return {
     mode: value.mode,
     ...(value.operatingMode === "MANAGE" || value.operatingMode === "LOCAL" ? { operatingMode: value.operatingMode } : {}),
@@ -644,6 +717,8 @@ function normalizePopupState(value: unknown): PopupState | null {
     ...(windowsTotal !== undefined ? { windowsTotal } : {}),
     ...(incompleteWindows ? { incompleteWindows } : {}),
     ...(coverageWarnings ? { coverageWarnings } : {}),
+    ...(frameCoverage ? { frameCoverage } : {}),
+    ...(skippedProfiles && skippedProfiles.length > 0 ? { skippedProfiles } : {}),
     ...(pinnedTarget ? { pinnedTarget } : {}),
   };
 }
@@ -702,7 +777,17 @@ export function validateMessage(raw: unknown): ValidationResult {
     case "POPUP_SCAN": {
       if (!isMode(raw.mode)) return { ok: false, error: "Invalid mode" };
       if (raw.tabId !== undefined && (typeof raw.tabId !== "number" || !Number.isSafeInteger(raw.tabId) || raw.tabId <= 0)) return { ok: false, error: "Invalid tabId" };
-      return { ok: true, message: { type, requestId, mode: raw.mode, ...(typeof raw.tabId === "number" ? { tabId: raw.tabId } : {}) } };
+      if (raw.selectedProfileIds !== undefined && !isStringArray(raw.selectedProfileIds)) return { ok: false, error: "Invalid selectedProfileIds" };
+      return {
+        ok: true,
+        message: {
+          type,
+          requestId,
+          mode: raw.mode,
+          ...(typeof raw.tabId === "number" ? { tabId: raw.tabId } : {}),
+          ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds.slice(0, 50) } : {}),
+        },
+      };
     }
     case "POPUP_PIN_TAB": {
       const tabId = raw.tabId;
@@ -821,7 +906,18 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (!isMode(raw.mode)) return { ok: false, error: "Invalid mode" };
       if (typeof raw.sessionId !== "string" || !raw.sessionId) return { ok: false, error: "Invalid sessionId" };
       if (!isScanSettings(raw.settings)) return { ok: false, error: "Invalid settings" };
-      return { ok: true, message: { type, requestId, mode: raw.mode, sessionId: raw.sessionId, settings: raw.settings } };
+      if (raw.selectedProfileIds !== undefined && !isStringArray(raw.selectedProfileIds)) return { ok: false, error: "Invalid selectedProfileIds" };
+      return {
+        ok: true,
+        message: {
+          type,
+          requestId,
+          mode: raw.mode,
+          sessionId: raw.sessionId,
+          settings: raw.settings,
+          ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds.slice(0, 50) } : {}),
+        },
+      };
     }
     case "SCAN_PROGRESS":
     case "POPUP_SCAN_PROGRESS": {
@@ -894,6 +990,10 @@ export function validateMessage(raw: unknown): ValidationResult {
     case "CONTENT_GET_NAME_DICTIONARIES":
     case "CONTENT_GET_MEDICAL_DICTIONARY": {
       return { ok: true, message: { type, requestId } };
+    }
+    case "CONTENT_LOGIN_MODE_STATE": {
+      if (typeof raw.active !== "boolean") return { ok: false, error: "Invalid active" };
+      return { ok: true, message: { type, requestId, active: raw.active } };
     }
     case "CONTENT_GET_MEDICAL_PACKS": {
       const cm = raw.clinicMode;
@@ -1360,7 +1460,20 @@ export function validateMessage(raw: unknown): ValidationResult {
       return { ok: true, message: { type, requestId, coverageStatus: raw.coverageStatus as string, deferredMediaCount: raw.deferredMediaCount as number } };
     }
     case "POPUP_GET_STAGED_STATS":
+    case "POPUP_PENDING_DOWNLOADS_GET":
       return { ok: true, message: { type, requestId } };
+    case "POPUP_PENDING_DOWNLOAD_RETRY":
+    case "POPUP_PENDING_DOWNLOAD_CANCEL":
+    case "POPUP_PENDING_DOWNLOAD_DISCARD": {
+      if (typeof raw.copyId !== "string" || raw.copyId.length === 0 || raw.copyId.length > 128) {
+        return { ok: false, error: "Invalid copyId" };
+      }
+      return { ok: true, message: { type, requestId, copyId: raw.copyId } };
+    }
+    case "POPUP_PENDING_DOWNLOADS_STATE": {
+      if (!Array.isArray(raw.downloads)) return { ok: false, error: "Invalid downloads" };
+      return { ok: true, message: { type, requestId, downloads: raw.downloads } };
+    }
     case "POPUP_PURGE_STAGED_DATA": {
       if (raw.includeIdleSession !== undefined && typeof raw.includeIdleSession !== "boolean") {
         return { ok: false, error: "Invalid includeIdleSession" };

@@ -61,7 +61,40 @@ import {
 } from "../shared/policyStudio.js";
 import { evaluateComplianceScore, type ComplianceAction } from "../shared/complianceScore.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
-import { BUNDLED_OCR_LANGUAGES } from "../shared/ocrLanguages.js";
+import {
+  BUNDLED_OCR_LANGUAGES,
+  OCR_LANGUAGE_OPTIONS,
+  isSupportedOcrLanguageSelection,
+} from "../shared/ocrLanguages.js";
+import {
+  OPERATOR_LABELS,
+  RULE_BUILDER_TEMPLATES,
+  RULE_FIELDS,
+  buildCustomPatternFromRuleSpec,
+  evaluateRulePreview,
+  getAllowedOperators,
+  getFieldMeta,
+  type RuleAction,
+  type RuleBuilderSpec,
+  type RuleClause,
+  type RuleField,
+  type RuleJoin,
+  type RuleOperator,
+} from "../shared/ruleBuilder.js";
+import { DICTIONARY_STATUS_STORAGE_KEY } from "../content/detectors/nameDictionaries.js";
+import {
+  deleteCustomNameProfile,
+  loadCustomNameProfiles,
+  upsertCustomNameProfile,
+  type CustomNameProfile,
+  type ProfileRunMode,
+} from "../shared/nameProfiles.js";
+import {
+  loadCommunityPackSources,
+  removeCommunityPackSource,
+  saveCommunityPackSource,
+  type CommunityPackSource,
+} from "../service-worker/communityPackService.js";
 import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
 import { MAX_DOC_PAGES, MAX_DOC_BYTES, MAX_DOC_BYTES_LABEL, MAX_DOCX_CHARS, resolvePageWindow, pageWindowLabel } from "../shared/docLimits.js";
 import type { AccountView } from "../shared/account.js";
@@ -79,7 +112,7 @@ import type {
 } from "../shared/types.js";
 import type { ParsedName } from "../content/detectors/nameParser.js";
 import { CURRENT_EXTENSION_VERSION } from "../api/config.js";
-import { loadCustomPatterns, saveCustomPatterns, parseCustomPattern, type CustomPattern } from "../shared/customPatterns.js";
+import { loadCustomPatterns, saveCustomPattern, saveCustomPatterns, parseCustomPattern, type CustomPattern } from "../shared/customPatterns.js";
 import { inferLocationRule, type SelectionSample } from "../shared/locationAwareWizard.js";
 import { parseSampleLines, type WizardAnalysis } from "../shared/wizardAnalyzer.js";
 import type { ImageCandidate } from "../shared/messages.js";
@@ -266,11 +299,13 @@ async function storeFile(fileKey: string, bytes: ArrayBuffer): Promise<void> {
   await markDocumentStaged(fileKey);
   await docStoreFile(fileKey, bytes);
   void refreshStagedStorageAudit();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
 }
 
 async function deleteFile(fileKey: string, options?: { keepRedacted?: boolean }): Promise<void> {
   await docDeleteByPrefix(fileKey, options);
   void refreshStagedStorageAudit();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
 }
 
 function formatStagedByteSize(bytes: number): string {
@@ -337,6 +372,170 @@ function renderStagedStorageAudit(stats: StagedStorageAudit, purged?: PurgeStage
         liveSize: formatStagedByteSize(purged.remaining.liveBytes),
       });
     }
+  }
+}
+
+type PendingDownloadView = {
+  copyId: string;
+  fileKey: string;
+  downloadId: number | null;
+  filename: string;
+  mimeType: string;
+  bytes: number;
+  createdAt: number;
+  state: "pending" | "complete" | "interrupted";
+  error?: string;
+  canResume?: boolean;
+  needsRetentionConfirm?: boolean;
+};
+
+let pendingDownloadPollTimer: ReturnType<typeof setInterval> | null = null;
+let lastPendingDownloads: PendingDownloadView[] = [];
+
+function stopPendingDownloadPolling(): void {
+  if (pendingDownloadPollTimer !== null) {
+    clearInterval(pendingDownloadPollTimer);
+    pendingDownloadPollTimer = null;
+  }
+}
+
+async function pollPendingDownloadBytes(): Promise<void> {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  if (typeof chrome === "undefined" || !chrome.downloads?.search) return;
+  const active = lastPendingDownloads.filter((d) => d.state === "pending" && d.downloadId !== null);
+  if (active.length === 0) {
+    stopPendingDownloadPolling();
+    return;
+  }
+  for (const dl of active) {
+    try {
+      const items = await chrome.downloads.search({ id: dl.downloadId! });
+      const item = items?.[0];
+      if (!item) continue;
+      const progressEl = document.querySelector(`[data-pending-progress="${CSS.escape(dl.copyId)}"]`);
+      if (progressEl && item.totalBytes > 0) {
+        const pct = Math.min(100, Math.round((item.bytesReceived / item.totalBytes) * 100));
+        progressEl.textContent = ` (${formatStagedByteSize(item.bytesReceived)} / ${formatStagedByteSize(item.totalBytes)} · ${pct}%)`;
+      }
+      if (item.state === "complete" || item.state === "interrupted") {
+        void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }
+}
+
+function renderPendingDownloads(downloads: PendingDownloadView[]): void {
+  lastPendingDownloads = downloads;
+  const banner = document.getElementById("pending-downloads-banner");
+  const list = document.getElementById("pending-downloads-list");
+  if (!banner || !list) return;
+
+  if (!downloads || downloads.length === 0) {
+    banner.hidden = true;
+    list.replaceChildren();
+    stopPendingDownloadPolling();
+    return;
+  }
+
+  banner.hidden = false;
+  list.replaceChildren();
+
+  // Show local storage usage (Item 1: chrome.storage.local.getBytesInUse + navigator.storage.estimate)
+  const storageEl = document.getElementById("pending-downloads-storage");
+  if (storageEl) {
+    void (async () => {
+      const parts: string[] = [];
+      try {
+        if (typeof chrome !== "undefined" && typeof chrome.storage?.local?.getBytesInUse === "function") {
+          const used = await chrome.storage.local.getBytesInUse(null);
+          if (typeof used === "number" && Number.isFinite(used)) {
+            parts.push(`Meta: ${formatStagedByteSize(used)}`);
+          }
+        }
+      } catch {
+        // Ignore
+      }
+      try {
+        if (typeof navigator !== "undefined" && typeof navigator.storage?.estimate === "function") {
+          const est = await navigator.storage.estimate();
+          if (typeof est.usage === "number" && Number.isFinite(est.usage)) {
+            parts.push(`IDB: ${formatStagedByteSize(est.usage)}`);
+          }
+        }
+      } catch {
+        // Ignore
+      }
+      storageEl.textContent = parts.join(" · ");
+    })();
+  }
+
+  for (const dl of downloads) {
+    const li = document.createElement("li");
+    li.className = "pending-download-item";
+
+    const info = document.createElement("div");
+    info.className = "pending-download-item__info";
+    const strong = document.createElement("strong");
+    strong.textContent = dl.filename;
+    const meta = document.createElement("span");
+    meta.className = "footnote";
+    const statusLabel =
+      dl.state === "interrupted"
+        ? `Interrupted (${dl.error ?? "recoverable"} — copy preserved)`
+        : "Waiting for download to finish";
+    meta.textContent = ` · ${formatStagedByteSize(dl.bytes)} · ${statusLabel}`;
+    const progress = document.createElement("span");
+    progress.className = "footnote";
+    progress.setAttribute("data-pending-progress", dl.copyId);
+    info.append(strong, meta, progress);
+    if (dl.needsRetentionConfirm) {
+      const warn = document.createElement("p");
+      warn.className = "footnote";
+      warn.textContent = "Older than 7 days — confirm Discard to free storage or Retry to save.";
+      info.appendChild(warn);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "pending-download-item__actions";
+
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "btn btn--primary btn--sm";
+    retryBtn.textContent = dl.canResume ? "Resume" : "Retry";
+    retryBtn.addEventListener("click", () => {
+      void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_RETRY", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
+    });
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn btn--ghost btn--sm";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.hidden = dl.state !== "pending";
+    cancelBtn.addEventListener("click", () => {
+      void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_CANCEL", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
+    });
+
+    const discardBtn = document.createElement("button");
+    discardBtn.type = "button";
+    discardBtn.className = "btn btn--ghost btn--sm";
+    discardBtn.textContent = "Discard";
+    discardBtn.addEventListener("click", () => {
+      void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_DISCARD", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
+    });
+
+    actions.append(retryBtn, cancelBtn, discardBtn);
+    li.append(info, actions);
+    list.appendChild(li);
+  }
+
+  const hasActivePending = downloads.some((d) => d.state === "pending" && d.downloadId !== null);
+  if (hasActivePending && pendingDownloadPollTimer === null) {
+    pendingDownloadPollTimer = setInterval(() => void pollPendingDownloadBytes(), 1000);
+    window.addEventListener("unload", stopPendingDownloadPolling, { once: true });
+  } else if (!hasActivePending) {
+    stopPendingDownloadPolling();
   }
 }
 
@@ -1500,6 +1699,42 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   if (findingsCountEl) findingsCountEl.textContent = String(totalFindings);
   if (protectedCountEl) protectedCountEl.textContent = String(totalProtected);
   if (pagesCountEl) pagesCountEl.textContent = String(totalPages);
+
+  // Item 4: Keep compact single-line Protection summary synced with stats & coverage
+  const compactStatsEl = document.getElementById("protection-compact-stats");
+  if (compactStatsEl) {
+    compactStatsEl.textContent = `${totalProtected} item${totalProtected === 1 ? "" : "s"} protected · ${totalFindings} detected`;
+  }
+  const compactCovEl = document.getElementById("protection-compact-coverage");
+  if (compactCovEl && stateToUse) {
+    if (stateToUse.frameCoverage && !stateToUse.frameCoverage.complete) {
+      compactCovEl.textContent = stateToUse.frameCoverage.summaryLine;
+    } else if (stateToUse.frameCoverage && stateToUse.frameCoverage.framesFound > 0) {
+      compactCovEl.textContent = stateToUse.frameCoverage.summaryLine;
+    } else {
+      const covStatus = stateToUse.coverageStatus;
+      compactCovEl.textContent =
+        covStatus === "FULLY_SCANNED"
+          ? "Coverage: Full"
+          : covStatus === "PARTIALLY_SCANNED"
+            ? "Coverage: Partial — see Details"
+            : covStatus === "NO_SENSITIVE_DATA_DETECTED"
+              ? "Coverage: Clean"
+              : stateToUse.scanned
+                ? "Coverage: Scanned"
+                : "Coverage: Ready";
+    }
+  }
+  const skippedProfilesEl = document.getElementById("skipped-profiles-summary");
+  if (skippedProfilesEl && stateToUse) {
+    if (stateToUse.skippedProfiles && stateToUse.skippedProfiles.length > 0) {
+      skippedProfilesEl.textContent = stateToUse.skippedProfiles.join(" · ");
+      skippedProfilesEl.hidden = false;
+    } else {
+      skippedProfilesEl.textContent = "";
+      skippedProfilesEl.hidden = true;
+    }
+  }
 
   if (activityList && activityEmpty) {
     activityList.replaceChildren();
@@ -3339,17 +3574,23 @@ export async function initPopup(): Promise<void> {
     const current = await loadSettings();
     speakAnnouncement(t(current.language, "speech_scan_start"), current);
     const mode: ScanMode = lastState?.mode ?? current.mode;
+    const selectedProfileIds = Array.from(
+      document.querySelectorAll<HTMLInputElement>("#selected-profiles-bar input[type='checkbox']:checked")
+    )
+      .map((cb) => cb.value)
+      .filter(Boolean);
+    const profilePayload = selectedProfileIds.length > 0 ? { selectedProfileIds } : {};
     if (pt && typeof pt.pinnedTabId === "number") {
       if (pt.url) currentWebTabUrl = pt.url;
-      void sendMessage({ type: "POPUP_SCAN", requestId: requestId(), mode, tabId: pt.pinnedTabId });
+      void sendMessage({ type: "POPUP_SCAN", requestId: requestId(), mode, tabId: pt.pinnedTabId, ...profilePayload });
       return;
     }
     const targetTab = await getActiveWebTab();
     if (targetTab?.id) {
       if (targetTab.url) currentWebTabUrl = targetTab.url;
-      void sendMessage({ type: "POPUP_SCAN", requestId: requestId(), mode, tabId: targetTab.id });
+      void sendMessage({ type: "POPUP_SCAN", requestId: requestId(), mode, tabId: targetTab.id, ...profilePayload });
     } else {
-      void sendMessage({ type: "POPUP_SCAN", requestId: requestId(), mode });
+      void sendMessage({ type: "POPUP_SCAN", requestId: requestId(), mode, ...profilePayload });
     }
   });
 
@@ -3504,23 +3745,30 @@ export async function initPopup(): Promise<void> {
   };
 
   // Populate the language selectors from the bundled set at runtime, and drop any
-  // option whose data is not in the package. The markup used to list six
-  // languages while only English was vendored, so selecting another one silently
-  // ran English OCR. Deriving the list from BUNDLED_OCR_LANGUAGES means the
-  // selector can never advertise a language the extension cannot read offline.
+  // option whose data is not in the package. Deriving single-language options from
+  // BUNDLED_OCR_LANGUAGES and combined bilingual options (eng+spa) from
+  // OCR_LANGUAGE_OPTIONS guarantees the selector can never advertise a language
+  // the extension cannot read offline.
   for (const select of [ocrLangSelect, docOcrLangSelect]) {
     if (!select) continue;
     const currentValue = select.value;
-    select.replaceChildren(
-      ...BUNDLED_OCR_LANGUAGES.map((lang) => {
+    const singleOpts = BUNDLED_OCR_LANGUAGES.map((lang) => {
+      const opt = document.createElement("option");
+      opt.value = lang.code;
+      opt.textContent = `${lang.label} (${lang.code})`;
+      return opt;
+    });
+    const combinedOpts = OCR_LANGUAGE_OPTIONS
+      .filter((optDef) => optDef.components.length > 1)
+      .map((optDef) => {
         const opt = document.createElement("option");
-        opt.value = lang.code;
-        opt.textContent = `${lang.label} (${lang.code})`;
+        opt.value = optDef.code;
+        opt.textContent = optDef.label;
         return opt;
-      })
-    );
+      });
+    select.replaceChildren(...singleOpts, ...combinedOpts);
     const wanted = settings.ocrLanguage || "eng";
-    select.value = BUNDLED_OCR_LANGUAGES.some((l) => l.code === wanted) ? wanted : currentValue || "eng";
+    select.value = isSupportedOcrLanguageSelection(wanted) ? wanted : currentValue || "eng";
     select.addEventListener("change", () => void syncOcrLanguage(select.value));
   }
 
@@ -3736,6 +3984,7 @@ export async function initPopup(): Promise<void> {
     clearDocUi();
     setDocStatus("Document processing cancelled.", false);
     void refreshStagedStorageAudit();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
   });
 
   const docPurgeStagedBtn = document.getElementById("doc-purge-staged-btn") as HTMLButtonElement | null;
@@ -3778,6 +4027,7 @@ export async function initPopup(): Promise<void> {
   });
 
   void refreshStagedStorageAudit();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
 
   // ── Page-window chooser (documents longer than one pass) ────────────────
   const windowDialog = document.getElementById("doc-window-dialog") as HTMLDialogElement | null;
@@ -4923,35 +5173,672 @@ export async function initPopup(): Promise<void> {
   const wizardStep1Error = document.getElementById("wizard-step1-error") as HTMLParagraphElement | null;
   const wizardStep4Error = document.getElementById("wizard-step4-error") as HTMLParagraphElement | null;
 
-  openWizardBtn?.addEventListener("click", () => {
-    if (!wizardPosInput || !wizardNegInput || !wizardRegexInput || !wizardTestSample || !wizardRuleName || !wizardRuleConfidence || !wizardDialog) return;
-    wizardPosInput.value = "";
-    wizardNegInput.value = "";
-    wizardRegexInput.value = "";
-    wizardTestSample.value = "";
-    wizardRuleName.value = "";
-    wizardRuleConfidence.value = "0.85";
-    if (wizardRuleCues) wizardRuleCues.value = "";
-    if (wizardRuleGroup) wizardRuleGroup.value = "0";
-    if (wizardRuleMinLen) wizardRuleMinLen.value = "";
-    if (wizardRuleMaxLen) wizardRuleMaxLen.value = "";
-    if (wizardStep1Error) {
-      wizardStep1Error.textContent = "";
-      wizardStep1Error.hidden = true;
+  // ---------- Item 4: Persisted Protection Accordions + Item 2 Dictionary Status & Scan for Names ----------
+  const ACCORDION_STATE_KEY = "protectionAccordionState";
+  const accordions = Array.from(document.querySelectorAll<HTMLDetailsElement>("details.protection-accordion"));
+  if (accordions.length > 0) {
+    void (async () => {
+      try {
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          const raw = await chrome.storage.local.get(ACCORDION_STATE_KEY);
+          // eslint-disable-next-line security/detect-object-injection
+          const saved = raw[ACCORDION_STATE_KEY] as Record<string, boolean> | undefined;
+          if (saved && typeof saved === "object") {
+            for (const det of accordions) {
+              const key = det.dataset.accordionKey;
+              // eslint-disable-next-line security/detect-object-injection
+              if (key && typeof saved[key] === "boolean") {
+                // eslint-disable-next-line security/detect-object-injection
+                det.open = saved[key];
+                const sum = det.querySelector("summary");
+                if (sum) sum.setAttribute("aria-expanded", det.open ? "true" : "false");
+              }
+            }
+          }
+        }
+      } catch {
+        // Default collapsed
+      }
+    })();
+
+    for (const det of accordions) {
+      det.addEventListener("toggle", () => {
+        const sum = det.querySelector("summary");
+        if (sum) sum.setAttribute("aria-expanded", det.open ? "true" : "false");
+        const state: Record<string, boolean> = {};
+        for (const a of accordions) {
+          if (a.dataset.accordionKey) state[a.dataset.accordionKey] = a.open;
+        }
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          void chrome.storage.local.set({ [ACCORDION_STATE_KEY]: state }).catch(() => undefined);
+        }
+      });
     }
-    if (wizardStep4Error) {
-      wizardStep4Error.textContent = "";
-      wizardStep4Error.hidden = true;
+  }
+
+  // Loud dictionary failure indicator (Item 2): never fail silently if name dictionary failed
+  const dictWarningEl = document.getElementById("dictionary-status-warning");
+  const dictWarningTextEl = document.getElementById("dictionary-status-warning-text");
+  if (dictWarningEl && typeof chrome !== "undefined" && chrome.storage?.local) {
+    void (async () => {
+      try {
+        const raw = await chrome.storage.local.get(DICTIONARY_STATUS_STORAGE_KEY);
+        // eslint-disable-next-line security/detect-object-injection
+        const rec = raw[DICTIONARY_STATUS_STORAGE_KEY] as { status?: string; error?: string } | undefined;
+        if (rec?.status === "failed") {
+          dictWarningEl.hidden = false;
+          if (dictWarningTextEl) {
+            dictWarningTextEl.textContent = `Name dictionary unavailable — names may be missed.${rec.error ? ` (${rec.error})` : ""}`;
+          }
+        } else {
+          dictWarningEl.hidden = true;
+        }
+      } catch {
+        // Ignore transient storage errors
+      }
+    })();
+  }
+
+  // Clicking the compact coverage badge expands Stats & Coverage Details (Items 4 & 6)
+  document.getElementById("protection-compact-coverage")?.addEventListener("click", () => {
+    const detailsEl = document.getElementById("protection-details-stats") as HTMLDetailsElement | null;
+    if (detailsEl) {
+      detailsEl.open = true;
+      const sum = detailsEl.querySelector("summary");
+      if (sum) sum.setAttribute("aria-expanded", "true");
+      detailsEl.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
     }
-    if (wizardImportStatus) {
-      wizardImportStatus.textContent = "";
-      wizardImportStatus.hidden = true;
-    }
-    currentProposals = [];
-    selectedProposalIndex = 0;
-    showWizardStep(1);
-    wizardDialog.showModal();
   });
+
+  // Focused second pass: "Scan for Names" button + candidate review list with promote (Item 2)
+  const scanForNamesBtn = document.getElementById("scan-for-names-btn") as HTMLButtonElement | null;
+  const scanForNamesPanel = document.getElementById("scan-for-names-results");
+  const scanForNamesList = document.getElementById("scan-for-names-list");
+  document.getElementById("scan-for-names-dismiss-btn")?.addEventListener("click", () => {
+    if (scanForNamesPanel) scanForNamesPanel.hidden = true;
+  });
+
+  scanForNamesBtn?.addEventListener("click", () => {
+    void (async () => {
+      try {
+        const pinnedId = lastState?.pinnedTarget?.pinnedTabId;
+        let tabId: number | undefined = typeof pinnedId === "number" ? pinnedId : undefined;
+        if (typeof tabId !== "number") {
+          const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tabs?.[0]?.id;
+        }
+        if (typeof tabId !== "number") return;
+        const resp = (await chrome.tabs.sendMessage(tabId, { type: "SCAN_FOR_NAMES_PASS" }, { frameId: 0 })) as
+          | {
+              ok?: boolean;
+              candidates?: Array<{
+                value: string;
+                tier: number;
+                confidence: number;
+                source: string;
+                contextSnippet?: string;
+                start: number;
+                end: number;
+              }>;
+              dictionaryReady?: boolean;
+              error?: string;
+            }
+          | undefined;
+        const statusEl = document.getElementById("status");
+        const summaryEl = document.getElementById("scan-summary");
+        if (summaryEl) summaryEl.hidden = false;
+        if (!resp?.ok) {
+          if (statusEl) statusEl.textContent = resp?.error ?? "Run a page scan first, then click Scan for Names.";
+          if (scanForNamesPanel) scanForNamesPanel.hidden = true;
+          return;
+        }
+        const candidates = resp.candidates ?? [];
+        const count = candidates.length;
+        if (statusEl) {
+          statusEl.textContent =
+            count > 0
+              ? `Scan for Names found ${count} additional review candidate${count === 1 ? "" : "s"}.`
+              : "Scan for Names found no additional name candidates.";
+        }
+        if (resp.dictionaryReady === false && dictWarningEl) {
+          dictWarningEl.hidden = false;
+        }
+        if (scanForNamesPanel && scanForNamesList) {
+          scanForNamesList.replaceChildren();
+          if (count === 0) {
+            scanForNamesPanel.hidden = true;
+          } else {
+            scanForNamesPanel.hidden = false;
+            const targetTabId = tabId;
+            for (const cand of candidates.slice(0, 40)) {
+              const li = document.createElement("li");
+              li.className = "name-review-item";
+              const meta = document.createElement("div");
+              meta.className = "name-review-item__meta";
+              const title = document.createElement("strong");
+              title.textContent = `${cand.value} · Tier ${cand.tier}`;
+              meta.appendChild(title);
+              if (cand.contextSnippet) {
+                const ctx = document.createElement("span");
+                ctx.className = "footnote";
+                ctx.textContent = cand.contextSnippet;
+                meta.appendChild(ctx);
+              }
+              const promoteBtn = document.createElement("button");
+              promoteBtn.type = "button";
+              promoteBtn.className = "btn btn--primary btn--sm";
+              promoteBtn.textContent = "Add & Mask";
+              promoteBtn.addEventListener("click", () => {
+                promoteBtn.disabled = true;
+                void (async () => {
+                  try {
+                    const promResp = (await chrome.tabs.sendMessage(
+                      targetTabId,
+                      {
+                        type: "PROMOTE_NAME_CANDIDATE",
+                        start: cand.start,
+                        end: cand.end,
+                        confidence: cand.confidence,
+                      },
+                      { frameId: 0 }
+                    )) as { ok?: boolean } | undefined;
+                    if (promResp?.ok) {
+                      promoteBtn.textContent = "Added";
+                    } else {
+                      promoteBtn.disabled = false;
+                    }
+                  } catch {
+                    promoteBtn.disabled = false;
+                  }
+                })();
+              });
+              li.append(meta, promoteBtn);
+              scanForNamesList.appendChild(li);
+            }
+          }
+        }
+      } catch {
+        const statusEl = document.getElementById("status");
+        if (statusEl) statusEl.textContent = "Run Scan This Page first before scanning for additional names.";
+      }
+    })();
+  });
+
+  // ---------- Item 2: Local-Only Custom Name Profiles UI + only-if-selected scan-target chips ----------
+  const selectedProfilesBar = document.getElementById("selected-profiles-bar");
+  const npNameInput = document.getElementById("np-name-input") as HTMLInputElement | null;
+  const npModeSelect = document.getElementById("np-mode-select") as HTMLSelectElement | null;
+  const npEntriesInput = document.getElementById("np-entries-input") as HTMLTextAreaElement | null;
+  const npUrlTriggerInput = document.getElementById("np-url-trigger-input") as HTMLInputElement | null;
+  const npSaveBtn = document.getElementById("np-save-btn") as HTMLButtonElement | null;
+  const npStatusEl = document.getElementById("np-status");
+  const npListEl = document.getElementById("np-list");
+
+  async function renderCustomNameProfilesUi(): Promise<void> {
+    const profiles = await loadCustomNameProfiles();
+    if (selectedProfilesBar) {
+      const selectable = profiles.filter((p) => p.enabled && p.mode === "only-if-selected");
+      selectedProfilesBar.replaceChildren();
+      if (selectable.length === 0) {
+        selectedProfilesBar.hidden = true;
+      } else {
+        selectedProfilesBar.hidden = false;
+        for (const p of selectable) {
+          const label = document.createElement("label");
+          label.className = "selected-profile-chip";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.value = p.id;
+          const span = document.createElement("span");
+          span.textContent = `Include profile: ${p.name}`;
+          label.append(cb, span);
+          selectedProfilesBar.appendChild(label);
+        }
+      }
+    }
+    if (npListEl) {
+      npListEl.replaceChildren();
+      for (const p of profiles) {
+        const li = document.createElement("li");
+        li.className = "name-review-item";
+        const meta = document.createElement("div");
+        meta.className = "name-review-item__meta";
+        const title = document.createElement("strong");
+        title.textContent = `${p.name} (${p.mode})`;
+        const detail = document.createElement("span");
+        detail.className = "footnote";
+        detail.textContent = `${p.entries.length} entr${p.entries.length === 1 ? "y" : "ies"}`;
+        meta.append(title, detail);
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn btn--ghost btn--sm";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => {
+          void (async () => {
+            await deleteCustomNameProfile(p.id);
+            await renderCustomNameProfilesUi();
+          })();
+        });
+        li.append(meta, delBtn);
+        npListEl.appendChild(li);
+      }
+    }
+  }
+
+  npSaveBtn?.addEventListener("click", () => {
+    void (async () => {
+      const name = (npNameInput?.value ?? "").trim();
+      const mode = (npModeSelect?.value ?? "always") as ProfileRunMode;
+      const rawEntries = (npEntriesInput?.value ?? "")
+        .split(/[\r\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2);
+      const urlPat = (npUrlTriggerInput?.value ?? "").trim();
+      if (!name || rawEntries.length === 0) {
+        if (npStatusEl) {
+          npStatusEl.textContent = "Enter a profile name and at least one name/term.";
+          npStatusEl.hidden = false;
+        }
+        return;
+      }
+      const profile: CustomNameProfile = {
+        id: `np_${Date.now().toString(36)}`,
+        name,
+        mode,
+        schedule: null,
+        ...(urlPat ? { trigger: { urlPatterns: [urlPat] } } : {}),
+        entries: rawEntries.map((value) => ({ value, type: "person", action: "mask" })),
+        enabled: true,
+      };
+      await upsertCustomNameProfile(profile);
+      if (npNameInput) npNameInput.value = "";
+      if (npEntriesInput) npEntriesInput.value = "";
+      if (npUrlTriggerInput) npUrlTriggerInput.value = "";
+      if (npStatusEl) {
+        npStatusEl.textContent = `Saved local profile "${profile.name}" (${profile.mode}).`;
+        npStatusEl.hidden = false;
+      }
+      await renderCustomNameProfilesUi();
+    })();
+  });
+  void renderCustomNameProfilesUi();
+
+  // ---------- Item 8: Opt-In Signed Community Pack Sources UI ----------
+  const csNameInput = document.getElementById("cs-name-input") as HTMLInputElement | null;
+  const csUrlInput = document.getElementById("cs-url-input") as HTMLInputElement | null;
+  const csKeyIdInput = document.getElementById("cs-keyid-input") as HTMLInputElement | null;
+  const csJwkInput = document.getElementById("cs-jwk-input") as HTMLTextAreaElement | null;
+  const csSaveBtn = document.getElementById("cs-save-btn") as HTMLButtonElement | null;
+  const csSyncBtn = document.getElementById("cs-sync-btn") as HTMLButtonElement | null;
+  const csStatusEl = document.getElementById("cs-status");
+  const csListEl = document.getElementById("cs-list");
+
+  async function renderCommunitySourcesUi(): Promise<void> {
+    if (!csListEl) return;
+    const sources = await loadCommunityPackSources();
+    csListEl.replaceChildren();
+    for (const s of sources) {
+      const li = document.createElement("li");
+      li.className = "name-review-item";
+      const meta = document.createElement("div");
+      meta.className = "name-review-item__meta";
+      const title = document.createElement("strong");
+      title.textContent = `${s.name} · signer ${s.rotatedKeyId ?? s.keyId}`;
+      const detail = document.createElement("span");
+      detail.className = "footnote";
+      detail.textContent = s.manifestUrl;
+      meta.append(title, detail);
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "btn btn--ghost btn--sm";
+      rmBtn.textContent = "Remove";
+      rmBtn.addEventListener("click", () => {
+        void (async () => {
+          await removeCommunityPackSource(s.id);
+          await renderCommunitySourcesUi();
+        })();
+      });
+      li.append(meta, rmBtn);
+      csListEl.appendChild(li);
+    }
+  }
+
+  csSaveBtn?.addEventListener("click", () => {
+    void (async () => {
+      const name = (csNameInput?.value ?? "").trim();
+      const manifestUrl = (csUrlInput?.value ?? "").trim();
+      const keyId = (csKeyIdInput?.value ?? "").trim();
+      const jwkRaw = (csJwkInput?.value ?? "").trim();
+      try {
+        if (!name || !manifestUrl.startsWith("https://") || !keyId || !jwkRaw) {
+          throw new Error("Provide feed name, HTTPS manifest URL, signer key ID, and pinned JWK.");
+        }
+        const parsedJwk = JSON.parse(jwkRaw) as JsonWebKey;
+        if (!parsedJwk || typeof parsedJwk !== "object" || typeof parsedJwk.kty !== "string") {
+          throw new Error("Pinned public key must be a valid JWK JSON object.");
+        }
+        const source: CommunityPackSource = {
+          id: `cs_${Date.now().toString(36)}`,
+          name,
+          manifestUrl,
+          pinnedPublicKeyJwk: parsedJwk,
+          keyId,
+          enabled: true,
+        };
+        await saveCommunityPackSource(source);
+        if (csNameInput) csNameInput.value = "";
+        if (csUrlInput) csUrlInput.value = "";
+        if (csKeyIdInput) csKeyIdInput.value = "";
+        if (csJwkInput) csJwkInput.value = "";
+        if (csStatusEl) {
+          csStatusEl.textContent = `Pinned feed "${source.name}" (signer ${source.keyId}).`;
+          csStatusEl.hidden = false;
+        }
+        await renderCommunitySourcesUi();
+      } catch (err) {
+        if (csStatusEl) {
+          csStatusEl.textContent = err instanceof Error ? err.message : "Could not save feed.";
+          csStatusEl.hidden = false;
+        }
+      }
+    })();
+  });
+
+  csSyncBtn?.addEventListener("click", () => {
+    if (csStatusEl) {
+      csStatusEl.textContent = "Checking signed community feeds…";
+      csStatusEl.hidden = false;
+    }
+    void chrome.runtime?.sendMessage?.({
+      type: "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
+      requestId: requestId(),
+    }).catch(() => undefined);
+  });
+  void renderCommunitySourcesUi();
+
+  // ---------- Item 5: Plain-Language Clause-Row Rule Builder Controller ----------
+  const rbRuleName = document.getElementById("rb-rule-name") as HTMLInputElement | null;
+  const rbActionSelect = document.getElementById("rb-action-select") as HTMLSelectElement | null;
+  const rbJoinSelect = document.getElementById("rb-join-select") as HTMLSelectElement | null;
+  const rbClausesList = document.getElementById("rb-clauses-list") as HTMLDivElement | null;
+  const rbAddClauseBtn = document.getElementById("rb-add-clause-btn") as HTMLButtonElement | null;
+  const rbSentencePreview = document.getElementById("rb-sentence-preview") as HTMLElement | null;
+  const rbMissingMsg = document.getElementById("rb-missing-msg") as HTMLParagraphElement | null;
+  const rbConflictMsg = document.getElementById("rb-conflict-msg") as HTMLParagraphElement | null;
+  const rbLiveCount = document.getElementById("rb-live-count") as HTMLSpanElement | null;
+  const rbWillCatchList = document.getElementById("rb-will-catch-list") as HTMLUListElement | null;
+  const rbWillNotCatchList = document.getElementById("rb-will-not-catch-list") as HTMLUListElement | null;
+  const rbCustomTestInput = document.getElementById("rb-custom-test-input") as HTMLInputElement | null;
+  const rbCustomTestResult = document.getElementById("rb-custom-test-result") as HTMLParagraphElement | null;
+  const rbAdvancedRegexOutput = document.getElementById("rb-advanced-regex-output") as HTMLElement | null;
+  const rbSaveDraftBtn = document.getElementById("rb-save-draft-btn") as HTMLButtonElement | null;
+  const rbSaveEnableBtn = document.getElementById("rb-save-enable-btn") as HTMLButtonElement | null;
+  const rbCloseBtn = document.getElementById("rb-close-btn") as HTMLButtonElement | null;
+
+  let rbNextClauseId = 1;
+  let rbSpec: RuleBuilderSpec = {
+    name: "",
+    action: "redact",
+    join: "OR",
+    status: "draft",
+    clauses: [{ id: "c1", field: "exact_text", operator: "equals_exact", value: "" }],
+  };
+  let rbPreviewTimer: ReturnType<typeof setTimeout> | null = null;
+  let cachedExistingCustomPatterns: CustomPattern[] = [];
+
+  function renderRuleBuilderPreviewNow(): void {
+    const preview = evaluateRulePreview(rbSpec, {
+      customTestText: rbCustomTestInput?.value ?? "",
+      existingPatterns: cachedExistingCustomPatterns,
+    });
+
+    if (rbSentencePreview) rbSentencePreview.textContent = preview.compiled.sentence;
+    if (rbLiveCount) rbLiveCount.textContent = `${preview.liveMatchCount} match${preview.liveMatchCount === 1 ? "" : "es"}`;
+
+    if (rbMissingMsg) {
+      if (preview.compiled.missing.length > 0) {
+        rbMissingMsg.textContent = preview.compiled.missing.join(" ");
+        rbMissingMsg.hidden = false;
+      } else {
+        rbMissingMsg.textContent = "";
+        rbMissingMsg.hidden = true;
+      }
+    }
+
+    if (rbConflictMsg) {
+      const notes = [...preview.conflictWarnings, ...preview.compiled.warnings];
+      if (notes.length > 0) {
+        rbConflictMsg.textContent = notes.join(" ");
+        rbConflictMsg.hidden = false;
+      } else {
+        rbConflictMsg.textContent = "";
+        rbConflictMsg.hidden = true;
+      }
+    }
+
+    if (rbWillCatchList) {
+      rbWillCatchList.replaceChildren();
+      for (const ex of preview.willCatch) {
+        const li = document.createElement("li");
+        li.className = "rb-preview-item";
+        if (typeof ex.matchStart === "number" && typeof ex.matchEnd === "number") {
+          li.append(document.createTextNode(ex.text.slice(0, ex.matchStart)));
+          const mark = document.createElement("mark");
+          mark.className = "rb-match-hl";
+          mark.textContent = ex.text.slice(ex.matchStart, ex.matchEnd);
+          li.append(mark, document.createTextNode(ex.text.slice(ex.matchEnd)));
+        } else {
+          li.textContent = ex.text;
+        }
+        rbWillCatchList.appendChild(li);
+      }
+    }
+
+    if (rbWillNotCatchList) {
+      rbWillNotCatchList.replaceChildren();
+      for (const ex of preview.willNotCatch) {
+        const li = document.createElement("li");
+        li.className = "rb-preview-item";
+        li.textContent = ex.text;
+        rbWillNotCatchList.appendChild(li);
+      }
+    }
+
+    if (rbCustomTestResult) {
+      if (preview.customTest) {
+        rbCustomTestResult.textContent = preview.customTest.matched
+          ? `Will catch (${preview.customTest.matchCount} match${preview.customTest.matchCount === 1 ? "" : "es"}): "${preview.customTest.spans[0]?.text ?? ""}"`
+          : "Will NOT catch this text.";
+      } else {
+        rbCustomTestResult.textContent = "";
+      }
+    }
+
+    if (rbAdvancedRegexOutput) {
+      rbAdvancedRegexOutput.textContent = preview.compiled.pattern
+        ? `/${preview.compiled.pattern}/${preview.compiled.flags}`
+        : "(incomplete rule)";
+    }
+
+    if (rbSaveDraftBtn) rbSaveDraftBtn.disabled = !preview.compiled.valid;
+    if (rbSaveEnableBtn) rbSaveEnableBtn.disabled = !preview.canActivate;
+  }
+
+  function scheduleRuleBuilderPreview(): void {
+    if (rbPreviewTimer !== null) clearTimeout(rbPreviewTimer);
+    rbPreviewTimer = setTimeout(() => {
+      rbPreviewTimer = null;
+      renderRuleBuilderPreviewNow();
+    }, 60);
+  }
+
+  function renderRuleBuilderClauses(): void {
+    if (!rbClausesList) return;
+    rbClausesList.replaceChildren();
+    for (const clause of rbSpec.clauses) {
+      const row = document.createElement("div");
+      row.className = "rb-clause-row";
+
+      const fieldSel = document.createElement("select");
+      fieldSel.className = "preset-select rb-clause-field";
+      fieldSel.setAttribute("aria-label", "Field to match");
+      for (const f of RULE_FIELDS) {
+        const opt = document.createElement("option");
+        opt.value = f.field;
+        opt.textContent = f.label;
+        fieldSel.appendChild(opt);
+      }
+      fieldSel.value = clause.field;
+
+      const meta = getFieldMeta(clause.field);
+      const opSel = document.createElement("select");
+      opSel.className = "preset-select rb-clause-op";
+      opSel.setAttribute("aria-label", "Condition operator");
+      const allowedOps = getAllowedOperators(clause.field);
+      for (const op of allowedOps) {
+        const opt = document.createElement("option");
+        opt.value = op;
+        // eslint-disable-next-line security/detect-object-injection
+        opt.textContent = OPERATOR_LABELS[op];
+        opSel.appendChild(opt);
+      }
+      opSel.value = allowedOps.includes(clause.operator) ? clause.operator : allowedOps[0];
+      // One-step path for exact values: hide operator dropdown when only exact match applies
+      if (meta.oneStepExact) opSel.hidden = true;
+
+      const valInput = document.createElement("input");
+      valInput.type = "text";
+      valInput.className = "rb-clause-value";
+      valInput.placeholder = meta.placeholder;
+      valInput.value = clause.value;
+      valInput.setAttribute("aria-label", "Match value");
+
+      fieldSel.addEventListener("change", () => {
+        clause.field = fieldSel.value as RuleField;
+        const ops = getAllowedOperators(clause.field);
+        clause.operator = ops[0];
+        renderRuleBuilderClauses();
+        scheduleRuleBuilderPreview();
+      });
+      opSel.addEventListener("change", () => {
+        clause.operator = opSel.value as RuleOperator;
+        scheduleRuleBuilderPreview();
+      });
+      valInput.addEventListener("input", () => {
+        clause.value = valInput.value;
+        scheduleRuleBuilderPreview();
+      });
+
+      row.append(fieldSel, opSel, valInput);
+      if (rbSpec.clauses.length > 1) {
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "btn btn--ghost btn--sm rb-clause-remove";
+        rmBtn.setAttribute("aria-label", "Remove condition");
+        rmBtn.textContent = "×";
+        rmBtn.addEventListener("click", () => {
+          rbSpec.clauses = rbSpec.clauses.filter((c) => c.id !== clause.id);
+          renderRuleBuilderClauses();
+          renderRuleBuilderPreviewNow();
+        });
+        row.appendChild(rmBtn);
+      }
+      rbClausesList.appendChild(row);
+    }
+  }
+
+  function resetRuleBuilder(templateSpec?: RuleBuilderSpec): void {
+    rbNextClauseId += 1;
+    rbSpec = templateSpec
+      ? {
+          ...templateSpec,
+          clauses: templateSpec.clauses.map((c, idx) => ({ ...c, id: `c_${rbNextClauseId}_${idx}` })),
+        }
+      : {
+          name: "",
+          action: "redact",
+          join: "OR",
+          status: "draft",
+          clauses: [{ id: `c_${rbNextClauseId}`, field: "exact_text", operator: "equals_exact", value: "" }],
+        };
+    if (rbRuleName) rbRuleName.value = rbSpec.name;
+    if (rbActionSelect) rbActionSelect.value = rbSpec.action;
+    if (rbJoinSelect) rbJoinSelect.value = rbSpec.join;
+    if (rbCustomTestInput) rbCustomTestInput.value = "";
+    renderRuleBuilderClauses();
+    renderRuleBuilderPreviewNow();
+  }
+
+  async function saveRuleBuilderSpec(activate: boolean): Promise<void> {
+    try {
+      const pattern = buildCustomPatternFromRuleSpec(rbSpec, { activate });
+      await saveCustomPattern(pattern);
+      cachedExistingCustomPatterns = await loadCustomPatterns();
+      void chrome.runtime?.sendMessage?.({
+        type: "POPUP_CUSTOM_PATTERN_SAVE",
+        requestId: requestId(),
+        pattern,
+      }).catch(() => undefined);
+      wizardDialog?.close();
+    } catch (err) {
+      if (rbMissingMsg) {
+        rbMissingMsg.textContent = err instanceof Error ? err.message : "Could not save rule.";
+        rbMissingMsg.hidden = false;
+      }
+    }
+  }
+
+  rbRuleName?.addEventListener("input", () => {
+    rbSpec.name = rbRuleName.value;
+  });
+  rbActionSelect?.addEventListener("change", () => {
+    rbSpec.action = rbActionSelect.value as RuleAction;
+    renderRuleBuilderPreviewNow();
+  });
+  rbJoinSelect?.addEventListener("change", () => {
+    rbSpec.join = rbJoinSelect.value as RuleJoin;
+    renderRuleBuilderPreviewNow();
+  });
+  rbAddClauseBtn?.addEventListener("click", () => {
+    rbNextClauseId += 1;
+    const nextClause: RuleClause = {
+      id: `c_${rbNextClauseId}`,
+      field: "custom_text",
+      operator: "contains",
+      value: "",
+    };
+    rbSpec.clauses.push(nextClause);
+    renderRuleBuilderClauses();
+    renderRuleBuilderPreviewNow();
+  });
+  rbCustomTestInput?.addEventListener("input", () => scheduleRuleBuilderPreview());
+  rbCloseBtn?.addEventListener("click", () => wizardDialog?.close());
+  rbSaveDraftBtn?.addEventListener("click", () => void saveRuleBuilderSpec(false));
+  rbSaveEnableBtn?.addEventListener("click", () => void saveRuleBuilderSpec(true));
+
+  for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".rb-template-btn"))) {
+    btn.addEventListener("click", () => {
+      const tpl = RULE_BUILDER_TEMPLATES.find((t) => t.id === btn.dataset.rbTemplate);
+      if (tpl) resetRuleBuilder(tpl.spec);
+    });
+  }
+
+  openWizardBtn?.addEventListener("click", () => {
+    if (!wizardDialog) return;
+    resetRuleBuilder();
+    wizardDialog.showModal();
+    void (async () => {
+      try {
+        cachedExistingCustomPatterns = await loadCustomPatterns();
+        renderRuleBuilderPreviewNow();
+      } catch {
+        // Keep empty conflict cache
+      }
+    })();
+  });
+
+  // Preserve legacy wizard reset helper for any programmatic callers
+  void (openWizardBtn && wizardPosInput && wizardNegInput && wizardRegexInput && wizardTestSample && wizardRuleName && wizardRuleConfidence && wizardRuleCues && wizardRuleGroup && wizardRuleMinLen && wizardRuleMaxLen && wizardStep1Error && wizardStep4Error && wizardImportStatus && currentProposals && selectedProposalIndex && showWizardStep);
 
   wizardCancel1?.addEventListener("click", () => wizardDialog?.close());
 
@@ -5977,6 +6864,7 @@ export async function initPopup(): Promise<void> {
       // panel; land on Document so the redaction controls are reachable.
       if (isFreshRestore) switchTab("document");
       void refreshStagedStorageAudit();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
       const found = message.pages.reduce((n, p) => n + p.findings.length, 0);
       // The preview is finished, so the progress row must stay down. Calling
       // renderDocStage() unconditionally re-showed it with "Processing
@@ -6100,6 +6988,7 @@ export async function initPopup(): Promise<void> {
       }
       clearDocUi({ keepRedacted: Boolean(message.printFileKey) });
       void refreshStagedStorageAudit();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
       return;
     }
     if (message.type === "POPUP_DOC_STATUS") {
@@ -6114,10 +7003,15 @@ export async function initPopup(): Promise<void> {
       hideDocProgress();
       setDocStatus(message.userMessage, true);
       void refreshStagedStorageAudit();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
       return;
     }
     if (message.type === "POPUP_STAGED_STATS_STATE") {
       renderStagedStorageAudit(message.stats, message.purged);
+      return;
+    }
+    if (message.type === "POPUP_PENDING_DOWNLOADS_STATE") {
+      renderPendingDownloads(message.downloads);
       return;
     }
     if (message.type === "POPUP_NOTIFICATIONS_STATE") {

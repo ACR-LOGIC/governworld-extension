@@ -3753,3 +3753,271 @@ html[data-surface="sidepanel"] .doc-thumbs {
   font-weight: 600;
   color: var(--text);
 }
+
+/* Item 1: Durable pending redacted downloads indicator */
+.pending-downloads-banner {
+  margin-top: 8px;
+}
+
+.pending-downloads-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pending-download-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.pending-download-item__info {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.pending-download-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Item 4: Compact Protection summary & progressive disclosure accordions */
+.compact-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.compact-status-bar__text {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.compact-status-bar__badge {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.compact-status-bar__badge--btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 2px 6px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.compact-status-bar__badge--btn:hover {
+  border-color: var(--accent);
+}
+
+.selected-profiles-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.selected-profile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.name-review-panel {
+  margin-top: 8px;
+}
+
+.name-review-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.name-review-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+
+.name-review-item__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.protection-accordion {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 6px 10px;
+}
+
+.protection-accordion__summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+/* Item 5: Plain-Language Clause-Row Rule Builder */
+.rule-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rb-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rb-template-btn {
+  font-size: 12px;
+}
+
+.rb-top-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rb-clauses-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rb-clause-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+
+.rb-clause-field,
+.rb-clause-op {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.rb-clause-value {
+  flex: 2 1 140px;
+  min-width: 0;
+}
+
+.rb-clause-remove {
+  flex-shrink: 0;
+}
+
+.rb-sentence-box {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rb-sentence-text {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.rb-preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+
+.rb-preview-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rb-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rb-preview-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rb-preview-item {
+  font-size: 12px;
+  color: var(--text);
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  word-break: break-word;
+}
+
+.rb-match-hl {
+  background: rgba(56, 189, 248, 0.25);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+.rb-readonly-code {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 6px;
+  word-break: break-all;
+}

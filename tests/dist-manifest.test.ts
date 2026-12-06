@@ -66,6 +66,7 @@ describe.skipIf(!existsSync(manifestPath))("built extension package", () => {
       "assets/tesseract-core.wasm.js",
       "assets/tesseract-core.wasm",
       "assets/tessdata/eng.traineddata.gz",
+      "assets/tessdata/spa.traineddata.gz",
     ]) {
       expect(existsSync(join(dist, asset)), `missing bundled asset ${asset}`).toBe(true);
     }

@@ -89,15 +89,21 @@ export function traverseIframes(
         frameDoc = null;
       }
 
-      // `contentDocument` is null for a cross-origin frame and for a frame that
-      // has not navigated yet. Both are honestly unread from here; the page
-      // inventory offers a screen-capture + OCR path for them instead.
+      // `contentDocument` is null for a cross-origin frame, a sandboxed frame
+      // without allow-same-origin, or an unnavigated about:blank/srcdoc frame.
+      // Classify the exact reason so coverage reporting is honest about what
+      // is fixable (host permission / match_origin_as_fallback) vs unfixable
+      // (sandbox without allow-same-origin).
       if (!frameDoc) {
+        const meta = classifyInaccessibleIframe(el);
         boundaries.push({
           kind: "cross-origin-frame",
           status: "inaccessible",
           nodeId: `iframe_boundary_${boundaries.length}`,
           frameId: `${idPrefix}frame_${frameDocuments.length}`,
+          skipReason: meta.skipReason,
+          ...(meta.origin ? { origin: meta.origin } : {}),
+          fixable: meta.fixable,
         });
         continue;
       }
@@ -156,5 +162,40 @@ export function isFrameAccessible(iframe: HTMLIFrameElement): boolean {
     return iframe.contentDocument !== null;
   } catch {
     return false;
+  }
+}
+
+export function classifyInaccessibleIframe(iframe: HTMLIFrameElement): {
+  skipReason: "cross-origin-no-permission" | "sandboxed-no-same-origin" | "about-blank-or-srcdoc";
+  origin?: string;
+  fixable: boolean;
+} {
+  if (iframe.hasAttribute("sandbox")) {
+    const tokens = (iframe.getAttribute("sandbox") || "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!tokens.includes("allow-same-origin")) {
+      return { skipReason: "sandboxed-no-same-origin", fixable: false };
+    }
+  }
+  const rawSrc = (iframe.getAttribute("src") || "").trim();
+  if (
+    iframe.hasAttribute("srcdoc") ||
+    rawSrc === "" ||
+    rawSrc.toLowerCase().startsWith("about:") ||
+    rawSrc.toLowerCase().startsWith("blob:")
+  ) {
+    return { skipReason: "about-blank-or-srcdoc", fixable: true };
+  }
+  try {
+    const parsed = new URL(rawSrc, iframe.ownerDocument?.location?.href || "https://localhost");
+    return {
+      skipReason: "cross-origin-no-permission",
+      origin: parsed.origin,
+      fixable: true,
+    };
+  } catch {
+    return { skipReason: "cross-origin-no-permission", fixable: true };
   }
 }

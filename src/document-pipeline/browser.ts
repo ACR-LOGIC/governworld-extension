@@ -151,6 +151,22 @@ async function waitForPort(): Promise<chrome.runtime.Port> {
   return inFlight;
 }
 
+/**
+ * Ensure the offscreen document is created and connected before sending it
+ * runtime messages (e.g., minting >2 MB Blob URLs for durable redacted downloads).
+ */
+export async function ensureOffscreenDocument(): Promise<boolean> {
+  if (typeof chrome === "undefined" || typeof chrome.offscreen?.createDocument !== "function") {
+    return false;
+  }
+  try {
+    await waitForPort();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function closeOffscreenDocument(): Promise<void> {
   const port = offscreenPort;
   offscreenPort = null;

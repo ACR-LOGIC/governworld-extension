@@ -86,6 +86,7 @@ export async function syncSiteProtection(): Promise<void> {
           js: ["content.js"],
           runAt: "document_start",
           allFrames: true,
+          matchOriginAsFallback: true,
           persistAcrossSessions: true,
         }]);
       } catch {

@@ -1,8 +1,8 @@
 # OCR languages
 
-## Current state: English only
+## Current state: English and Spanish bundled
 
-This build vendors `eng.traineddata.gz` and nothing else. That is deliberate.
+This build vendors `eng.traineddata.gz` (~10.4 MB) and `spa.traineddata.gz` (~8.0 MB) from standard Tesseract 4.0.0 tessdata, and supports single-pass bilingual `eng+spa` OCR backed by those two files. Spanish traineddata is lazy-loaded locally from the bundle only when Spanish or English+Spanish is selected — nothing is fetched from a CDN at runtime.
 
 `src/shared/ocrLanguages.ts` is the single source of truth. The build reads it
 to decide which traineddata to copy into `dist/assets/`; the OCR worker refuses

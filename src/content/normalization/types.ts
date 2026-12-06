@@ -8,12 +8,20 @@ export type BoundaryKind = "shadow-root" | "iframe" | "closed-shadow-root" | "cr
 
 export type BoundaryStatus = "complete" | "partial" | "inaccessible";
 
+export type FrameSkipReason =
+  | "cross-origin-no-permission"
+  | "sandboxed-no-same-origin"
+  | "about-blank-or-srcdoc";
+
 export interface BoundaryInfo {
   kind: BoundaryKind;
   status: BoundaryStatus;
   nodeId?: string;
   frameId?: string;
   shadowRootId?: string;
+  skipReason?: FrameSkipReason;
+  origin?: string;
+  fixable?: boolean;
 }
 
 export interface CoverageInfo {
@@ -44,6 +52,9 @@ export interface CanonicalBoundary {
   nodeId?: string;
   frameId?: string;
   shadowRootId?: string;
+  skipReason?: FrameSkipReason;
+  origin?: string;
+  fixable?: boolean;
 }
 
 export interface CanonicalDocument {

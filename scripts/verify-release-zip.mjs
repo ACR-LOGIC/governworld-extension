@@ -87,6 +87,7 @@ try {
     "assets/tesseract.worker.min.js",
     "assets/tesseract-core.wasm",
     "assets/tessdata/eng.traineddata.gz",
+    "assets/tessdata/spa.traineddata.gz",
   ]) {
     if (existsSync(join(work, asset))) ok(`offline asset: ${asset}`);
     else fail.push(`offline asset missing from zip: ${asset}`);

@@ -46,6 +46,44 @@ async function loadDocumentBytes(raw: { documentKey?: unknown; bytes?: unknown }
 
 const port = chrome.runtime.connect({ name: OFFSCREEN_CHANNEL });
 const activeJobs = new Map<string, { controller: AbortController; fileKey?: string }>();
+const activeBlobUrls = new Set<string>();
+
+// Offscreen Blob URL bridge for large (>2 MB) durable redacted downloads:
+// Service workers have no DOM / URL.createObjectURL, so the offscreen document
+// reads the durable redacted copy directly from IndexedDB and mints a short-lived
+// blob: URL that is revoked immediately on download completion or discard.
+chrome.runtime.onMessage?.addListener((msg: unknown, _sender, sendResponse) => {
+  if (!msg || typeof msg !== "object") return;
+  const req = msg as { type?: string; redactedKey?: string; mimeType?: string; blobUrl?: string };
+  if (req.type === "OFFSCREEN_CREATE_BLOB_URL" && typeof req.redactedKey === "string") {
+    void (async () => {
+      try {
+        const bytes = await getDocBytes(req.redactedKey!);
+        if (!bytes || bytes.byteLength === 0) {
+          sendResponse({ ok: false, error: "Redacted copy missing from IndexedDB." });
+          return;
+        }
+        const blob = new Blob([bytes], { type: req.mimeType || "application/octet-stream" });
+        const blobUrl = URL.createObjectURL(blob);
+        activeBlobUrls.add(blobUrl);
+        sendResponse({ ok: true, blobUrl });
+      } catch (err) {
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : "Failed to create blob URL." });
+      }
+    })();
+    return true;
+  }
+  if (req.type === "OFFSCREEN_REVOKE_BLOB_URL" && typeof req.blobUrl === "string") {
+    try {
+      URL.revokeObjectURL(req.blobUrl);
+      activeBlobUrls.delete(req.blobUrl);
+    } catch {
+      // Ignore already-revoked URLs
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+});
 
 /**
  * Reclaim Tesseract WASM memory after an idle period once all document jobs finish,
