@@ -61,6 +61,7 @@ describe.skipIf(!existsSync(manifestPath))("firefox extension package", () => {
       "assets/tesseract.worker.min.js",
       "assets/tesseract-core.wasm",
       "assets/tessdata/eng.traineddata.gz",
+      "assets/tessdata/spa.traineddata.gz",
     ]) {
       expect(existsSync(join(dist, asset)), `missing firefox asset ${asset}`).toBe(true);
     }

@@ -95,11 +95,8 @@ describe("bundled language data and the selector cannot drift", () => {
     }
   });
 
-  it("a single bundled language is the current, deliberate state", () => {
-    // Not a wish, a record: the docs promise English only, and the store copy
-    // says so. If this ever changes, the size decision has to be made again and
-    // the guide-card copy updated with it.
-    expect(BUNDLED_OCR_CODES).toEqual(["eng"]);
+  it("bundles English and Spanish traineddata deliberately", () => {
+    expect(BUNDLED_OCR_CODES).toEqual(["eng", "spa"]);
   });
 });
 

@@ -454,7 +454,7 @@ export function normalizeSettings(raw: unknown): Settings {
       ? raw.accountLabel
       : undefined;
   const ocrLanguage =
-    typeof raw.ocrLanguage === "string" && ["eng", "spa", "fra", "deu", "jpn", "por"].includes(raw.ocrLanguage)
+    typeof raw.ocrLanguage === "string" && ["eng", "spa", "eng+spa", "fra", "deu", "jpn", "por"].includes(raw.ocrLanguage)
       ? raw.ocrLanguage
       : base.ocrLanguage;
 

@@ -25,6 +25,27 @@ import { recordAudit } from "../shared/audit.js";
 import { evaluateSitePolicies, findMatchingFullSiteBlockPolicy, matchesUrlPattern, parseSitePolicy, SITE_POLICIES_KEY, type SitePolicy } from "../shared/policyStudio.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { evaluateComplianceScore, extractComplianceFindings } from "../shared/complianceScore.js";
+import {
+  AUTOFILL_ANIMATION_NAME,
+  AutofillValueTracker,
+  classifyLoginForm,
+  ensureAutofillDetectionStyle,
+  evaluateLoneLoginEmailAllowance,
+  recordLoginModeAllowance,
+  removeAutofillDetectionStyle,
+  removeLoginModeIndicator,
+  showLoginModeIndicator,
+} from "./paste-guard/loginAndAutofill.js";
+
+export {
+  classifyLoginForm,
+  evaluateLoneLoginEmailAllowance,
+  isUsernameOrEmailInput,
+  AutofillValueTracker,
+  AUTOFILL_ANIMATION_NAME,
+  LOGIN_INDICATOR_HOST_ID,
+  LOGIN_ALLOWANCE_STORAGE_KEY,
+} from "./paste-guard/loginAndAutofill.js";
 
 /**
  * Feature Area 2: Proactive 'Paste & Prompt' Shield / Chat & LLM Guard.
@@ -1268,6 +1289,40 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const matches = detectPasteFindings(text, cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
     if (matches.length === 0) return;
 
+    // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
+    // field of an active login-classified form, checking the post-paste combined value too.
+    let combinedResultValue: string | undefined;
+    if (isInputElement(target) || isTextAreaElement(target)) {
+      const el = target as HTMLInputElement | HTMLTextAreaElement;
+      const existingVal = el.value || "";
+      if (existingVal.length > 0) {
+        const s = typeof el.selectionStart === "number" ? el.selectionStart : existingVal.length;
+        const e = typeof el.selectionEnd === "number" ? el.selectionEnd : existingVal.length;
+        combinedResultValue = existingVal.slice(0, s) + text + existingVal.slice(e);
+      }
+    }
+    const loginAllowance = evaluateLoneLoginEmailAllowance(
+      target,
+      matches,
+      doc,
+      (otherVal) =>
+        detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
+          medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+          clinicMode: cachedClinicMode,
+        }),
+      combinedResultValue
+    );
+    if (loginAllowance.allowed) {
+      if (loginAllowance.form && isInputElement(target)) {
+        trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
+      }
+      showLoginModeIndicator(doc);
+      notifyLoginModeBadge(true);
+      const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+      void recordLoginModeAllowance(origin);
+      return;
+    }
+
     // Intercept event
     originalEvent.preventDefault();
     if (typeof originalEvent.stopImmediatePropagation === "function") {
@@ -1679,6 +1734,29 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const matches = detectPasteFindings(text, cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
     if (matches.length === 0) return;
 
+    // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
+    // field of an active login-classified form (text is already the full field value on Enter).
+    const loginAllowance = evaluateLoneLoginEmailAllowance(
+      target,
+      matches,
+      doc,
+      (otherVal) =>
+        detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
+          medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+          clinicMode: cachedClinicMode,
+        })
+    );
+    if (loginAllowance.allowed) {
+      if (loginAllowance.form && isInputElement(target)) {
+        trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
+      }
+      showLoginModeIndicator(doc);
+      notifyLoginModeBadge(true);
+      const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+      void recordLoginModeAllowance(origin);
+      return;
+    }
+
     e.preventDefault();
     if (typeof e.stopImmediatePropagation === "function") {
       e.stopImmediatePropagation();
@@ -1826,6 +1904,20 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       if (!val || val.length < 3) continue;
       const matches = detectPasteFindings(val, cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
       if (matches.length > 0) {
+        // Item 3 + Item 7: allow lone login email (including autofilled) without blocking login submit.
+        const loginAllowance = evaluateLoneLoginEmailAllowance(input, matches, doc, (otherVal) =>
+          detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
+            medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+            clinicMode: cachedClinicMode,
+          })
+        );
+        if (loginAllowance.allowed) {
+          showLoginModeIndicator(doc);
+          notifyLoginModeBadge(true);
+          const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+          void recordLoginModeAllowance(origin);
+          continue;
+        }
         foundMatches.push(...matches);
         if (!culpritElement) culpritElement = input;
       }
@@ -1923,6 +2015,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         onSanitize: () => {
           isHandlingEvent = false;
           for (const input of inputs) {
+            const type = (input.type || "").toLowerCase();
+            if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) continue;
             const matches = detectPasteFindings(input.value || "", cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
             if (matches.length > 0) {
               input.value = sanitizePastedText(input.value, matches);
@@ -2124,6 +2218,216 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
+  const autofillTracker = new AutofillValueTracker();
+  const allowedLoginFields = new Map<HTMLFormElement, Set<HTMLInputElement>>();
+  let lastNotifiedLoginBadge = false;
+
+  const trackAllowedLoginField = (form: HTMLFormElement, field: HTMLInputElement): void => {
+    let set = allowedLoginFields.get(form);
+    if (!set) {
+      set = new Set();
+      allowedLoginFields.set(form, set);
+    }
+    set.add(field);
+  };
+
+  const recheckAllowedLoginForms = (): void => {
+    for (const [form, fields] of [...allowedLoginFields.entries()]) {
+      if (!form.isConnected || !classifyLoginForm(form, doc).isLogin) {
+        allowedLoginFields.delete(form);
+        removeLoginModeIndicator(doc);
+        notifyLoginModeBadge(false);
+        for (const field of fields) {
+          autofillTracker.clearInspection(field);
+          if (form.isConnected && field.isConnected && (field.value || "").trim().length >= 3) {
+            inspectPotentialAutofill(field, "change");
+          }
+        }
+      }
+    }
+  };
+
+  const notifyLoginModeBadge = (active: boolean): void => {
+    if (active === lastNotifiedLoginBadge) return;
+    lastNotifiedLoginBadge = active;
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        void chrome.runtime.sendMessage({
+          type: "CONTENT_LOGIN_MODE_STATE",
+          requestId: `lm_${Date.now().toString(36)}`,
+          active,
+        }).catch(() => undefined);
+      }
+    } catch {
+      // Best-effort badge sync
+    }
+  };
+
+  const inspectPotentialAutofill = (
+    target: HTMLElement,
+    trigger: "animationstart" | "input" | "change" | "focus" | "blur"
+  ): void => {
+    if (isHandlingEvent || cachedMode === "off") return;
+    if (!isInputElement(target) && !isTextAreaElement(target)) return;
+    const input = target as HTMLInputElement | HTMLTextAreaElement;
+    const type = ((input as HTMLInputElement).type || "").toLowerCase();
+    // Never inspect or clear password fields (prevents breaking password-manager autofill).
+    if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) return;
+
+    const val = input.value || "";
+    if (val.length < 3) return;
+    if (!autofillTracker.hasChangedSinceInspection(target, val)) return;
+
+    const matches = detectPasteFindings(val, cachedEnabledCategories, cachedCustomPatterns, {
+      medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+      clinicMode: cachedClinicMode,
+    });
+    if (matches.length === 0) {
+      autofillTracker.markInspected(target, val);
+      return;
+    }
+
+    // Item 3 + Item 7: allow lone email autofill on login-classified forms (warn-only indicator).
+    const loginAllowance = evaluateLoneLoginEmailAllowance(target, matches, doc, (otherVal) =>
+      detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
+        medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+        clinicMode: cachedClinicMode,
+      })
+    );
+    if (loginAllowance.allowed) {
+      autofillTracker.markInspected(target, val);
+      if (loginAllowance.form && isInputElement(target)) {
+        trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
+      }
+      showLoginModeIndicator(doc);
+      notifyLoginModeBadge(true);
+      const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+      void recordLoginModeAllowance(origin);
+      return;
+    }
+
+    // Non-login form (or non-email sensitive PII): treat autofill identically to a paste!
+    autofillTracker.markInspected(target, val);
+    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const destination = classifyDestination(currentUrl);
+    const complianceFindings = extractComplianceFindings(val, matches);
+    const complianceEval = evaluateComplianceScore(complianceFindings, destination, "paste");
+    const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
+    const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
+    const isComplianceBlocked = complianceEval.decision === "BLOCK";
+    const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
+
+    if (isPolicyBlocked || isComplianceBlocked) {
+      replaceElementText(target, "");
+      autofillTracker.markInspected(target, "");
+      isHandlingEvent = true;
+      try {
+        showPasteGuardDialog(doc, target, matches, {
+          title: isPolicyBlocked ? "GovernWorld — Autofill Blocked" : "GovernWorld — Compliance Blocked",
+          subtitle: isPolicyBlocked
+            ? `Policy "${policyEval.matchedPolicy?.name}" blocked autofilled ${policyEval.matchedCategories.join(", ")} (${trigger}).`
+            : complianceEval.reason,
+          complianceScore: complianceEval.riskScore,
+          complianceBand: complianceEval.riskBand,
+          complianceReason: complianceEval.reason,
+          policyBlocked: true,
+          onSanitize: () => {
+            isHandlingEvent = false;
+          },
+          onCancel: () => {
+            isHandlingEvent = false;
+          },
+        });
+      } catch {
+        isHandlingEvent = false;
+      }
+      return;
+    }
+
+    isHandlingEvent = true;
+    try {
+      showPasteGuardDialog(doc, target, matches, {
+        title: "GovernWorld — Autofill Shield",
+        subtitle: `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} detected in autofilled field (${trigger}).`,
+        sanitizeLabel: "Sanitize Field",
+        rawLabel: isRedactOnly || complianceEval.decision === "MASK" ? undefined : "Keep Unchanged",
+        complianceScore: complianceEval.riskScore,
+        complianceBand: complianceEval.riskBand,
+        complianceReason: complianceEval.reason,
+        onSanitize: () => {
+          isHandlingEvent = false;
+          const sanitized = sanitizePastedText(val, matches, cachedSettings.defaultStampText);
+          replaceElementText(target, sanitized);
+          autofillTracker.markInspected(target, sanitized);
+        },
+        onRaw: isRedactOnly || complianceEval.decision === "MASK"
+          ? undefined
+          : () => {
+              isHandlingEvent = false;
+            },
+        onCancel: () => {
+          isHandlingEvent = false;
+          replaceElementText(target, "");
+          autofillTracker.markInspected(target, "");
+        },
+      });
+    } catch {
+      isHandlingEvent = false;
+      replaceElementText(target, "");
+      autofillTracker.markInspected(target, "");
+    }
+  };
+
+  const onAnimationStart = (e: Event): void => {
+    const animEvent = e as AnimationEvent;
+    if (animEvent.animationName !== AUTOFILL_ANIMATION_NAME) return;
+    if (!isHtmlElement(e.target)) return;
+    inspectPotentialAutofill(e.target, "animationstart");
+  };
+
+  const onTrackKeystroke = (e: Event): void => {
+    if (!isHtmlElement(e.target)) return;
+    if (isInputElement(e.target) || isTextAreaElement(e.target)) {
+      autofillTracker.recordKeystroke(e.target);
+    }
+  };
+
+  const onAutofillInputOrChange = (e: Event): void => {
+    if (isHandlingEvent || cachedMode === "off") return;
+    if (!isHtmlElement(e.target)) return;
+    if (!isInputElement(e.target) && !isTextAreaElement(e.target)) return;
+    if (((e.target as HTMLInputElement).type || "").toLowerCase() === "file") return;
+    const val = (e.target as HTMLInputElement | HTMLTextAreaElement).value || "";
+    if (autofillTracker.detectNonUserFill(e.target, val)) {
+      inspectPotentialAutofill(e.target, e.type === "change" ? "change" : "input");
+    }
+  };
+
+  const onFocusOrBlurCheck = (e: Event): void => {
+    if (isHandlingEvent || cachedMode === "off") return;
+    if (!isHtmlElement(e.target)) return;
+    const form = e.target.closest?.("form") as HTMLFormElement | null;
+    if (e.type === "focus" && form) {
+      const cls = classifyLoginForm(form, doc);
+      if (cls.isLogin) {
+        showLoginModeIndicator(doc);
+        notifyLoginModeBadge(true);
+      } else {
+        removeLoginModeIndicator(doc);
+        notifyLoginModeBadge(false);
+      }
+    }
+    if (isInputElement(e.target) || isTextAreaElement(e.target)) {
+      const val = (e.target as HTMLInputElement | HTMLTextAreaElement).value || "";
+      if (val.length >= 3 && autofillTracker.hasChangedSinceInspection(e.target, val)) {
+        // Catches Chrome pre-fill on load becoming readable on first focus/blur interaction
+        if (autofillTracker.detectNonUserFill(e.target, val)) {
+          inspectPotentialAutofill(e.target, e.type === "focus" ? "focus" : "blur");
+        }
+      }
+    }
+  };
+
   const handleFileInputEvent = (e: Event): void => {
     void onFileInputChange(e);
   };
@@ -2134,19 +2438,33 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     attachedList.push(root);
     root.addEventListener("paste", onPaste as EventListener, true);
     root.addEventListener("beforeinput", onBeforeInput as EventListener, true);
+    root.addEventListener("beforeinput", onTrackKeystroke, true);
     root.addEventListener("drop", handleDropEvent, true);
+    root.addEventListener("keydown", onTrackKeystroke, true);
     root.addEventListener("keydown", onKeyDown as EventListener, true);
     root.addEventListener("submit", onSubmit as EventListener, true);
     root.addEventListener("change", handleFileInputEvent, true);
+    root.addEventListener("animationstart", onAnimationStart, true);
+    root.addEventListener("input", onAutofillInputOrChange, true);
+    root.addEventListener("change", onAutofillInputOrChange, true);
+    root.addEventListener("focus", onFocusOrBlurCheck, true);
+    root.addEventListener("blur", onFocusOrBlurCheck, true);
   };
 
   const detachFromRoot = (root: Document | ShadowRoot): void => {
     root.removeEventListener("paste", onPaste as EventListener, true);
     root.removeEventListener("beforeinput", onBeforeInput as EventListener, true);
+    root.removeEventListener("beforeinput", onTrackKeystroke, true);
     root.removeEventListener("drop", handleDropEvent, true);
+    root.removeEventListener("keydown", onTrackKeystroke, true);
     root.removeEventListener("keydown", onKeyDown as EventListener, true);
     root.removeEventListener("submit", onSubmit as EventListener, true);
     root.removeEventListener("change", handleFileInputEvent, true);
+    root.removeEventListener("animationstart", onAnimationStart, true);
+    root.removeEventListener("input", onAutofillInputOrChange, true);
+    root.removeEventListener("change", onAutofillInputOrChange, true);
+    root.removeEventListener("focus", onFocusOrBlurCheck, true);
+    root.removeEventListener("blur", onFocusOrBlurCheck, true);
   };
 
   /** Attach to every reachable same-document surface under a scope. */
@@ -2179,6 +2497,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   checkFullSiteBlock();
+  ensureAutofillDetectionStyle(doc);
   attachToRoot(doc);
   // Best-effort: minimal DOM shims in tests may not implement traversal.
   try {
@@ -2197,6 +2516,14 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
             if (node && (node as Node).nodeType === 1) {
               try {
                 scanScope(node as unknown as Element);
+                // Re-evaluate login mode if a SPA dynamically mutates a form into signup (e.g. adds new-password)
+                recheckAllowedLoginForms();
+                const activeEl = doc.activeElement as HTMLElement | null;
+                const activeForm = activeEl?.closest?.("form") as HTMLFormElement | null;
+                if (activeForm && !classifyLoginForm(activeForm, doc).isLogin) {
+                  removeLoginModeIndicator(doc);
+                  notifyLoginModeBadge(false);
+                }
               } catch {
                 // A single unscannable subtree must not break the observer.
               }
@@ -2211,7 +2538,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   }
 
   return () => {
+    allowedLoginFields.clear();
     removeFullSiteBlockShield(doc);
+    removeAutofillDetectionStyle(doc);
+    removeLoginModeIndicator(doc);
+    notifyLoginModeBadge(false);
     try {
       observer?.disconnect();
     } catch {

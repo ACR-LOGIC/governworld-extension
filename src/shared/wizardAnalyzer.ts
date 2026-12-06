@@ -67,12 +67,13 @@ export interface PatternTestResult {
 
 const MAX_PATTERN_LENGTH = 512;
 const ALLOWED_FLAGS_RE = /^[gim]*$/;
-const SAFE_ATOM = String.raw`(?:\\[^\r\n]|[A-Za-z0-9_./:#@,;'"~!$%&+=-]|\[(?:\\.|[^\]\r\n])*\])`;
+const SAFE_ATOM = String.raw`(?:\\[^\r\n]|[A-Za-z0-9_ ./:#@,;'"~!$%&+=-]|\[(?:\\.|[^\]\r\n])*\])`;
 const SAFE_QUANTIFIER = String.raw`(?:[*+?]|\{\d+(?:,\d*)?\})`;
 const SAFE_GROUP = String.raw`\((?:${SAFE_ATOM}${SAFE_QUANTIFIER}?)+\)`;
+const SAFE_BRANCH = String.raw`(?:(?:${SAFE_ATOM}${SAFE_QUANTIFIER}?)|${SAFE_GROUP})+`;
 // eslint-disable-next-line security/detect-non-literal-regexp
 const SAFE_REGEX_GRAMMAR = new RegExp(
-  `^(?:(?:${SAFE_ATOM}${SAFE_QUANTIFIER}?)|${SAFE_GROUP})+$`
+  `^${SAFE_BRANCH}(?:\\|${SAFE_BRANCH}){0,7}$`
 );
 
 function hasRiskyQuantifiedGroup(source: string): boolean {
@@ -157,9 +158,49 @@ function hasOverlappingAlternations(source: string): boolean {
   return false;
 }
 
+function hasTrivialAlternationBranch(source: string): boolean {
+  const branches: string[] = [];
+  let current = "";
+  let escaped = false;
+  let inClass = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source.charAt(i);
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      current += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      current += ch;
+      continue;
+    }
+    if (ch === "]" && inClass) {
+      inClass = false;
+      current += ch;
+      continue;
+    }
+    if (!inClass && ch === "|") {
+      branches.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  branches.push(current);
+  if (branches.length < 2) return false;
+  return branches.some((branch) => branch.length < 2);
+}
+
 export function isSafeRegex(source: string, flags: string = "g"): boolean {
   if (!source || source.length > MAX_PATTERN_LENGTH) return false;
   if (!SAFE_REGEX_GRAMMAR.test(source)) return false;
+  if (hasTrivialAlternationBranch(source)) return false;
   if (!ALLOWED_FLAGS_RE.test(flags)) return false;
   if (hasRiskyQuantifiedGroup(source) || hasAdjacentQuantifiers(source) || hasBackreferenceOrLookaround(source) || hasOverlappingAlternations(source)) return false;
   try {
