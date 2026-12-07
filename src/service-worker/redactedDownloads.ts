@@ -18,6 +18,7 @@ export const PENDING_REDACTED_DOWNLOADS_KEY = "pendingRedactedDownloads";
 export const ALARM_NAME_PENDING_DOWNLOADS_SWEEP = "governworld-pending-downloads-sweep";
 export const OFFSCREEN_BLOB_THRESHOLD_BYTES = 2 * 1024 * 1024;
 export const PENDING_RETENTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const SAVE_AS_GRACE_MS = 60_000;
 
 export function schedulePendingDownloadsRetentionAlarm(): void {
   try {
@@ -255,10 +256,59 @@ export async function reconcilePendingRedactedDownloads(deps?: {
   let recoverable = 0;
   let stillPending = 0;
 
+  const now = Date.now();
   for (const rec of records) {
     if (rec.downloadId === null) {
-      // Download never got a Chrome downloadId (e.g., SW terminated mid-start); keep recoverable.
-      next.push({ ...rec, state: "interrupted", error: rec.error ?? "Download did not start — click Retry" });
+      let matchedItem: chrome.downloads.DownloadItem | undefined;
+      try {
+        if (typeof chrome !== "undefined" && chrome.downloads?.search) {
+          const candidates = await chrome.downloads.search({
+            startedAfter: new Date(Math.max(0, rec.createdAt - 5000)).toISOString(),
+          });
+          const expectedName = rec.filename.toLowerCase();
+          matchedItem = candidates.find((c) => {
+            const base = (c.filename || "").split(/[/\\]/).pop()?.toLowerCase() ?? "";
+            return base === expectedName || (rec.bytes > 0 && c.totalBytes === rec.bytes);
+          });
+        }
+      } catch {
+        matchedItem = undefined;
+      }
+
+      if (matchedItem?.state === "complete") {
+        await deleteBytes(rec.redactedKey).catch(() => undefined);
+        if (rec.blobUrl && deps?.revokeUrl) {
+          await deps.revokeUrl(rec.blobUrl).catch(() => undefined);
+        }
+        cleaned += 1;
+        continue;
+      }
+      if (matchedItem?.state === "in_progress") {
+        next.push({ ...rec, downloadId: matchedItem.id, state: "pending" });
+        stillPending += 1;
+        continue;
+      }
+      if (matchedItem?.state === "interrupted") {
+        next.push({
+          ...rec,
+          downloadId: matchedItem.id,
+          state: "interrupted",
+          error: matchedItem.error ?? rec.error ?? "Download interrupted — click Retry",
+          canResume: Boolean(matchedItem.canResume),
+        });
+        recoverable += 1;
+        continue;
+      }
+      if (rec.state === "pending" && now - rec.createdAt < SAVE_AS_GRACE_MS) {
+        next.push({ ...rec, state: "pending" });
+        stillPending += 1;
+        continue;
+      }
+      next.push({
+        ...rec,
+        state: "interrupted",
+        error: rec.error ?? "Save dialog did not complete — click Retry to save your redacted copy",
+      });
       recoverable += 1;
       continue;
     }
@@ -377,6 +427,25 @@ export async function cancelPendingRedactedDownload(copyId: string): Promise<boo
     error: "USER_CANCELED",
     canResume: false,
   });
+  return true;
+}
+
+export async function confirmFallbackRedactedDownload(
+  copyId: string,
+  deps?: {
+    deleteBytes?: (key: string) => Promise<void>;
+    revokeUrl?: (blobUrl: string) => Promise<void>;
+  }
+): Promise<boolean> {
+  const records = await loadPendingRedactedDownloads();
+  const rec = records.find((r) => r.copyId === copyId);
+  if (!rec) return false;
+  const deleteBytes = deps?.deleteBytes ?? docDeleteFile;
+  await deleteBytes(rec.redactedKey).catch(() => undefined);
+  if (rec.blobUrl && deps?.revokeUrl) {
+    await deps.revokeUrl(rec.blobUrl).catch(() => undefined);
+  }
+  await savePendingRedactedDownloads(records.filter((r) => r.copyId !== copyId));
   return true;
 }
 

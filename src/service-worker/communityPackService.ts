@@ -51,6 +51,29 @@ export interface CommunityPackSource {
   rotatedNotBefore?: string;
   lastCheckedAt?: string;
   lastError?: string;
+  missingOriginPermission?: string;
+}
+
+export function toHttpsOriginPattern(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return null;
+    return `${parsed.origin}/*`;
+  } catch {
+    return null;
+  }
+}
+
+async function checkHostPermissionGranted(originPattern: string): Promise<boolean> {
+  try {
+    if (typeof chrome !== "undefined" && typeof chrome.permissions?.contains === "function") {
+      return await chrome.permissions.contains({ origins: [originPattern] });
+    }
+  } catch {
+    return false;
+  }
+  // Environments without chrome.permissions (e.g. standalone Node unit tests with mock fetch)
+  return true;
 }
 
 export interface InstalledCommunityPack {
@@ -74,6 +97,7 @@ export interface CommunityPackUpdateResult {
   pack?: InstalledCommunityPack;
   reason?: PackRejection;
   error?: string;
+  missingOriginPermission?: string;
   warning?: string;
 }
 
@@ -229,6 +253,33 @@ export async function syncCommunityPackSource(
     (typeof chrome !== "undefined" ? chrome.runtime?.getManifest?.()?.version : undefined) ??
     "0.5.1";
 
+  const manifestOrigin = toHttpsOriginPattern(source.manifestUrl);
+  if (!manifestOrigin) {
+    return {
+      sourceId: source.id,
+      ok: false,
+      updated: false,
+      reason: "insecure-url",
+      error: "Community pack feed URL must use HTTPS.",
+    };
+  }
+  if (!(await checkHostPermissionGranted(manifestOrigin))) {
+    const errMsg = `Site access needed for ${manifestOrigin} — click Grant Access & Sync.`;
+    await saveCommunityPackSource({
+      ...source,
+      lastCheckedAt: now.toISOString(),
+      lastError: errMsg,
+      missingOriginPermission: manifestOrigin,
+    }).catch(() => undefined);
+    return {
+      sourceId: source.id,
+      ok: false,
+      updated: false,
+      missingOriginPermission: manifestOrigin,
+      error: errMsg,
+    };
+  }
+
   const manifestRes = await fetchBoundedBytes(source.manifestUrl, MAX_MANIFEST_BYTES, {
     fetchImpl: options?.fetchImpl,
   });
@@ -314,6 +365,25 @@ export async function syncCommunityPackSource(
     };
   }
 
+  // Check host permission for packUrl origin if it differs from manifestUrl origin
+  const packOrigin = toHttpsOriginPattern(manifest.packUrl);
+  if (packOrigin && packOrigin !== manifestOrigin && !(await checkHostPermissionGranted(packOrigin))) {
+    const errMsg = `Site access needed for pack host ${packOrigin} — click Grant Access & Sync.`;
+    await saveCommunityPackSource({
+      ...source,
+      lastCheckedAt: now.toISOString(),
+      lastError: errMsg,
+      missingOriginPermission: packOrigin,
+    }).catch(() => undefined);
+    return {
+      sourceId: source.id,
+      ok: false,
+      updated: false,
+      missingOriginPermission: packOrigin,
+      error: errMsg,
+    };
+  }
+
   // Fetch pack bytes with wire-level 512 KB cap.
   const packRes = await fetchBoundedBytes(manifest.packUrl, MAX_PACK_BYTES, {
     fetchImpl: options?.fetchImpl,
@@ -374,12 +444,14 @@ export async function syncCommunityPackSource(
       rotatedNotBefore: manifest.successorKey.notBefore,
       lastCheckedAt: now.toISOString(),
       lastError: undefined,
+      missingOriginPermission: undefined,
     });
   } else {
     await saveCommunityPackSource({
       ...source,
       lastCheckedAt: now.toISOString(),
       lastError: undefined,
+      missingOriginPermission: undefined,
     });
   }
 

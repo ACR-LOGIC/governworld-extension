@@ -160,6 +160,7 @@ export async function probeInjectedFrames(
           ...(typeof resp.href === "string" ? { href: resp.href } : {}),
           ...(typeof resp.origin === "string" ? { origin: resp.origin } : {}),
           tiny: resp.tiny === true,
+          scanned: false,
         });
       }
     } catch {
@@ -212,7 +213,7 @@ export function computeFrameCoverageReport(input: {
 }): FrameCoverageReport {
   const scannedOrigins = new Set(
     input.injectedSubframesScanned
-      .filter((f) => !f.isTopFrame && !f.tiny && f.scanned !== false && typeof f.origin === "string")
+      .filter((f) => !f.isTopFrame && !f.tiny && f.scanned === true && typeof f.origin === "string")
       .map((f) => f.origin!)
   );
 

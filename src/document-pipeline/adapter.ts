@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import type { DocKind, Finding, FindingCategory, Rect, RedactionOptions } from "../shared/types.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
+import type { CustomNameProfile } from "../shared/nameProfiles.js";
 import type { RedactionVerification } from "./verify.js";
 import type { RedactedDocRef } from "../shared/docStore.js";
 
@@ -77,6 +78,12 @@ export interface DocumentInput {
   ocrLanguage?: string;
   /** User-defined custom patterns from the Redaction Wizard. */
   customPatterns?: CustomPattern[];
+  /** Active local-only custom name/watchlist profiles (Item 2 parity). */
+  customNameProfiles?: CustomNameProfile[];
+  /** Whether to run focused Tier 3 + columnar table "Scan for Names" pass. */
+  focusedNameScan?: boolean;
+  /** User setting for single-token bare names. */
+  autoMaskSingleNames?: boolean;
 }
 
 export interface DocumentPage {

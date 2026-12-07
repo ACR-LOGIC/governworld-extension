@@ -249,6 +249,9 @@ port.onMessage.addListener((raw: unknown) => {
           pageOffset: raw.pageOffset ?? 0,
           ocrLanguage: raw.ocrLanguage,
           customPatterns: raw.customPatterns,
+          customNameProfiles: raw.customNameProfiles,
+          focusedNameScan: raw.focusedNameScan,
+          autoMaskSingleNames: raw.autoMaskSingleNames,
           previewKeyPrefix: raw.previewKeyPrefix,
         },
         controller.signal

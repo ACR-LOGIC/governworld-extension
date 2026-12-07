@@ -204,29 +204,6 @@
         <button id="protection-compact-coverage" class="compact-status-bar__badge compact-status-bar__badge--btn" type="button">Coverage: Ready</button>
       </div>
 
-      <details id="protection-howto-card" class="howto-card">
-        <summary class="howto-card__summary">
-          <span data-i18n="howto_protection_title">How to Use Protection (Step-by-Step Guide)</span>
-          <span class="guide-badge" data-i18n="howto_badge">3 Workflows</span>
-        </summary>
-        <div class="howto-card__body">
-          <ol class="howto-steps">
-            <li>
-              <strong data-i18n="howto_prot_step1_title">1. Scan &amp; Mask Webpages (Alt+Shift+S):</strong>
-              <span data-i18n="howto_prot_step1_desc">Click Scan This Page to detect 24 categories of PII, PHI, financial data, and secrets on-device. Review the Compliance Risk Scorecard, check or uncheck findings, then click Apply Masks (Alt+Shift+M) to cover values on the page, Copy Redacted for sanitized text, or Export (CSV/JSON).</span>
-            </li>
-            <li>
-              <strong data-i18n="howto_prot_step2_title">2. Guard AI Prompts &amp; Forms (Paste Shield):</strong>
-              <span data-i18n="howto_prot_step2_desc">Active in This Tab after you open GovernWorld (or across all sites when Always On is enabled). Pasting sensitive text into ChatGPT, Claude, Slack, or forms opens an in-page shield where you can Sanitize &amp; Paste, Paste Unchanged, or Cancel.</span>
-            </li>
-            <li>
-              <strong data-i18n="howto_prot_step3_title">3. Redact Documents Locally:</strong>
-              <span data-i18n="howto_prot_step3_desc">Drop a PDF, Word (.docx), or image below (up to 20 MB, 20 pages per pass). Toggle detected boxes or drag with Draw Box, pick Blackout/Whiteout/Stamp, and click Redact &amp; Download for a pixel-verified flattened file.</span>
-            </li>
-          </ol>
-        </div>
-      </details>
-
       <div id="scan-summary" class="scan-summary" hidden>
         <p id="status" class="status-text"></p>
         <p id="summary-chars" class="footnote"></p>
@@ -266,91 +243,6 @@
         </div>
         <button id="scan-banner-details-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="scan_banner_view_details">View Details</button>
       </div>
-
-      <details id="protection-details-stats" class="protection-accordion" data-accordion-key="stats">
-        <summary class="protection-accordion__summary" aria-expanded="false">
-          <span>Stats &amp; Coverage Details</span>
-        </summary>
-      <div id="tab-scan-status" class="tab-scan-status" aria-label="Tab scan status">
-        <div class="section-header">
-          <h3 data-i18n="tab_scan_status_title">Tab Scan Status</h3>
-        </div>
-        <p class="footnote" data-i18n="tab_scan_status_desc">Which open tabs have been scanned. Tabs are only scanned when you choose to scan them.</p>
-        <ul id="tab-scan-list" class="tab-scan-list" aria-label="Open tabs and their scan status"></ul>
-        <p id="tab-scan-empty" class="footnote" data-i18n="tab_scan_empty" hidden>No scannable tabs open.</p>
-        <div class="review-overview-grid">
-        <div class="review-stats">
-          <h3 data-i18n="recent_protection">Recent Protection</h3>
-          <div class="stats-grid">
-            <div class="stat-card">
-              <span class="stat-value" id="review-findings-count">0</span>
-              <span class="stat-label" data-i18n="findings_detected">Findings detected</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-value" id="review-protected-count">0</span>
-              <span class="stat-label" data-i18n="protected_count">Protected</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-value" id="review-pages-count">0</span>
-              <span class="stat-label" data-i18n="pages_scanned">Pages scanned</span>
-            </div>
-          </div>
-        </div>
-        <div class="coverage-section">
-          <h3 data-i18n="coverage_title">Coverage</h3>
-          <p id="coverage-status" class="coverage-status" role="status" aria-live="polite" hidden></p>
-          <p id="coverage-windows-detail" class="footnote" hidden></p>
-          <div class="coverage-grid">
-            <div class="coverage-item">
-              <span class="coverage-icon" aria-hidden="true">·</span>
-              <span data-i18n="coverage_page">Page content</span>
-            </div>
-            <div class="coverage-item">
-              <span class="coverage-icon" aria-hidden="true">·</span>
-              <span data-i18n="coverage_visible">Visible text</span>
-            </div>
-            <div class="coverage-item">
-              <span class="coverage-icon" aria-hidden="true">·</span>
-              <span data-i18n="coverage_images">Images</span>
-            </div>
-            <div class="coverage-item">
-              <span class="coverage-icon" aria-hidden="true">·</span>
-              <span data-i18n="coverage_docs">Documents</span>
-            </div>
-            <div class="coverage-item">
-              <span class="coverage-icon" aria-hidden="true">·</span>
-              <span data-i18n="coverage_ocr">OCR</span>
-            </div>
-          </div>
-          <p id="coverage-deferred" class="footnote" hidden></p>
-          <p class="footnote" data-i18n="coverage_note">Some content may be inaccessible to the extension. View coverage details.</p>
-          <button id="coverage-details-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="coverage_details">View Details</button>
-        </div>
-        </div>
-      <details id="tab-scan-howto-card" class="howto-card">
-        <summary class="howto-card__summary">
-          <span data-i18n="howto_review_title">How to Read Coverage &amp; Verify Audit Logs</span>
-          <span class="guide-badge" data-i18n="howto_audit_badge">Verification</span>
-        </summary>
-        <div class="howto-card__body">
-          <ol class="howto-steps">
-            <li>
-              <strong data-i18n="howto_rev_step1_title">1. Recent Protection Telemetry:</strong>
-              <span data-i18n="howto_rev_step1_desc">Shows cumulative findings detected, items masked or redacted, and pages/documents scanned across your local audit log.</span>
-            </li>
-            <li>
-              <strong data-i18n="howto_rev_step2_title">2. Honest Scan Coverage:</strong>
-              <span data-i18n="howto_rev_step2_desc">Green (✓) means every discovered region was inspected. Amber (!) or Red (✕) warns when cross-origin iframes, DRM media, or deferred images could not be inspected automatically.</span>
-            </li>
-            <li>
-              <strong data-i18n="howto_rev_step3_title">3. Signed Audit &amp; Compliance Certificate:</strong>
-              <span data-i18n="howto_rev_step3_desc">Click Export Signed Audit below to download your ECDSA P-256 signed .jsonl log, .sig.json cryptographic proof, and printable HTML Compliance Certificate.</span>
-            </li>
-          </ol>
-        </div>
-      </details>
-      </div>
-      </details>
 
       <p id="cloud-notice" class="cloud-notice" hidden></p>
 
@@ -402,84 +294,6 @@
           <button type="button" class="help-link help-link--sm" data-guide="guide-masking" data-i18n="masking_guide" data-i18n-aria-label="guide-masking" aria-label="Masking guide: Masking">Masking guide ↗</button>
         </div>
       </div>
-
-      <details id="protection-details-tools" class="protection-accordion" data-accordion-key="tools">
-        <summary class="protection-accordion__summary" aria-expanded="false">
-          <span data-i18n="quick_tools_title">Protection Quick Tools</span>
-        </summary>
-      <div id="quick-tools" class="quick-tools" aria-label="Protection quick tools">
-        <div class="section-header">
-          <h3 data-i18n="quick_tools_title">Protection Quick Tools</h3>
-        </div>
-        <!--
-          Tool tiles are navigation/status entry points, not a second set of
-          controls: Paste Shield anchors the mode selector below, Page Masking
-          jumps to the masking controls in Scan Findings (no duplicate
-          Apply/Undo/Remove/Copy buttons), and More Tools opens the overflow
-          menu below. The Document tab remains the only home for document
-          redaction, so there is deliberately no Document Redaction tile here.
-        -->
-        <div class="tool-tiles" role="group" aria-label="Protection tools">
-          <button id="tool-tile-paste-shield" class="tool-tile" type="button">
-            <span class="tool-tile__icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-            </span>
-            <span class="tool-tile__text">
-              <span class="tool-tile__label" data-i18n="status_strip_paste">Paste Shield</span>
-              <span id="tool-tile-paste-shield-sub" class="tool-tile__sub" data-i18n="status_val_this_tab">This Tab</span>
-            </span>
-            <span class="tool-tile__chevron" aria-hidden="true">›</span>
-          </button>
-          <button id="tool-tile-page-masking" class="tool-tile" type="button">
-            <span class="tool-tile__icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                <line x1="1" y1="1" x2="23" y2="23" />
-              </svg>
-            </span>
-            <span class="tool-tile__text">
-              <span class="tool-tile__label" data-i18n="tool_tile_page_masking">Page Masking</span>
-              <span id="tool-tile-page-masking-sub" class="tool-tile__sub" data-i18n="tool_tile_page_masking_none">No findings yet</span>
-            </span>
-            <span class="tool-tile__chevron" aria-hidden="true">›</span>
-          </button>
-          <button id="tool-tile-more-tools" class="tool-tile" type="button" aria-controls="quick-tools-more">
-            <span class="tool-tile__icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="14" width="7" height="7" rx="1" />
-                <rect x="3" y="14" width="7" height="7" rx="1" />
-              </svg>
-            </span>
-            <span class="tool-tile__text">
-              <span class="tool-tile__label" data-i18n="more_tools_title">More Tools</span>
-              <span class="tool-tile__sub" data-i18n="tool_tile_more_tools_sub">Clear session and shortcuts</span>
-            </span>
-            <span class="tool-tile__chevron" aria-hidden="true">›</span>
-          </button>
-        </div>
-        <div class="quick-tools__group">
-          <h4 data-i18n="paste_guard_toggle">Paste Shield</h4>
-          <p class="footnote" data-i18n="paste_mode_desc">Choose where pastes are guarded.</p>
-          <div class="paste-mode-selector" role="group" aria-label="Paste Shield mode">
-            <button id="paste-mode-this-tab-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="this-tab" aria-pressed="true" data-i18n="status_val_this_tab">This Tab</button>
-            <button id="paste-mode-always-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="always-on" aria-pressed="false" data-i18n="paste_mode_always">Always On</button>
-            <button id="paste-mode-off-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="off" aria-pressed="false" data-i18n="paste_mode_off">Off</button>
-          </div>
-          <button type="button" class="help-link help-link--sm" data-guide="guide-paste-guard" data-i18n="info_btn" data-i18n-aria-label="guide-paste-guard" aria-label="Info: Paste Guard">Info ↗</button>
-        </div>
-        <details id="quick-tools-more" class="overflow-menu quick-tools__more">
-          <summary class="btn btn--ghost btn--sm" data-i18n="more_tools_title">More Tools</summary>
-          <div class="overflow-menu__body">
-            <button id="clear-data-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="clear_session">Clear session</button>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-shortcuts" data-i18n="shortcuts_guide_btn" data-i18n-aria-label="guide-shortcuts" aria-label="Shortcuts">Shortcuts ↗</button>
-          </div>
-        </details>
-      </div>
-      </details>
 
       <footer class="protection-footer">
         <span class="protection-footer__icon" aria-hidden="true">
@@ -585,8 +399,45 @@
             <label for="np-url-trigger-input">Optional site filter (for &ldquo;When applicable&rdquo;)</label>
             <input id="np-url-trigger-input" type="text" placeholder="e.g. *clinic.org*" />
           </div>
+          <label class="toggle-row">
+            <input id="np-enabled-toggle" type="checkbox" checked />
+            <span>Profile enabled</span>
+          </label>
+          <label class="toggle-row">
+            <input id="np-schedule-enabled" type="checkbox" />
+            <span>Restrict to schedule window</span>
+          </label>
+          <div id="np-schedule-fields" class="np-schedule-fields" hidden>
+            <div class="form-row">
+              <span class="footnote">Active days (leave all unchecked for every day)</span>
+              <div class="np-days-row" role="group" aria-label="Schedule days of week">
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="0" /><span>Sun</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="1" checked /><span>Mon</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="2" checked /><span>Tue</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="3" checked /><span>Wed</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="4" checked /><span>Thu</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="5" checked /><span>Fri</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="6" /><span>Sat</span></label>
+              </div>
+            </div>
+            <div class="np-hours-grid">
+              <div class="form-row">
+                <label for="np-start-hour">Start hour (0–23)</label>
+                <input id="np-start-hour" type="number" min="0" max="23" value="9" />
+              </div>
+              <div class="form-row">
+                <label for="np-end-hour">End hour (1–24)</label>
+                <input id="np-end-hour" type="number" min="1" max="24" value="17" />
+              </div>
+              <div class="form-row">
+                <label for="np-interval-mins">Min interval (minutes, 0 = every scan)</label>
+                <input id="np-interval-mins" type="number" min="0" max="1440" value="0" />
+              </div>
+            </div>
+          </div>
           <div class="action-row">
             <button id="np-save-btn" class="btn btn--primary btn--sm" type="button">Save Profile</button>
+            <button id="np-cancel-edit-btn" class="btn btn--ghost btn--sm" type="button" hidden>Cancel Edit</button>
           </div>
           <p id="np-status" class="footnote" role="status" aria-live="polite" hidden></p>
           <ul id="np-list" class="findings-list"></ul>
@@ -677,6 +528,7 @@
           <button id="tool-clear-custom" class="tool-btn" type="button" data-i18n="tool_clear_custom">🧹 Clear Drawn</button>
           <button id="tool-toggle-all-doc" class="tool-btn" type="button" data-i18n="tool_toggle_all">☑️ Toggle All</button>
           <button id="tool-save-location-rule" class="tool-btn" type="button" data-i18n="tool_save_location">📍 Learn Location Rule</button>
+          <button id="doc-scan-names-btn" class="tool-btn" type="button">🔎 Scan for Names</button>
           <button type="button" class="help-link help-link--sm" data-guide="guide-doc-redact" data-i18n="doc_guide_btn" data-i18n-aria-label="guide-doc-redact" aria-label="Document guide: Document Redaction">Document guide ↗</button>
         </div>
         <p id="doc-location-rule-status" class="footnote" role="status" aria-live="polite" hidden></p>
@@ -1061,6 +913,70 @@
 
         <div class="settings-page" id="settings-page-protection" data-settings-page="protection" hidden>
           <h3 data-i18n="protection_settings_title">Protection Settings</h3>
+          <div id="quick-tools" class="quick-tools" aria-label="Protection quick tools">
+            <div class="section-header">
+              <h4 data-i18n="quick_tools_title">Protection Quick Tools</h4>
+            </div>
+            <div class="tool-tiles" role="group" aria-label="Protection tools">
+              <button id="tool-tile-paste-shield" class="tool-tile" type="button">
+                <span class="tool-tile__icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
+                </span>
+                <span class="tool-tile__text">
+                  <span class="tool-tile__label" data-i18n="status_strip_paste">Paste Shield</span>
+                  <span id="tool-tile-paste-shield-sub" class="tool-tile__sub" data-i18n="status_val_this_tab">This Tab</span>
+                </span>
+                <span class="tool-tile__chevron" aria-hidden="true">›</span>
+              </button>
+              <button id="tool-tile-page-masking" class="tool-tile" type="button">
+                <span class="tool-tile__icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+                    <line x1="1" y1="1" x2="23" y2="23" />
+                  </svg>
+                </span>
+                <span class="tool-tile__text">
+                  <span class="tool-tile__label" data-i18n="tool_tile_page_masking">Page Masking</span>
+                  <span id="tool-tile-page-masking-sub" class="tool-tile__sub" data-i18n="tool_tile_page_masking_none">No findings yet</span>
+                </span>
+                <span class="tool-tile__chevron" aria-hidden="true">›</span>
+              </button>
+              <button id="tool-tile-more-tools" class="tool-tile" type="button" aria-controls="quick-tools-more">
+                <span class="tool-tile__icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1" />
+                    <rect x="14" y="3" width="7" height="7" rx="1" />
+                    <rect x="14" y="14" width="7" height="7" rx="1" />
+                    <rect x="3" y="14" width="7" height="7" rx="1" />
+                  </svg>
+                </span>
+                <span class="tool-tile__text">
+                  <span class="tool-tile__label" data-i18n="more_tools_title">More Tools</span>
+                  <span class="tool-tile__sub" data-i18n="tool_tile_more_tools_sub">Clear session and shortcuts</span>
+                </span>
+                <span class="tool-tile__chevron" aria-hidden="true">›</span>
+              </button>
+            </div>
+            <div class="quick-tools__group">
+              <h4 data-i18n="paste_guard_toggle">Paste Shield</h4>
+              <p class="footnote" data-i18n="paste_mode_desc">Choose where pastes are guarded.</p>
+              <div class="paste-mode-selector" role="group" aria-label="Paste Shield mode">
+                <button id="paste-mode-this-tab-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="this-tab" aria-pressed="true" data-i18n="status_val_this_tab">This Tab</button>
+                <button id="paste-mode-always-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="always-on" aria-pressed="false" data-i18n="paste_mode_always">Always On</button>
+                <button id="paste-mode-off-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="off" aria-pressed="false" data-i18n="paste_mode_off">Off</button>
+              </div>
+              <button type="button" class="help-link help-link--sm" data-guide="guide-paste-guard" data-i18n="info_btn" data-i18n-aria-label="guide-paste-guard" aria-label="Info: Paste Guard">Info ↗</button>
+            </div>
+            <details id="quick-tools-more" class="overflow-menu quick-tools__more">
+              <summary class="btn btn--ghost btn--sm" data-i18n="more_tools_title">More Tools</summary>
+              <div class="overflow-menu__body">
+                <button id="clear-data-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="clear_session">Clear session</button>
+                <button type="button" class="help-link help-link--sm" data-guide="guide-shortcuts" data-i18n="shortcuts_guide_btn" data-i18n-aria-label="guide-shortcuts" aria-label="Shortcuts">Shortcuts ↗</button>
+              </div>
+            </details>
+          </div>
           <label class="toggle-row">
             <input id="paste-guard-toggle" type="checkbox" switch role="switch" aria-checked="true" />
             <span data-i18n="paste_guard_toggle">Paste Shield</span>
@@ -1436,6 +1352,109 @@
               <a id="about-privacy-link" href="#" target="_blank" rel="noopener noreferrer" class="footnote">Full Privacy Details</a>
             </div>
           </div>
+
+          <div id="tab-scan-status" class="tab-scan-status" aria-label="Tab scan status">
+            <div class="section-header">
+              <h4 data-i18n="tab_scan_status_title">Tab Scan Status</h4>
+            </div>
+            <p class="footnote" data-i18n="tab_scan_status_desc">Which open tabs have been scanned. Tabs are only scanned when you choose to scan them.</p>
+            <ul id="tab-scan-list" class="tab-scan-list" aria-label="Open tabs and their scan status"></ul>
+            <p id="tab-scan-empty" class="footnote" data-i18n="tab_scan_empty" hidden>No scannable tabs open.</p>
+            <div class="review-overview-grid">
+              <div class="review-stats">
+                <h4 data-i18n="recent_protection">Recent Protection</h4>
+                <div class="stats-grid">
+                  <div class="stat-card">
+                    <span class="stat-value" id="review-findings-count">0</span>
+                    <span class="stat-label" data-i18n="findings_detected">Findings detected</span>
+                  </div>
+                  <div class="stat-card">
+                    <span class="stat-value" id="review-protected-count">0</span>
+                    <span class="stat-label" data-i18n="protected_count">Protected</span>
+                  </div>
+                  <div class="stat-card">
+                    <span class="stat-value" id="review-pages-count">0</span>
+                    <span class="stat-label" data-i18n="pages_scanned">Pages scanned</span>
+                  </div>
+                </div>
+              </div>
+              <div class="coverage-section">
+                <h4 data-i18n="coverage_title">Coverage</h4>
+                <p id="coverage-status" class="coverage-status" role="status" aria-live="polite" hidden></p>
+                <p id="coverage-windows-detail" class="footnote" hidden></p>
+                <div class="coverage-grid">
+                  <div class="coverage-item">
+                    <span class="coverage-icon" aria-hidden="true">·</span>
+                    <span data-i18n="coverage_page">Page content</span>
+                  </div>
+                  <div class="coverage-item">
+                    <span class="coverage-icon" aria-hidden="true">·</span>
+                    <span data-i18n="coverage_visible">Visible text</span>
+                  </div>
+                  <div class="coverage-item">
+                    <span class="coverage-icon" aria-hidden="true">·</span>
+                    <span data-i18n="coverage_images">Images</span>
+                  </div>
+                  <div class="coverage-item">
+                    <span class="coverage-icon" aria-hidden="true">·</span>
+                    <span data-i18n="coverage_docs">Documents</span>
+                  </div>
+                  <div class="coverage-item">
+                    <span class="coverage-icon" aria-hidden="true">·</span>
+                    <span data-i18n="coverage_ocr">OCR</span>
+                  </div>
+                </div>
+                <p id="coverage-deferred" class="footnote" hidden></p>
+                <p class="footnote" data-i18n="coverage_note">Some content may be inaccessible to the extension. View coverage details.</p>
+                <button id="coverage-details-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="coverage_details">View Details</button>
+              </div>
+            </div>
+            <details id="tab-scan-howto-card" class="howto-card">
+              <summary class="howto-card__summary">
+                <span data-i18n="howto_review_title">How to Read Coverage &amp; Verify Audit Logs</span>
+                <span class="guide-badge" data-i18n="howto_audit_badge">Verification</span>
+              </summary>
+              <div class="howto-card__body">
+                <ol class="howto-steps">
+                  <li>
+                    <strong data-i18n="howto_rev_step1_title">1. Recent Protection Telemetry:</strong>
+                    <span data-i18n="howto_rev_step1_desc">Shows cumulative findings detected, items masked or redacted, and pages/documents scanned across your local audit log.</span>
+                  </li>
+                  <li>
+                    <strong data-i18n="howto_rev_step2_title">2. Honest Scan Coverage:</strong>
+                    <span data-i18n="howto_rev_step2_desc">Green (✓) means every discovered region was inspected. Amber (!) or Red (✕) warns when cross-origin iframes, DRM media, or deferred images could not be inspected automatically.</span>
+                  </li>
+                  <li>
+                    <strong data-i18n="howto_rev_step3_title">3. Signed Audit &amp; Compliance Certificate:</strong>
+                    <span data-i18n="howto_rev_step3_desc">Click Export Signed Audit below to download your ECDSA P-256 signed .jsonl log, .sig.json cryptographic proof, and printable HTML Compliance Certificate.</span>
+                  </li>
+                </ol>
+              </div>
+            </details>
+          </div>
+
+          <details id="protection-howto-card" class="howto-card">
+            <summary class="howto-card__summary">
+              <span data-i18n="howto_protection_title">How to Use Protection (Step-by-Step Guide)</span>
+              <span class="guide-badge" data-i18n="howto_badge">3 Workflows</span>
+            </summary>
+            <div class="howto-card__body">
+              <ol class="howto-steps">
+                <li>
+                  <strong data-i18n="howto_prot_step1_title">1. Scan &amp; Mask Webpages (Alt+Shift+S):</strong>
+                  <span data-i18n="howto_prot_step1_desc">Click Scan This Page to detect 24 categories of PII, PHI, financial data, and secrets on-device. Review the Compliance Risk Scorecard, check or uncheck findings, then click Apply Masks (Alt+Shift+M) to cover values on the page, Copy Redacted for sanitized text, or Export (CSV/JSON).</span>
+                </li>
+                <li>
+                  <strong data-i18n="howto_prot_step2_title">2. Guard AI Prompts &amp; Forms (Paste Shield):</strong>
+                  <span data-i18n="howto_prot_step2_desc">Active in This Tab after you open GovernWorld (or across all sites when Always On is enabled). Pasting sensitive text into ChatGPT, Claude, Slack, or forms opens an in-page shield where you can Sanitize &amp; Paste, Paste Unchanged, or Cancel.</span>
+                </li>
+                <li>
+                  <strong data-i18n="howto_prot_step3_title">3. Redact Documents Locally:</strong>
+                  <span data-i18n="howto_prot_step3_desc">Drop a PDF, Word (.docx), or image below (up to 20 MB, 20 pages per pass). Toggle detected boxes or drag with Draw Box, pick Blackout/Whiteout/Stamp, and click Redact &amp; Download for a pixel-verified flattened file.</span>
+                </li>
+              </ol>
+            </div>
+          </details>
 
           <details class="about-collapsible" id="about-explainers-details">
             <summary data-i18n="about_explainers_summary">How GovernWorld works &amp; privacy details</summary>
