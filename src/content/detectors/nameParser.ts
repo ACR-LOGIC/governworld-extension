@@ -290,3 +290,22 @@ export function parseName(text: string): ParsedName {
   result.rawName = core.join(" ");
   return result;
 }
+
+export function isNameStructured(p: ParsedName | undefined): boolean {
+  return !!p && ((!!p.first && !!p.last) || !!p.prefix || p.credentials.length > 0);
+}
+
+export function enrichAndBoostNames<
+  T extends { category: string; value: string; confidence: number; parsedName?: ParsedName },
+>(matches: T[]): Array<T & { parsedName?: ParsedName }> {
+  return matches.map((m) => {
+    if (m.category !== "possible_name") return m;
+    const parsed = m.parsedName ?? parseName(m.value);
+    const structured = isNameStructured(parsed);
+    return {
+      ...m,
+      confidence: structured ? Math.max(m.confidence, 0.85) : m.confidence,
+      parsedName: parsed,
+    };
+  });
+}

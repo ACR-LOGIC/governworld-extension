@@ -151,12 +151,15 @@ describe("Multi-Language OCR Architecture", () => {
     expect(DEFAULT_SETTINGS.ocrLanguage).toBe("eng");
   });
 
-  it("normalizes settings and preserves valid OCR languages", () => {
+  it("normalizes settings and preserves bundled OCR languages while stripping dead unbundled codes", () => {
     const s1 = normalizeSettings({ ocrLanguage: "spa" });
     expect(s1.ocrLanguage).toBe("spa");
 
-    const s2 = normalizeSettings({ ocrLanguage: "jpn" });
-    expect(s2.ocrLanguage).toBe("jpn");
+    const sDual = normalizeSettings({ ocrLanguage: "eng+spa" });
+    expect(sDual.ocrLanguage).toBe("eng+spa");
+
+    const sDead = normalizeSettings({ ocrLanguage: "jpn" });
+    expect(sDead.ocrLanguage).toBe("eng");
 
     const s3 = normalizeSettings({ ocrLanguage: "invalid_lang" });
     expect(s3.ocrLanguage).toBe("eng");

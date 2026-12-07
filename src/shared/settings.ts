@@ -2,6 +2,7 @@
 import { isRecord, type OwningBackend, type SupabasePairingState } from "./types.js";
 import type { FindingCategory, ScanMode, RedactionStyle, ClinicMode } from "./types.js";
 import type { LanguageCode } from "./i18n.js";
+import { isSupportedOcrLanguageSelection } from "./ocrLanguages.js";
 export type { FindingCategory, ScanMode, RedactionStyle, ClinicMode, LanguageCode, OwningBackend };
 
 export type FontSizeScale = "default" | "medium" | "large" | "xlarge";
@@ -285,7 +286,7 @@ export interface Settings {
   /** Human-readable label cached from the linked gateway account (never a secret). */
   accountLabel?: string;
   consentVersion: string;
-  /** Selectable OCR recognition language code ('eng', 'spa', 'fra', 'deu', 'jpn', 'por'). */
+  /** Selectable OCR recognition language code ('eng' | 'spa' | 'eng+spa'). */
   ocrLanguage: string;
 
   // New Global Settings:
@@ -454,7 +455,7 @@ export function normalizeSettings(raw: unknown): Settings {
       ? raw.accountLabel
       : undefined;
   const ocrLanguage =
-    typeof raw.ocrLanguage === "string" && ["eng", "spa", "eng+spa", "fra", "deu", "jpn", "por"].includes(raw.ocrLanguage)
+    typeof raw.ocrLanguage === "string" && isSupportedOcrLanguageSelection(raw.ocrLanguage)
       ? raw.ocrLanguage
       : base.ocrLanguage;
 

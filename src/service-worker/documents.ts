@@ -13,6 +13,12 @@ import {
 } from "../shared/platform.js";
 import { loadCustomPatterns } from "../shared/customPatterns.js";
 import {
+  evaluateProfilesForScan,
+  loadCustomNameProfiles,
+  loadProfileRunTimestamps,
+  recordProfileRunTimestamps,
+} from "../shared/nameProfiles.js";
+import {
   docStoreFile,
   docReadFile,
   docDeleteByPrefix,
@@ -519,7 +525,8 @@ export async function previewDocument(
   /** 0-based index of the first page to scan; 0 scans from the start. */
   pageOffset = 0,
   /** The document's page count, known from the count pass that precedes this. */
-  totalPages?: number
+  totalPages?: number,
+  selectedProfileIds?: string[]
 ): Promise<{ docId: string; pages: DocumentPage[]; pageOffset: number; totalPages: number; truncated: boolean }> {
   // The pipeline runs in an offscreen document (Chromium-only). On browsers
   // without it, say so plainly instead of failing deep in the job queue.
@@ -533,6 +540,17 @@ export async function previewDocument(
 
   const settings = await loadSettings();
   const customPatterns = await loadCustomPatterns();
+  const allProfiles = await loadCustomNameProfiles();
+  const lastRunByProfile = await loadProfileRunTimestamps();
+  const profileEval = evaluateProfilesForScan(allProfiles, {
+    scanNumber: 1,
+    documentKind: kind,
+    language: settings.ocrLanguage,
+    selectedProfileIds,
+    lastRunByProfile,
+  });
+  await recordProfileRunTimestamps(profileEval.activeProfiles.map((p) => p.id));
+
   const docId = crypto.randomUUID();
   // The cap is applied here, against a real total, so an offset the popup
   // computed before the document changed still yields a bounded window.
@@ -559,6 +577,8 @@ export async function previewDocument(
       categories: [],
       ocrLanguage: settings.ocrLanguage,
       customPatterns,
+      customNameProfiles: profileEval.activeProfiles,
+      autoMaskSingleNames: settings.autoMaskSingleNames,
       previewKeyPrefix: fileKey,
       documentKey: fileKey,
     });
@@ -608,6 +628,101 @@ export async function previewDocument(
     pageOffset: pageWindow.offset,
     totalPages: Math.max(pageWindow.total, pages.length + pageWindow.offset),
     truncated: previewed.truncated === true,
+  };
+}
+
+export async function scanDocumentForNames(
+  docId?: string,
+  selectedProfileIds?: string[]
+): Promise<{
+  docId: string;
+  name: string;
+  fileKey: string;
+  mimeType: string;
+  kind: DocKind;
+  pages: DocumentPage[];
+  pageOffset: number;
+  totalPages: number;
+  truncated: boolean;
+  addedCount: number;
+}> {
+  if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
+  const live = (docId ? sessions.get(docId) : undefined) ?? (await restoreLastSession());
+  if (!live) {
+    throw new Error("Load a document first before scanning for additional names.");
+  }
+  const settings = await loadSettings();
+  const customPatterns = await loadCustomPatterns();
+  const allProfiles = await loadCustomNameProfiles();
+  const lastRunByProfile = await loadProfileRunTimestamps();
+  const profileEval = evaluateProfilesForScan(allProfiles, {
+    scanNumber: 2,
+    documentKind: live.kind,
+    language: settings.ocrLanguage,
+    selectedProfileIds,
+    lastRunByProfile,
+  });
+  await recordProfileRunTimestamps(profileEval.activeProfiles.map((p) => p.id));
+
+  const nameCategories: FindingCategory[] = settings.enabledCategories.includes("possible_name")
+    ? settings.enabledCategories
+    : [...settings.enabledCategories, "possible_name"];
+
+  const focused = await pipeline.preview({
+    kind: live.kind,
+    bytes: live.bytes,
+    name: live.name,
+    mimeType: live.mimeType,
+    enabledCategories: nameCategories,
+    maxPages: MAX_DOC_PAGES,
+    pageOffset: live.pageOffset,
+    padding: settings.maskPadding,
+    previewPages: [],
+    categories: [],
+    ocrLanguage: settings.ocrLanguage,
+    customPatterns,
+    customNameProfiles: profileEval.activeProfiles,
+    focusedNameScan: true,
+    autoMaskSingleNames: settings.autoMaskSingleNames,
+    previewKeyPrefix: live.fileKey,
+    documentKey: live.fileKey,
+  });
+
+  let addedCount = 0;
+  const pageByIdx = new Map(live.pages.map((p) => [p.index, p]));
+  for (const scannedPage of focused.pages) {
+    const targetPage = pageByIdx.get(scannedPage.index);
+    if (!targetPage) continue;
+    for (const f of scannedPage.findings) {
+      if (f.category !== "possible_name" && f.category !== "custom") continue;
+      if (!meetsThreshold(settings, f.category, f.confidence) && f.confidence < 0.4) continue;
+      const duplicate = targetPage.findings.some(
+        (existing) =>
+          existing.id === f.id ||
+          (existing.startOffset >= 0 &&
+            f.startOffset >= 0 &&
+            existing.startOffset < f.endOffset &&
+            existing.endOffset > f.startOffset)
+      );
+      if (duplicate) continue;
+      targetPage.findings.push({ ...f, selected: false });
+      addedCount += 1;
+    }
+  }
+  live.categories = uniqueCategories(live.pages);
+  persistSession(live);
+
+  return {
+    docId: live.docId,
+    name: live.name,
+    fileKey: live.fileKey,
+    mimeType: live.mimeType,
+    kind: live.kind,
+    pages: live.pages,
+    pageOffset: live.pageOffset,
+    totalPages: live.totalPages,
+    truncated: live.truncated,
+    addedCount,
   };
 }
 

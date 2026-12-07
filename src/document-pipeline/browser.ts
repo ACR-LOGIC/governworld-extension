@@ -278,6 +278,9 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         pageOffset: input.pageOffset,
         ocrLanguage: input.ocrLanguage,
         customPatterns: input.customPatterns,
+        customNameProfiles: input.customNameProfiles,
+        focusedNameScan: input.focusedNameScan,
+        autoMaskSingleNames: input.autoMaskSingleNames,
         previewKeyPrefix: input.previewKeyPrefix,
       },
       input.previewKeyPrefix

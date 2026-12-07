@@ -5,7 +5,7 @@ import { isExcludedElement } from "./extract.js";
 import { applySelectionExcludingAttrs, attributeAt, buildAttrScan, collectAttrRecords } from "./attrs.js";
 import type { AttrScan } from "./attrs.js";
 import { detect, detectWithCoverage, maskValue, maskContext, placeholderLabelFor, type RawMatch } from "./detect.js";
-import { parseName, type ParsedName } from "./detectors/nameParser.js";
+import { parseName, enrichAndBoostNames, isNameStructured } from "./detectors/nameParser.js";
 import {
   awaitNameDictionariesReady,
   ensureNameDictionariesLoaded,
@@ -52,23 +52,6 @@ import { extractTableStructures, annotateSegmentsWithTableStructure } from "./no
 import { runDOMInventoryPass, resolveScanCoverageStatus } from "./normalization/pageInventory.js";
 import { buildMediaQueue, extractVideoCaptions } from "./mediaQueue.js";
 import { extractSvgText } from "./svgExtract.js";
-
-function enrichAndBoostNames(matches: RawMatch[]): RawMatch[] {
-  return matches.map((m) => {
-    if (m.category !== "possible_name") return m;
-    const parsed = parseName(m.value);
-    const structured = isNameStructured(parsed);
-    return {
-      ...m,
-      confidence: structured ? Math.max(m.confidence, 0.85) : m.confidence,
-      parsedName: parsed,
-    };
-  });
-}
-
-function isNameStructured(p: ParsedName | undefined): boolean {
-  return !!p && ((!!p.first && !!p.last) || !!p.prefix || p.credentials.length > 0);
-}
 
 /**
  * Content script (isolated world). Runs only after a deliberate user action
@@ -132,6 +115,10 @@ if (g.__gwRedactionContentLoaded !== true) {
     };
   }
   let nodeIds = new Map<string, Node>();
+  let tableCandidateFallbacks = new Map<
+    string,
+    { value: string; confidence: number; label: string; cell: HTMLTableCellElement }
+  >();
   let segments: import("./normalization/types.js").CanonicalSegment[] = [];
   let segmentStarts: number[] = [];
   let segmentIndexById = new Map<string, number>();
@@ -162,6 +149,7 @@ if (g.__gwRedactionContentLoaded !== true) {
   function clearSession() {
     sessionId = null;
     nodeIds.clear();
+    tableCandidateFallbacks.clear();
     segments = [];
     segmentStarts = [];
     segmentIndexById.clear();
@@ -371,8 +359,13 @@ if (g.__gwRedactionContentLoaded !== true) {
           finding.rects = [];
           continue;
         }
-        const fresh = findingRects(finding.startOffset, finding.endOffset);
-        finding.rects = fresh;
+        if (finding.startOffset >= 0 && finding.endOffset > finding.startOffset) {
+          const fresh = findingRects(finding.startOffset, finding.endOffset);
+          finding.rects = fresh;
+        } else if (mappedNode.nodeType === Node.ELEMENT_NODE) {
+          const r = (mappedNode as HTMLElement).getBoundingClientRect();
+          finding.rects = r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [];
+        }
       }
       for (const r of finding.rects) {
         if (
@@ -1133,21 +1126,105 @@ if (g.__gwRedactionContentLoaded !== true) {
           root: document,
           activeProfiles: activeCustomProfiles,
         });
+
+        const candidates: Array<{
+          candidateId?: string;
+          value: string;
+          tier: number;
+          confidence: number;
+          reviewOnly: boolean;
+          source: string;
+          contextSnippet?: string;
+          start: number;
+          end: number;
+        }> = pass.newCandidates.map((c) => ({
+          value: maskValue(c.category, c.value),
+          tier: c.tier,
+          confidence: c.confidence,
+          reviewOnly: c.reviewOnly,
+          source: c.source,
+          contextSnippet: c.contextSnippet ? maskContext(c.contextSnippet) : undefined,
+          start: c.start,
+          end: c.end,
+        }));
+
+        const findCellCombinedSpan = (cell: HTMLTableCellElement, value: string): { start: number; end: number } | null => {
+          const cellSegs = segments.filter((seg) => {
+            const node = nodeIds.get(seg.nodeId);
+            return Boolean(node && cell.contains(node));
+          });
+          if (cellSegs.length === 0) return null;
+          for (const seg of cellSegs) {
+            const segSlice = combined.slice(seg.combinedStartOffset, seg.combinedEndOffset);
+            const idx = segSlice.indexOf(value);
+            if (idx >= 0) {
+              const s = seg.combinedStartOffset + idx;
+              return { start: s, end: s + value.length };
+            }
+          }
+          const spanStart = cellSegs[0].combinedStartOffset;
+          const spanEnd = cellSegs[cellSegs.length - 1].combinedEndOffset;
+          const blockSlice = combined.slice(spanStart, spanEnd);
+          const idx = blockSlice.indexOf(value);
+          if (idx >= 0) {
+            const s = spanStart + idx;
+            return { start: s, end: s + value.length };
+          }
+          return null;
+        };
+
+        for (const tc of pass.tableCandidates) {
+          const span = findCellCombinedSpan(tc.cell, tc.value);
+          // Skip values already covered by an existing first-pass finding OR an earlier candidate
+          if (
+            span &&
+            (existingSpans.some((s) => span.start < s.end && span.end > s.start) ||
+              candidates.some((c) => c.start >= 0 && span.start < c.end && span.end > c.start))
+          ) {
+            continue;
+          }
+          const candidateId = `tbl_${tc.tableIndex}_${tc.row}_${tc.col}`;
+          if (!span) {
+            const alreadyNormalized = tc.value.trim().toLowerCase();
+            if (
+              findings.some(
+                (f) => f.nodeId === candidateId || f.id.includes(`_${candidateId}_`)
+              ) ||
+              candidates.some(
+                (c) => c.candidateId === candidateId || (c.source === "table-cell" && c.contextSnippet === maskContext(`${tc.label}: ${tc.value}`))
+              )
+            ) {
+              continue;
+            }
+            if (findings.some((f) => f.category === "possible_name" && f.parsedName?.rawName?.trim().toLowerCase() === alreadyNormalized)) {
+              continue;
+            }
+          }
+          tableCandidateFallbacks.set(candidateId, {
+            value: tc.value,
+            confidence: tc.confidence,
+            label: tc.label,
+            cell: tc.cell,
+          });
+          candidates.push({
+            candidateId,
+            value: maskValue("possible_name", tc.value),
+            tier: tc.isSingleToken ? 2 : 1,
+            confidence: tc.confidence,
+            reviewOnly: tc.reviewOnly,
+            source: "table-cell",
+            contextSnippet: maskContext(`${tc.label}: ${tc.value}`),
+            start: span ? span.start : -1,
+            end: span ? span.end : -1,
+          });
+        }
+
         sendResponse({
           ok: true,
           dictionaryReady: gate.ok,
           degraded: gate.degraded,
           ...(gate.error ? { dictionaryError: gate.error } : {}),
-          candidates: pass.newCandidates.map((c) => ({
-            value: maskValue(c.category, c.value),
-            tier: c.tier,
-            confidence: c.confidence,
-            reviewOnly: c.reviewOnly,
-            source: c.source,
-            contextSnippet: c.contextSnippet ? maskContext(c.contextSnippet) : undefined,
-            start: c.start,
-            end: c.end,
-          })),
+          candidates,
           tableCandidatesCount: pass.tableCandidates.length,
         });
       })();
@@ -1156,43 +1233,100 @@ if (g.__gwRedactionContentLoaded !== true) {
 
     if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "PROMOTE_NAME_CANDIDATE") {
       void (async () => {
-        const req = raw as { start?: unknown; end?: unknown; confidence?: unknown };
-        if (
-          !sessionId ||
-          !currentSettings ||
-          !combined ||
-          typeof req.start !== "number" ||
-          typeof req.end !== "number" ||
-          req.start < 0 ||
-          req.end <= req.start ||
-          req.end > combined.length
-        ) {
+        const req = raw as { candidateId?: unknown; start?: unknown; end?: unknown; confidence?: unknown };
+        if (!sessionId || !currentSettings || !combined) {
+          sendResponse({ ok: false, error: "Run a page scan first before promoting candidates." });
+          return;
+        }
+        const hasValidSpan =
+          typeof req.start === "number" &&
+          typeof req.end === "number" &&
+          req.start >= 0 &&
+          req.end > req.start &&
+          req.end <= combined.length;
+        const fallback =
+          typeof req.candidateId === "string" ? tableCandidateFallbacks.get(req.candidateId) : undefined;
+
+        if (!hasValidSpan && !fallback) {
           sendResponse({ ok: false, error: "Invalid name candidate span." });
           return;
         }
-        const rawValue = combined.slice(req.start, req.end);
-        const mapped = mapRange(segments, segmentStarts, combined.length, req.start, req.end);
-        const rects = findingRectsFromRanges(mapped);
-        const id = `possible_name_${req.start}_${req.end}_promoted_${Date.now().toString(36)}`;
-        const already = findings.some((f) => f.startOffset === req.start && f.endOffset === req.end);
+
+        if (hasValidSpan) {
+          const start = req.start as number;
+          const end = req.end as number;
+          const rawValue = combined.slice(start, end);
+          const mapped = mapRange(segments, segmentStarts, combined.length, start, end);
+          let rects = findingRectsFromRanges(mapped);
+          let nodeId = mapped[0]?.nodeId ?? "";
+          if (rects.length === 0 && fallback && fallback.cell.isConnected) {
+            const cr = fallback.cell.getBoundingClientRect();
+            if (cr.width > 0 && cr.height > 0) {
+              rects = [{ x: cr.x, y: cr.y, width: cr.width, height: cr.height }];
+              nodeId = req.candidateId as string;
+              nodeIds.set(nodeId, fallback.cell);
+            }
+          }
+          const id = `possible_name_${start}_${end}_promoted_${Date.now().toString(36)}`;
+          const already = findings.some((f) => f.startOffset === start && f.endOffset === end);
+          if (!already) {
+            const promoted: Finding = {
+              id,
+              category: "possible_name",
+              entityType: "patient_name",
+              confidence: typeof req.confidence === "number" ? Math.max(0.4, Math.min(1, req.confidence)) : 0.65,
+              source: "local-rules",
+              preview: maskValue("possible_name", rawValue),
+              nodeId,
+              startOffset: start,
+              endOffset: end,
+              rects,
+              contextPreview: contextFor(start, end),
+              parsedName: parseName(rawValue),
+              selected: true,
+            };
+            findings.push(promoted);
+            lastFirstPassSpans.push({ start, end });
+            recomputeOverlay(4);
+            await emitScanResult(`promote_${Date.now()}`);
+          }
+          sendResponse({ ok: true, id });
+          return;
+        }
+
+        // Cell-only fallback promotion (table candidate outside mapped text segments)
+        const cellEntry = fallback!;
+        const cellNodeId = req.candidateId as string;
+        if (cellEntry.cell.isConnected) {
+          nodeIds.set(cellNodeId, cellEntry.cell);
+        }
+        const cellRect = cellEntry.cell.isConnected ? cellEntry.cell.getBoundingClientRect() : null;
+        const rects =
+          cellRect && cellRect.width > 0 && cellRect.height > 0
+            ? [{ x: cellRect.x, y: cellRect.y, width: cellRect.width, height: cellRect.height }]
+            : [];
+        const id = `possible_name_${cellNodeId}_promoted_${Date.now().toString(36)}`;
+        const already = findings.some((f) => f.nodeId === cellNodeId);
         if (!already) {
           const promoted: Finding = {
             id,
             category: "possible_name",
             entityType: "patient_name",
-            confidence: typeof req.confidence === "number" ? Math.max(0.4, Math.min(1, req.confidence)) : 0.65,
+            confidence:
+              typeof req.confidence === "number"
+                ? Math.max(0.4, Math.min(1, req.confidence))
+                : cellEntry.confidence,
             source: "local-rules",
-            preview: maskValue("possible_name", rawValue),
-            nodeId: mapped[0]?.nodeId ?? "",
-            startOffset: req.start,
-            endOffset: req.end,
+            preview: maskValue("possible_name", cellEntry.value),
+            nodeId: cellNodeId,
+            startOffset: -1,
+            endOffset: -1,
             rects,
-            contextPreview: contextFor(req.start, req.end),
-            parsedName: parseName(rawValue),
+            contextPreview: maskContext(`${cellEntry.label}: ${cellEntry.value}`),
+            parsedName: parseName(cellEntry.value),
             selected: true,
           };
           findings.push(promoted);
-          lastFirstPassSpans.push({ start: req.start, end: req.end });
           recomputeOverlay(4);
           await emitScanResult(`promote_${Date.now()}`);
         }
