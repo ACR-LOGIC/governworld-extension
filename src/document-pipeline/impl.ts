@@ -2,6 +2,8 @@
 import type { DocumentPage, RedactedDocumentResult } from "./adapter.js";
 import type { DocKind, FindingCategory, Rect, RedactionOptions } from "../shared/types.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
+import type { CustomNameProfile } from "../shared/nameProfiles.js";
+import { awaitNameDictionariesReady } from "../content/detectors/nameDictionaries.js";
 import { renderPdfPages, countPdfPages, type RenderedPage } from "./pdf.js";
 import { ocrCanvas, type OcrPageResult, type OcrToken } from "./ocr.js";
 import { assembleOcrText } from "./offsets.js";
@@ -108,6 +110,9 @@ export interface PreviewInput extends PipelineInput {
   pageOffset?: number;
   ocrLanguage?: string;
   customPatterns?: CustomPattern[];
+  customNameProfiles?: CustomNameProfile[];
+  focusedNameScan?: boolean;
+  autoMaskSingleNames?: boolean;
   /**
    * Identifier the caller uses to derive preview store keys. The preview bitmap
    * is written to the shared document store rather than returned inline, because
@@ -228,7 +233,15 @@ export async function runDocumentPreview(input: PreviewInput, signal?: AbortSign
     }
 
     if (signal?.aborted) throw new DocumentCancelledError();
-    const findings = findingsFromOcrPages(ocrResults, input.enabledCategories, input.customPatterns);
+    if (input.enabledCategories.includes("possible_name") || input.focusedNameScan) {
+      await awaitNameDictionariesReady(5000);
+    }
+    if (signal?.aborted) throw new DocumentCancelledError();
+    const findings = findingsFromOcrPages(ocrResults, input.enabledCategories, input.customPatterns, {
+      customNameProfiles: input.customNameProfiles,
+      focusedNameScan: input.focusedNameScan,
+      autoMaskSingleNames: input.autoMaskSingleNames,
+    });
     for (const f of findings) {
       const pageIndex = Number(f.nodeId.split(":").pop());
       const page = grouped.get(pageIndex);

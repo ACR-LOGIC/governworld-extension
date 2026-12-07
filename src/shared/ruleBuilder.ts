@@ -15,6 +15,9 @@
 import { isSafeRegex } from "./wizardAnalyzer.js";
 import type { CustomPattern, CustomPatternCategory } from "./customPatterns.js";
 
+export const MAX_RULE_CLAUSES = 8;
+export const RULE_BUILDER_CUE_WINDOW = 120;
+
 export type RuleField =
   | "exact_text"
   | "email_address"
@@ -329,6 +332,10 @@ export function compileRuleBuilder(spec: RuleBuilderSpec): CompiledRule {
 
   if (!spec.clauses || spec.clauses.length === 0) {
     missing.push("Add at least one condition.");
+  } else if (spec.clauses.length > MAX_RULE_CLAUSES) {
+    missing.push(
+      `A rule can have at most ${MAX_RULE_CLAUSES} conditions — split extra conditions into another rule.`
+    );
   }
 
   const compiledClauses: Array<{ clause: RuleClause; pattern: string; phrase: string }> = [];
@@ -385,8 +392,8 @@ export function compileRuleBuilder(spec: RuleBuilderSpec): CompiledRule {
     contextCues = compiledClauses.slice(1).map((c) => c.clause.value.trim()).slice(0, 10);
     sentence = `${actionVerb} ${compiledClauses.map((c) => c.phrase).join(" AND ")}.`;
   } else {
-    // OR group: combine up to 8 branches cleanly
-    const branches = compiledClauses.slice(0, 8).map((c) => c.pattern);
+    // OR group: combine up to MAX_RULE_CLAUSES (8) branches cleanly
+    const branches = compiledClauses.slice(0, MAX_RULE_CLAUSES).map((c) => c.pattern);
     pattern = branches.join("|");
     sentence = `${actionVerb} ${compiledClauses.map((c) => c.phrase).join(" OR ")}.`;
   }
@@ -434,97 +441,22 @@ export interface RulePreviewResult {
   canActivate: boolean;
 }
 
-function buildSampleTextsForSpec(spec: RuleBuilderSpec): string[] {
-  const first = spec.clauses.find((c) => c.value.trim().length > 0);
-  if (!first) return [];
-  const v = first.value.trim();
-  const extraAndValues = spec.clauses
-    .slice(1)
-    .map((c) => c.value.trim())
-    .filter((val) => val.length > 0);
-  const andSuffix =
-    spec.join === "AND" && extraAndValues.length > 0
-      ? ` (${extraAndValues.join(", ")})`
-      : "";
-
-  switch (first.field) {
-    case "email_address": {
-      if (first.operator === "ends_with") {
-        const dom = v.startsWith("@") ? v : `@${v}`;
-        return [
-          `Send report to jane.doe${dom}${andSuffix}`,
-          `CC: ops.team${dom}${andSuffix}`,
-          "Contact support@other-domain.org for help",
-          "No email address on this status line",
-        ];
-      }
-      if (first.operator === "starts_with") {
-        return [
-          `Primary contact: ${v}admin@clinic.org${andSuffix}`,
-          `Backup: ${v}01@hospital.net${andSuffix}`,
-          "General inbox: info@clinic.org",
-          "Regular note without email",
-        ];
-      }
-      return [
-        `Email recorded: ${v.includes("@") ? v : `user.${v}@clinic.org`}${andSuffix}`,
-        `Reply to: ${v.includes("@") ? v : `team_${v}@example.org`}${andSuffix}`,
-        "Public address: help@unrelated.test",
-        "Plain sentence with no sensitive email",
-      ];
-    }
-    case "id_code": {
-      if (first.operator === "matches_format") {
-        const sample1 = v.replace(/#/g, "4").replace(/A/g, "K");
-        const sample2 = v.replace(/#/g, "9").replace(/A/g, "M");
-        return [
-          `Reference ${sample1} confirmed${andSuffix}`,
-          `Batch record: ${sample2}${andSuffix}`,
-          "Reference UNMATCHED-00",
-          "Ordinary summary line without IDs",
-        ];
-      }
-      if (first.operator === "ends_with") {
-        return [
-          `Record ABC123${v} verified${andSuffix}`,
-          `Item 99482${v} archived${andSuffix}`,
-          "Record ABC123-OTHER verified",
-          "General note without matching code",
-        ];
-      }
-      return [
-        `Ticket ${v}904821 opened${andSuffix}`,
-        `Tracking ${v}AB7720 pending${andSuffix}`,
-        "Ticket OTHER-0001 closed",
-        "Ordinary status update with no codes",
-      ];
-    }
-    case "phone_number": {
-      return [
-        `Call ${v}884-2210 immediately${andSuffix}`,
-        `Direct line: ${v}9901${andSuffix}`,
-        "Extension 12 only",
-        "No phone numbers in this note",
-      ];
-    }
-    case "person_name": {
-      return [
-        `Patient record for ${v} reviewed${andSuffix}`,
-        `Signed by ${v}${andSuffix}`,
-        "Patient record for Unrelated Person",
-        "General clinic announcement",
-      ];
-    }
-    default: {
-      return [
-        `Document mentions ${v} on page 1${andSuffix}`,
-        `Header value: ${v}${andSuffix}`,
-        "Document mentions completely unrelated text",
-        "Routine status check passed",
-      ];
-    }
-  }
-}
+// Fixed realistic corpus for preview evaluation — NEVER interpolates user input so
+// non-matching or nonsensical rules cannot pass validation vacuously.
+const STATIC_PREVIEW_CORPUS: readonly string[] = [
+  "Send quarterly report to alice@example.com for billing review",
+  "CC: ops.team@example.com on invoice distribution",
+  "Forward bob@acme.com confidential payroll summary",
+  "Ticket CASE-904821 opened — customer onboarding completed",
+  "Tracking CASE-12345 confidential escalation memo",
+  "Assigned Employee ID EMP-104928 and PROJ-7712 on Friday",
+  "Patient MRN-442910 intake chart verified",
+  "Patient record for Jane Doe signed by Dr. Carlos Rivera",
+  "Call direct line (555) 884-2210 or extension 555-0199",
+  "Internal badge INTERNAL-0492 issued at front desk",
+  "Quarterly meeting at 3:00 PM in Conference Room 4B",
+  "General clinic announcement: office closed Monday morning",
+];
 
 function runPreviewMatch(
   text: string,
@@ -533,20 +465,29 @@ function runPreviewMatch(
 ): { matched: boolean; spans: Array<{ start: number; end: number; text: string }> } {
   if (!compiled.valid || !compiled.pattern) return { matched: false, spans: [] };
 
-  // Enforce AND co-occurrence via contextCues
-  if (join === "AND" && compiled.contextCues && compiled.contextCues.length > 0) {
-    const lower = text.toLowerCase();
-    const allPresent = compiled.contextCues.every((cue) => lower.includes(cue.toLowerCase()));
-    if (!allPresent) return { matched: false, spans: [] };
-  }
-
   const spans: Array<{ start: number; end: number; text: string }> = [];
+  const cues =
+    join === "AND" && compiled.contextCues && compiled.contextCues.length > 0
+      ? compiled.contextCues.map((c) => c.toLowerCase())
+      : null;
   try {
     // eslint-disable-next-line security/detect-non-literal-regexp
     const re = new RegExp(compiled.pattern, compiled.flags.includes("g") ? compiled.flags : `${compiled.flags}g`);
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null && spans.length < 50) {
-      spans.push({ start: m.index, end: m.index + m[0].length, text: m[0] });
+      const start = m.index;
+      const end = m.index + m[0].length;
+      if (cues) {
+        // Mirror runtime customPatternsRunner.ts: cues must co-occur within ±120 chars of the match.
+        const winStart = Math.max(0, start - RULE_BUILDER_CUE_WINDOW);
+        const winEnd = Math.min(text.length, end + RULE_BUILDER_CUE_WINDOW);
+        const winLower = text.slice(winStart, winEnd).toLowerCase();
+        if (!cues.every((cue) => winLower.includes(cue))) {
+          if (m[0].length === 0) re.lastIndex += 1;
+          continue;
+        }
+      }
+      spans.push({ start, end, text: m[0] });
       if (m[0].length === 0) re.lastIndex += 1;
     }
   } catch {
@@ -568,8 +509,14 @@ export function evaluateRulePreview(
   }
 ): RulePreviewResult {
   const compiled = compileRuleBuilder(spec);
-  const builtInSamples = buildSampleTextsForSpec(spec);
-  const samples = [...builtInSamples, ...(options?.pageSamples ?? []).slice(0, 10)];
+  const seenSamples = new Set<string>();
+  const samples: string[] = [];
+  for (const s of [...(options?.pageSamples ?? []).slice(0, 12), ...STATIC_PREVIEW_CORPUS]) {
+    const trimmed = s.trim();
+    if (!trimmed || seenSamples.has(trimmed)) continue;
+    seenSamples.add(trimmed);
+    samples.push(trimmed);
+  }
 
   const willCatch: PreviewExample[] = [];
   const willNotCatch: PreviewExample[] = [];
@@ -607,17 +554,19 @@ export function evaluateRulePreview(
 
   // Conflict/overlap check in plain language with the colliding example
   const conflictWarnings: string[] = [];
-  if (compiled.valid && options?.existingPatterns && willCatch.length > 0) {
-    const sampleHit = willCatch[0];
+  const conflictTarget = willCatch[0] ?? (customTest?.matched && customTest.spans[0]
+    ? { text: customTest.text, matchedText: customTest.spans[0].text }
+    : undefined);
+  if (compiled.valid && options?.existingPatterns && conflictTarget) {
     for (const existing of options.existingPatterns) {
       if (!existing.pattern || !existing.flags) continue;
       if (!isSafeRegex(existing.pattern, existing.flags)) continue;
       try {
         // eslint-disable-next-line security/detect-non-literal-regexp
         const re = new RegExp(existing.pattern, existing.flags.replace("g", ""));
-        if (re.test(sampleHit.text)) {
+        if (re.test(conflictTarget.text)) {
           conflictWarnings.push(
-            `Overlaps with existing rule "${existing.name}" — both match "${sampleHit.matchedText ?? sampleHit.text}".`
+            `Overlaps with existing rule "${existing.name}" — both match "${conflictTarget.matchedText ?? conflictTarget.text}".`
           );
         }
       } catch {
@@ -645,14 +594,22 @@ export function evaluateRulePreview(
  */
 export function buildCustomPatternFromRuleSpec(
   spec: RuleBuilderSpec,
-  options?: { activate?: boolean; id?: string }
+  options?: {
+    activate?: boolean;
+    id?: string;
+    customTestText?: string;
+    pageSamples?: readonly string[];
+  }
 ): CustomPattern {
-  const preview = evaluateRulePreview(spec);
+  const preview = evaluateRulePreview(spec, {
+    customTestText: options?.customTestText,
+    pageSamples: options?.pageSamples,
+  });
   if (!preview.compiled.valid) {
     throw new Error(preview.compiled.missing[0] ?? "Rule is incomplete.");
   }
   if (options?.activate && !preview.canActivate) {
-    throw new Error("Rule requires preview match evidence before it can be enabled.");
+    throw new Error("Rule requires preview or test-box match evidence before it can be enabled.");
   }
   const id =
     options?.id ??

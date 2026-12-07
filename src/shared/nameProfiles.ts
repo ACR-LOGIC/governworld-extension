@@ -8,6 +8,8 @@
 import type { RawMatch } from "../content/detect.js";
 
 export const CUSTOM_NAME_PROFILES_KEY = "customNameProfiles";
+export const CUSTOM_NAME_PROFILES_SEEDED_KEY = "customNameProfilesSeeded";
+export const CUSTOM_NAME_PROFILES_LASTRUN_KEY = "customNameProfilesLastRun";
 export const ALARM_NAME_PROFILE_SCHEDULE = "governworld-profile-schedule";
 
 export type ProfileRunMode = "always" | "first" | "when-applicable" | "only-if-selected";
@@ -57,6 +59,8 @@ export interface ProfileEvaluationContext {
   language?: string;
   /** Profile IDs explicitly ticked by the user in the scan-target selector. */
   selectedProfileIds?: readonly string[];
+  /** Optional last-run epoch ms map keyed by profileId for intervalMinutes gating. */
+  lastRunByProfile?: Record<string, number>;
   now?: Date;
 }
 
@@ -172,6 +176,65 @@ export async function saveCustomNameProfiles(profiles: CustomNameProfile[]): Pro
   await chrome.storage.local.set({ [CUSTOM_NAME_PROFILES_KEY]: profiles.slice(0, 50) });
 }
 
+export async function ensureDefaultCustomNameProfile(): Promise<CustomNameProfile[]> {
+  const existing = await loadCustomNameProfiles();
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return existing;
+  try {
+    const raw = await chrome.storage.local.get(CUSTOM_NAME_PROFILES_SEEDED_KEY);
+    // eslint-disable-next-line security/detect-object-injection
+    if (raw[CUSTOM_NAME_PROFILES_SEEDED_KEY] === true) {
+      return existing;
+    }
+    if (existing.length > 0) {
+      await chrome.storage.local.set({ [CUSTOM_NAME_PROFILES_SEEDED_KEY]: true });
+      return existing;
+    }
+    const defaultProfile: CustomNameProfile = {
+      id: "default-vip-watchlist",
+      name: "Default Watchlist",
+      mode: "always",
+      schedule: null,
+      entries: [],
+      enabled: true,
+    };
+    const next = [defaultProfile];
+    await chrome.storage.local.set({
+      [CUSTOM_NAME_PROFILES_KEY]: next,
+      [CUSTOM_NAME_PROFILES_SEEDED_KEY]: true,
+    });
+    return next;
+  } catch {
+    return existing;
+  }
+}
+
+export async function loadProfileRunTimestamps(): Promise<Record<string, number>> {
+  try {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return {};
+    const raw = await chrome.storage.local.get(CUSTOM_NAME_PROFILES_LASTRUN_KEY);
+    // eslint-disable-next-line security/detect-object-injection
+    const map = raw[CUSTOM_NAME_PROFILES_LASTRUN_KEY];
+    return isRecord(map) ? (map as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function recordProfileRunTimestamps(profileIds: readonly string[], ts = Date.now()): Promise<void> {
+  if (profileIds.length === 0 || typeof chrome === "undefined" || !chrome.storage?.local) return;
+  try {
+    const existing = await loadProfileRunTimestamps();
+    const next: Record<string, number> = { ...existing };
+    for (const id of profileIds) {
+      // eslint-disable-next-line security/detect-object-injection
+      next[id] = ts;
+    }
+    await chrome.storage.local.set({ [CUSTOM_NAME_PROFILES_LASTRUN_KEY]: next });
+  } catch {
+    // Best effort
+  }
+}
+
 export async function upsertCustomNameProfile(profile: CustomNameProfile): Promise<CustomNameProfile[]> {
   const valid = parseCustomNameProfile(profile);
   if (!valid) throw new Error("Invalid custom name profile.");
@@ -193,7 +256,7 @@ export async function deleteCustomNameProfile(profileId: string): Promise<Custom
   return next;
 }
 
-export function isScheduleActive(schedule: ProfileSchedule | null, now: Date): boolean {
+export function isScheduleActive(schedule: ProfileSchedule | null, now: Date, lastRunAtMs?: number): boolean {
   if (!schedule || !schedule.enabled) return true;
   if (schedule.daysOfWeek && schedule.daysOfWeek.length > 0 && !schedule.daysOfWeek.includes(now.getDay())) {
     return false;
@@ -206,6 +269,15 @@ export function isScheduleActive(schedule: ProfileSchedule | null, now: Date): b
       // Overnight window (e.g. 22..6)
       if (hour < schedule.startHour && hour >= schedule.endHour) return false;
     }
+  }
+  if (
+    typeof schedule.intervalMinutes === "number" &&
+    schedule.intervalMinutes > 0 &&
+    typeof lastRunAtMs === "number" &&
+    Number.isFinite(lastRunAtMs) &&
+    now.getTime() - lastRunAtMs < schedule.intervalMinutes * 60_000
+  ) {
+    return false;
   }
   return true;
 }
@@ -264,7 +336,8 @@ export function evaluateProfilesForScan(
       });
       continue;
     }
-    if (!isScheduleActive(profile.schedule, now)) {
+    const lastRunAt = ctx.lastRunByProfile ? new Map(Object.entries(ctx.lastRunByProfile)).get(profile.id) : undefined;
+    if (!isScheduleActive(profile.schedule, now, lastRunAt)) {
       skipped.push({
         profileId: profile.id,
         profileName: profile.name,

@@ -1,8 +1,16 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import type { Finding, FindingCategory, Rect } from "../shared/types.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
-import { maskContext, maskValue } from "../content/detect.js";
+import type { CustomNameProfile } from "../shared/nameProfiles.js";
+import { detectCustomProfileEntries } from "../shared/nameProfiles.js";
+import { maskContext, maskValue, type RawMatch } from "../content/detect.js";
 import { detect } from "../content/detect.js";
+import { enrichAndBoostNames, isNameStructured, parseName } from "../content/detectors/nameParser.js";
+import {
+  detectTieredBareNames,
+  detectTextTableNames,
+  runFocusedNameScanPass,
+} from "../content/detectors/nameScanner.js";
 import type { OcrPageResult, OcrToken } from "./ocr.js";
 import { tokenSpans as computeTokenSpans, type TokenSpan } from "./offsets.js";
 import { mergeOverlappingRects, sortReadingOrder } from "./spatial.js";
@@ -102,6 +110,12 @@ function maskedContext(fullText: string, start: number, end: number): string {
   return maskContext(`${before} ${after}`.trim());
 }
 
+export interface OcrNameDetectionOptions {
+  customNameProfiles?: readonly CustomNameProfile[];
+  focusedNameScan?: boolean;
+  autoMaskSingleNames?: boolean;
+}
+
 /**
  * Run local detectors over OCR text and produce reviewable findings whose rects
  * are expressed in full-resolution page pixels (OCR coordinates == canvas px).
@@ -109,12 +123,62 @@ function maskedContext(fullText: string, start: number, end: number): string {
 export function findingsFromOcrPages(
   pages: OcrPageResult[],
   enabledCategories: FindingCategory[],
-  customPatterns?: CustomPattern[]
+  customPatterns?: CustomPattern[],
+  options?: OcrNameDetectionOptions
 ): Finding[] {
   const findings: Finding[] = [];
+  const activeProfiles = options?.customNameProfiles ?? [];
+  const nameCategoryEnabled = enabledCategories.includes("possible_name");
+  const focusedNameScan = options?.focusedNameScan === true;
+
   for (const page of pages) {
     const spans = tokenSpans(page.tokens);
-    const matches = detect(page.fullText, enabledCategories, customPatterns);
+    type AnnotatedMatch = RawMatch & { reviewOnly?: boolean; customIdPrefix?: boolean };
+    let matches: AnnotatedMatch[] = detect(page.fullText, enabledCategories, customPatterns);
+    const occupied: Array<{ start: number; end: number }> = matches.map((m) => ({ start: m.start, end: m.end }));
+    const overlapsOccupied = (s: number, e: number): boolean =>
+      occupied.some((o) => s < o.end && e > o.start);
+
+    if (activeProfiles.length > 0) {
+      const profileHits = detectCustomProfileEntries(page.fullText, activeProfiles);
+      for (const h of profileHits) {
+        if (overlapsOccupied(h.start, h.end)) continue;
+        matches.push({
+          ...h,
+          reviewOnly: h.entryAction === "review",
+        });
+        occupied.push({ start: h.start, end: h.end });
+      }
+    }
+
+    if (nameCategoryEnabled) {
+      const bareHits = detectTieredBareNames(page.fullText, {
+        strictMode: false,
+        existingSpans: occupied,
+      });
+      for (const h of bareHits) {
+        if (overlapsOccupied(h.start, h.end)) continue;
+        matches.push(h);
+        occupied.push({ start: h.start, end: h.end });
+      }
+      matches = enrichAndBoostNames(matches);
+    }
+
+    if (focusedNameScan) {
+      const pass = runFocusedNameScanPass(page.fullText, occupied, { activeProfiles });
+      for (const cand of pass.newCandidates) {
+        if (overlapsOccupied(cand.start, cand.end)) continue;
+        matches.push({ ...cand, reviewOnly: true, customIdPrefix: true });
+        occupied.push({ start: cand.start, end: cand.end });
+      }
+      const textTableHits = detectTextTableNames(page.fullText, occupied);
+      for (const tbl of textTableHits) {
+        if (overlapsOccupied(tbl.start, tbl.end)) continue;
+        matches.push({ ...tbl, reviewOnly: true, customIdPrefix: true });
+        occupied.push({ start: tbl.start, end: tbl.end });
+      }
+    }
+
     for (let i = 0; i < matches.length; i++) {
       // eslint-disable-next-line security/detect-object-injection
       const match = matches[i];
@@ -123,22 +187,30 @@ export function findingsFromOcrPages(
       const rects = rectsForSpans(covered);
       if (rects.length === 0) continue;
       const value = page.fullText.slice(match.start, match.end);
+      const parsedName =
+        match.parsedName ?? (match.category === "possible_name" ? parseName(value) : undefined);
+      const defaultSelected =
+        match.reviewOnly === true
+          ? false
+          : match.category !== "possible_name" ||
+            options?.autoMaskSingleNames === true ||
+            isNameStructured(parsedName);
       findings.push({
-        id: `doc:${page.pageIndex}:${i}`,
+        id: match.customIdPrefix
+          ? `doc:${page.pageIndex}:name_${i}`
+          : `doc:${page.pageIndex}:${i}`,
         category: match.category,
+        ...(match.entityType ? { entityType: match.entityType } : {}),
         confidence: match.confidence,
-        source: "local-rules",
+        source: match.category === "custom" ? "custom-pattern" : "local-rules",
         preview: maskValue(match.category, value),
         nodeId: `doc:${page.pageIndex}`,
         startOffset: match.start,
         endOffset: match.end,
         rects,
         contextPreview: maskedContext(page.fullText, match.start, match.end),
-        // Detected document values are selected by default so the studio opens
-        // with its redaction boxes already drawn and "Redact selected" enabled,
-        // matching the page-scan path. Attribute findings are the opposite case
-        // and stay unselected, since they are never maskable.
-        selected: true,
+        ...(parsedName ? { parsedName } : {}),
+        selected: defaultSelected,
       });
     }
   }

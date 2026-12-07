@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -125,7 +126,10 @@ describe("Item 5: Plain-Language Clause-Row Rule Builder", () => {
     expect(draft.plainLanguageSummary).toContain("SECRET-TAG-42");
     expect(runCustomPatterns("Contains SECRET-TAG-42 inside.", [draft])).toHaveLength(0);
 
-    const active = buildCustomPatternFromRuleSpec(spec, { activate: true });
+    const active = buildCustomPatternFromRuleSpec(spec, {
+      activate: true,
+      customTestText: "Contains SECRET-TAG-42 inside.",
+    });
     expect(active.enabled).toBe(true);
     expect(runCustomPatterns("Contains SECRET-TAG-42 inside.", [active])).toHaveLength(1);
   });
@@ -145,16 +149,31 @@ describe("Item 5: Plain-Language Clause-Row Rule Builder", () => {
   });
 });
 
-describe("Item 4: Decluttered Protection tab with progressive disclosure accordions", () => {
-  it("wraps secondary Protection sections in collapsed-by-default accordions with aria-expanded and compact summary bar", () => {
+describe("Item 4: Decluttered Protection tab (secondary panels moved to Settings)", () => {
+  it("keeps secondary Protection sections moved out of #tab-protection into Settings while preserving controls and compact status", () => {
     for (const rel of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
       const html = readFileSync(join(extRoot, rel), "utf8");
-      expect(html).toContain('id="protection-compact-summary"');
-      expect(html).toContain('id="dictionary-status-warning"');
-      expect(html).toContain('id="scan-for-names-btn"');
-      expect(html).toContain('<details id="protection-details-stats" class="protection-accordion" data-accordion-key="stats">');
-      expect(html).toContain('<details id="protection-details-tools" class="protection-accordion" data-accordion-key="tools">');
-      expect(html).toContain('aria-expanded="false"');
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const protectionTab = doc.getElementById("tab-protection");
+      const settingsProtection = doc.getElementById("settings-page-protection");
+      const settingsAbout = doc.getElementById("settings-page-about");
+
+      expect(protectionTab).toBeTruthy();
+      expect(doc.getElementById("protection-compact-summary")).toBeTruthy();
+      expect(doc.getElementById("dictionary-status-warning")).toBeTruthy();
+      expect(doc.getElementById("scan-for-names-btn")).toBeTruthy();
+
+      // Secondary panels must NOT live inside #tab-protection (removed, not merely wrapped in <details>)
+      expect(doc.getElementById("protection-details-stats")).toBeNull();
+      expect(doc.getElementById("protection-details-tools")).toBeNull();
+      expect(protectionTab?.querySelector("#tab-scan-status")).toBeNull();
+      expect(protectionTab?.querySelector("#quick-tools")).toBeNull();
+      expect(protectionTab?.querySelector("#protection-howto-card")).toBeNull();
+
+      // Moved cleanly into Settings views ("move, don't delete")
+      expect(settingsProtection?.querySelector("#quick-tools")).toBeTruthy();
+      expect(settingsAbout?.querySelector("#tab-scan-status")).toBeTruthy();
+      expect(settingsAbout?.querySelector("#protection-howto-card")).toBeTruthy();
     }
   });
 });

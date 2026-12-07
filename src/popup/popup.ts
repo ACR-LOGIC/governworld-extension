@@ -67,6 +67,7 @@ import {
   isSupportedOcrLanguageSelection,
 } from "../shared/ocrLanguages.js";
 import {
+  MAX_RULE_CLAUSES,
   OPERATOR_LABELS,
   RULE_BUILDER_TEMPLATES,
   RULE_FIELDS,
@@ -84,15 +85,18 @@ import {
 import { DICTIONARY_STATUS_STORAGE_KEY } from "../content/detectors/nameDictionaries.js";
 import {
   deleteCustomNameProfile,
+  ensureDefaultCustomNameProfile,
   loadCustomNameProfiles,
   upsertCustomNameProfile,
   type CustomNameProfile,
   type ProfileRunMode,
+  type ProfileSchedule,
 } from "../shared/nameProfiles.js";
 import {
   loadCommunityPackSources,
   removeCommunityPackSource,
   saveCommunityPackSource,
+  toHttpsOriginPattern,
   type CommunityPackSource,
 } from "../service-worker/communityPackService.js";
 import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
@@ -1481,6 +1485,11 @@ async function renderTabScanStatus(state: PopupState): Promise<void> {
         // this tab; the scan itself carries the tab id explicitly.
         void sendMessage({ type: "POPUP_PIN_TAB", requestId: requestId(), tabId: tab.tabId });
         void sendMessage({ type: "POPUP_SCAN", requestId: requestId(), mode, tabId: tab.tabId });
+        // Return to Protection tab if scanning from Settings -> About & Diagnostics
+        const protBtn = document.getElementById("tab-btn-protection") as HTMLButtonElement | null;
+        if (document.getElementById("tab-protection")?.hidden) {
+          protBtn?.click();
+        }
       });
       meta.appendChild(scanBtn);
     }
@@ -2365,6 +2374,12 @@ function startCount(fileKey: string, name: string, mimeType: string, kind: DocKi
   void sendDocMessage({ type: "POPUP_DOC_COUNT", requestId: reqId, fileKey, name, mimeType, kind });
 }
 
+function getSelectedProfileIdsFromBar(): string[] {
+  return [...document.querySelectorAll<HTMLInputElement>("#selected-profiles-bar input[type='checkbox']:checked")]
+    .map((el) => el.value)
+    .filter(Boolean);
+}
+
 /** Scan one window of the staged document. */
 function startPreview(pageOffset: number, totalPages?: number): void {
   const pending = pendingCountFile;
@@ -2378,6 +2393,7 @@ function startPreview(pageOffset: number, totalPages?: number): void {
   beginDocSession({ fileKey, name, mimeType, kind, degraded });
   const reqId = requestId();
   activeDocRequestId = reqId;
+  const selectedProfileIds = getSelectedProfileIdsFromBar();
   void sendDocMessage({
     type: "POPUP_DOC_PREVIEW",
     requestId: reqId,
@@ -2387,6 +2403,7 @@ function startPreview(pageOffset: number, totalPages?: number): void {
     kind,
     pageOffset,
     ...(totalPages !== undefined ? { totalPages } : {}),
+    ...(selectedProfileIds.length > 0 ? { selectedProfileIds } : {}),
   });
 }
 
@@ -3434,24 +3451,21 @@ export async function initPopup(): Promise<void> {
     protectionFooterLearnMore.rel = "noopener noreferrer";
   }
 
-  // Scan Complete banner "View Details →": findings exist — scroll to the
-  // findings list and focus Apply Masks; clean scan — scroll to Coverage,
-  // where the scan's scope is stated (there are no findings to show).
   document.getElementById("scan-banner-details-btn")?.addEventListener("click", () => {
     const banner = document.getElementById("scan-result-banner") as HTMLElement | null;
     const hasFindings = banner?.dataset.tone === "findings";
-    const target = hasFindings
-      ? document.getElementById("results-section")
-      : document.querySelector("#tab-scan-status .coverage-section");
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (hasFindings) {
+      const target = document.getElementById("results-section");
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
       document.getElementById("apply-masks-btn")?.focus({ preventScroll: true });
+    } else {
+      switchTab("settings");
+      switchSettingsPage("about");
+      document.getElementById("tab-scan-status")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   });
 
-  // Protection tool tiles are jump tiles, not duplicate controls.
-  // Paste Shield anchors the mode selector below; Page Masking jumps to the
-  // masking controls in Scan Findings; More Tools opens the overflow menu.
+  // Protection tool tiles (now housed in Settings -> Protection): jump cleanly.
   document.getElementById("tool-tile-paste-shield")?.addEventListener("click", () => {
     const selector = document.querySelector(".paste-mode-selector") as HTMLElement | null;
     selector?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -3461,13 +3475,12 @@ export async function initPopup(): Promise<void> {
     });
   });
   document.getElementById("tool-tile-page-masking")?.addEventListener("click", () => {
+    switchTab("protection");
     const resultsSection = document.getElementById("results-section") as HTMLElement | null;
     if (resultsSection && !resultsSection.hidden) {
       resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
       document.getElementById("apply-masks-btn")?.focus({ preventScroll: true });
     } else {
-      // No findings to mask yet: point at the scan itself instead of an
-      // empty, hidden findings section.
       const scanBtn = document.getElementById("scan-btn") as HTMLButtonElement | null;
       scanBtn?.scrollIntoView({ behavior: "smooth", block: "center" });
       scanBtn?.focus({ preventScroll: true });
@@ -3806,6 +3819,24 @@ export async function initPopup(): Promise<void> {
   toolDrawBox?.addEventListener("click", () => {
     currentStudioTool = "draw";
     toolDrawBox.classList.add("tool-btn--active");
+  });
+
+  const docScanNamesBtn = document.getElementById("doc-scan-names-btn") as HTMLButtonElement | null;
+  docScanNamesBtn?.addEventListener("click", () => {
+    if (!lastDoc || !lastDoc.docId) {
+      setDocStatus("Preview a document first before scanning for additional names.", true);
+      return;
+    }
+    showDocProgress();
+    const pText = document.getElementById("doc-progress-text");
+    if (pText) pText.textContent = "Scanning document for additional names…";
+    const selectedProfileIds = getSelectedProfileIdsFromBar();
+    void sendDocMessage({
+      type: "POPUP_DOC_SCAN_NAMES",
+      requestId: requestId(),
+      docId: lastDoc.docId,
+      ...(selectedProfileIds.length > 0 ? { selectedProfileIds } : {}),
+    });
   });
 
   toolSaveLocationRule?.addEventListener("click", () => {
@@ -5239,15 +5270,11 @@ export async function initPopup(): Promise<void> {
     })();
   }
 
-  // Clicking the compact coverage badge expands Stats & Coverage Details (Items 4 & 6)
+  // Clicking the compact coverage badge opens Stats & Coverage Details in Settings -> About & Diagnostics
   document.getElementById("protection-compact-coverage")?.addEventListener("click", () => {
-    const detailsEl = document.getElementById("protection-details-stats") as HTMLDetailsElement | null;
-    if (detailsEl) {
-      detailsEl.open = true;
-      const sum = detailsEl.querySelector("summary");
-      if (sum) sum.setAttribute("aria-expanded", "true");
-      detailsEl.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-    }
+    switchTab("settings");
+    switchSettingsPage("about");
+    document.getElementById("tab-scan-status")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 
   // Focused second pass: "Scan for Names" button + candidate review list with promote (Item 2)
@@ -5272,6 +5299,7 @@ export async function initPopup(): Promise<void> {
           | {
               ok?: boolean;
               candidates?: Array<{
+                candidateId?: string;
                 value: string;
                 tier: number;
                 confidence: number;
@@ -5316,7 +5344,10 @@ export async function initPopup(): Promise<void> {
               const meta = document.createElement("div");
               meta.className = "name-review-item__meta";
               const title = document.createElement("strong");
-              title.textContent = `${cand.value} · Tier ${cand.tier}`;
+              title.textContent =
+                cand.source === "table-cell"
+                  ? `${cand.value} · Table cell`
+                  : `${cand.value} · Tier ${cand.tier}`;
               meta.appendChild(title);
               if (cand.contextSnippet) {
                 const ctx = document.createElement("span");
@@ -5336,6 +5367,7 @@ export async function initPopup(): Promise<void> {
                       targetTabId,
                       {
                         type: "PROMOTE_NAME_CANDIDATE",
+                        ...(cand.candidateId ? { candidateId: cand.candidateId } : {}),
                         start: cand.start,
                         end: cand.end,
                         confidence: cand.confidence,
@@ -5364,18 +5396,70 @@ export async function initPopup(): Promise<void> {
     })();
   });
 
-  // ---------- Item 2: Local-Only Custom Name Profiles UI + only-if-selected scan-target chips ----------
+  // ---------- Item 2: Local-Only Custom Name Profiles UI + schedule + toggle + default seed ----------
   const selectedProfilesBar = document.getElementById("selected-profiles-bar");
   const npNameInput = document.getElementById("np-name-input") as HTMLInputElement | null;
   const npModeSelect = document.getElementById("np-mode-select") as HTMLSelectElement | null;
   const npEntriesInput = document.getElementById("np-entries-input") as HTMLTextAreaElement | null;
   const npUrlTriggerInput = document.getElementById("np-url-trigger-input") as HTMLInputElement | null;
+  const npEnabledToggle = document.getElementById("np-enabled-toggle") as HTMLInputElement | null;
+  const npScheduleEnabled = document.getElementById("np-schedule-enabled") as HTMLInputElement | null;
+  const npScheduleFields = document.getElementById("np-schedule-fields");
+  const npStartHour = document.getElementById("np-start-hour") as HTMLInputElement | null;
+  const npEndHour = document.getElementById("np-end-hour") as HTMLInputElement | null;
+  const npIntervalMins = document.getElementById("np-interval-mins") as HTMLInputElement | null;
   const npSaveBtn = document.getElementById("np-save-btn") as HTMLButtonElement | null;
+  const npCancelEditBtn = document.getElementById("np-cancel-edit-btn") as HTMLButtonElement | null;
   const npStatusEl = document.getElementById("np-status");
   const npListEl = document.getElementById("np-list");
+  let editingProfileId: string | null = null;
+  let didSeedDefaultProfile = false;
+
+  npScheduleEnabled?.addEventListener("change", () => {
+    if (npScheduleFields) npScheduleFields.hidden = !npScheduleEnabled.checked;
+  });
+
+  function resetProfileForm(): void {
+    editingProfileId = null;
+    if (npNameInput) npNameInput.value = "";
+    if (npEntriesInput) npEntriesInput.value = "";
+    if (npUrlTriggerInput) npUrlTriggerInput.value = "";
+    if (npModeSelect) npModeSelect.value = "always";
+    if (npEnabledToggle) npEnabledToggle.checked = true;
+    if (npScheduleEnabled) npScheduleEnabled.checked = false;
+    if (npScheduleFields) npScheduleFields.hidden = true;
+    if (npStartHour) npStartHour.value = "9";
+    if (npEndHour) npEndHour.value = "17";
+    if (npIntervalMins) npIntervalMins.value = "0";
+    for (const cb of Array.from(document.querySelectorAll<HTMLInputElement>(".np-day-cb"))) {
+      const d = Number(cb.dataset.day);
+      cb.checked = d >= 1 && d <= 5;
+    }
+    if (npSaveBtn) npSaveBtn.textContent = "Save Profile";
+    if (npCancelEditBtn) npCancelEditBtn.hidden = true;
+  }
+
+  npCancelEditBtn?.addEventListener("click", () => {
+    resetProfileForm();
+  });
+
+  function formatScheduleSummary(s: ProfileSchedule | null): string {
+    if (!s || !s.enabled) return "";
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    // eslint-disable-next-line security/detect-object-injection
+    const daysText = s.daysOfWeek && s.daysOfWeek.length > 0 ? s.daysOfWeek.map((d) => dayNames[d] ?? "").filter(Boolean).join("/") : "Daily";
+    const hoursText = s.startHour !== undefined && s.endHour !== undefined ? `${s.startHour}:00–${s.endHour}:00` : "";
+    const intText = s.intervalMinutes ? `every ${s.intervalMinutes}m` : "";
+    const parts = [daysText, hoursText, intText].filter(Boolean);
+    return parts.length > 0 ? ` · ${parts.join(" ")}` : " · Scheduled";
+  }
 
   async function renderCustomNameProfilesUi(): Promise<void> {
-    const profiles = await loadCustomNameProfiles();
+    const profiles = didSeedDefaultProfile
+      ? await loadCustomNameProfiles()
+      : await ensureDefaultCustomNameProfile();
+    didSeedDefaultProfile = true;
+
     if (selectedProfilesBar) {
       const selectable = profiles.filter((p) => p.enabled && p.mode === "only-if-selected");
       selectedProfilesBar.replaceChildren();
@@ -5404,22 +5488,73 @@ export async function initPopup(): Promise<void> {
         const meta = document.createElement("div");
         meta.className = "name-review-item__meta";
         const title = document.createElement("strong");
-        title.textContent = `${p.name} (${p.mode})`;
+        title.textContent = `${p.name} (${p.mode})${p.enabled ? "" : " · Paused"}`;
         const detail = document.createElement("span");
         detail.className = "footnote";
-        detail.textContent = `${p.entries.length} entr${p.entries.length === 1 ? "y" : "ies"}`;
+        detail.textContent = `${p.entries.length} entr${p.entries.length === 1 ? "y" : "ies"}${formatScheduleSummary(p.schedule)}`;
         meta.append(title, detail);
+
+        const controls = document.createElement("div");
+        controls.style.display = "flex";
+        controls.style.alignItems = "center";
+        controls.style.gap = "6px";
+
+        const toggleLabel = document.createElement("label");
+        toggleLabel.className = "np-toggle-label";
+        const enableCb = document.createElement("input");
+        enableCb.type = "checkbox";
+        enableCb.checked = p.enabled;
+        enableCb.setAttribute("aria-label", `Enable ${p.name}`);
+        enableCb.addEventListener("change", () => {
+          void (async () => {
+            await upsertCustomNameProfile({ ...p, enabled: enableCb.checked });
+            await renderCustomNameProfilesUi();
+          })();
+        });
+        const enableSpan = document.createElement("span");
+        enableSpan.textContent = p.enabled ? "On" : "Off";
+        toggleLabel.append(enableCb, enableSpan);
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn btn--ghost btn--sm";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", () => {
+          editingProfileId = p.id;
+          if (npNameInput) npNameInput.value = p.name;
+          if (npModeSelect) npModeSelect.value = p.mode;
+          if (npEntriesInput) npEntriesInput.value = p.entries.map((e) => e.value).join(", ");
+          if (npUrlTriggerInput) npUrlTriggerInput.value = p.trigger?.urlPatterns?.join(", ") ?? "";
+          if (npEnabledToggle) npEnabledToggle.checked = p.enabled;
+          const sched = p.schedule;
+          if (npScheduleEnabled) npScheduleEnabled.checked = Boolean(sched?.enabled);
+          if (npScheduleFields) npScheduleFields.hidden = !Boolean(sched?.enabled);
+          if (npStartHour) npStartHour.value = String(sched?.startHour ?? 9);
+          if (npEndHour) npEndHour.value = String(sched?.endHour ?? 17);
+          if (npIntervalMins) npIntervalMins.value = String(sched?.intervalMinutes ?? 0);
+          const activeDays = new Set(sched?.daysOfWeek ?? [1, 2, 3, 4, 5]);
+          for (const cb of Array.from(document.querySelectorAll<HTMLInputElement>(".np-day-cb"))) {
+            const d = Number(cb.dataset.day);
+            cb.checked = activeDays.has(d);
+          }
+          if (npSaveBtn) npSaveBtn.textContent = "Update Profile";
+          if (npCancelEditBtn) npCancelEditBtn.hidden = false;
+        });
+
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "btn btn--ghost btn--sm";
         delBtn.textContent = "Delete";
         delBtn.addEventListener("click", () => {
           void (async () => {
+            if (editingProfileId === p.id) resetProfileForm();
             await deleteCustomNameProfile(p.id);
             await renderCustomNameProfilesUi();
           })();
         });
-        li.append(meta, delBtn);
+
+        controls.append(toggleLabel, editBtn, delBtn);
+        li.append(meta, controls);
         npListEl.appendChild(li);
       }
     }
@@ -5433,27 +5568,45 @@ export async function initPopup(): Promise<void> {
         .split(/[\r\n,]+/)
         .map((s) => s.trim())
         .filter((s) => s.length >= 2);
-      const urlPat = (npUrlTriggerInput?.value ?? "").trim();
-      if (!name || rawEntries.length === 0) {
+      const urlPatterns = (npUrlTriggerInput?.value ?? "")
+        .split(/[\r\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (!name || (!editingProfileId && rawEntries.length === 0)) {
         if (npStatusEl) {
           npStatusEl.textContent = "Enter a profile name and at least one name/term.";
           npStatusEl.hidden = false;
         }
         return;
       }
+      let schedule: ProfileSchedule | null = null;
+      if (npScheduleEnabled?.checked) {
+        const selectedDays = Array.from(document.querySelectorAll<HTMLInputElement>(".np-day-cb"))
+          .filter((cb) => cb.checked)
+          .map((cb) => Number(cb.dataset.day))
+          .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+        const startHourRaw = Number(npStartHour?.value ?? 9);
+        const endHourRaw = Number(npEndHour?.value ?? 17);
+        const intervalRaw = Number(npIntervalMins?.value ?? 0);
+        schedule = {
+          enabled: true,
+          ...(selectedDays.length > 0 ? { daysOfWeek: selectedDays } : {}),
+          ...(Number.isFinite(startHourRaw) ? { startHour: Math.min(23, Math.max(0, Math.floor(startHourRaw))) } : {}),
+          ...(Number.isFinite(endHourRaw) ? { endHour: Math.min(24, Math.max(1, Math.floor(endHourRaw))) } : {}),
+          ...(Number.isFinite(intervalRaw) && intervalRaw >= 1 ? { intervalMinutes: Math.floor(intervalRaw) } : {}),
+        };
+      }
       const profile: CustomNameProfile = {
-        id: `np_${Date.now().toString(36)}`,
+        id: editingProfileId ?? `np_${Date.now().toString(36)}`,
         name,
         mode,
-        schedule: null,
-        ...(urlPat ? { trigger: { urlPatterns: [urlPat] } } : {}),
+        schedule,
+        ...(urlPatterns.length > 0 ? { trigger: { urlPatterns } } : {}),
         entries: rawEntries.map((value) => ({ value, type: "person", action: "mask" })),
-        enabled: true,
+        enabled: npEnabledToggle ? npEnabledToggle.checked : true,
       };
       await upsertCustomNameProfile(profile);
-      if (npNameInput) npNameInput.value = "";
-      if (npEntriesInput) npEntriesInput.value = "";
-      if (npUrlTriggerInput) npUrlTriggerInput.value = "";
+      resetProfileForm();
       if (npStatusEl) {
         npStatusEl.textContent = `Saved local profile "${profile.name}" (${profile.mode}).`;
         npStatusEl.hidden = false;
@@ -5463,7 +5616,7 @@ export async function initPopup(): Promise<void> {
   });
   void renderCustomNameProfilesUi();
 
-  // ---------- Item 8: Opt-In Signed Community Pack Sources UI ----------
+  // ---------- Item 8: Opt-In Signed Community Pack Sources UI (with synchronous MV3 host permission request) ----------
   const csNameInput = document.getElementById("cs-name-input") as HTMLInputElement | null;
   const csUrlInput = document.getElementById("cs-url-input") as HTMLInputElement | null;
   const csKeyIdInput = document.getElementById("cs-keyid-input") as HTMLInputElement | null;
@@ -5472,10 +5625,12 @@ export async function initPopup(): Promise<void> {
   const csSyncBtn = document.getElementById("cs-sync-btn") as HTMLButtonElement | null;
   const csStatusEl = document.getElementById("cs-status");
   const csListEl = document.getElementById("cs-list");
+  let cachedCommunitySources: CommunityPackSource[] = [];
 
   async function renderCommunitySourcesUi(): Promise<void> {
-    if (!csListEl) return;
     const sources = await loadCommunityPackSources();
+    cachedCommunitySources = sources;
+    if (!csListEl) return;
     csListEl.replaceChildren();
     for (const s of sources) {
       const li = document.createElement("li");
@@ -5486,8 +5641,66 @@ export async function initPopup(): Promise<void> {
       title.textContent = `${s.name} · signer ${s.rotatedKeyId ?? s.keyId}`;
       const detail = document.createElement("span");
       detail.className = "footnote";
-      detail.textContent = s.manifestUrl;
+      detail.textContent = s.lastError ? `${s.manifestUrl} — ${s.lastError}` : s.manifestUrl;
       meta.append(title, detail);
+
+      const actions = document.createElement("div");
+      actions.style.display = "flex";
+      actions.style.gap = "6px";
+      actions.style.alignItems = "center";
+
+      const requiredOrigins = [
+        ...new Set(
+          [toHttpsOriginPattern(s.manifestUrl), s.missingOriginPermission ?? null].filter(
+            (x): x is string => Boolean(x)
+          )
+        ),
+      ];
+      const grantBtn = document.createElement("button");
+      grantBtn.type = "button";
+      grantBtn.className = "btn btn--primary btn--sm";
+      grantBtn.textContent = "Grant Access & Sync";
+      grantBtn.hidden = !s.missingOriginPermission;
+      if (
+        !s.missingOriginPermission &&
+        requiredOrigins.length > 0 &&
+        typeof chrome !== "undefined" &&
+        typeof chrome.permissions?.contains === "function"
+      ) {
+        void (async () => {
+          const ok = await chrome.permissions.contains({ origins: requiredOrigins }).catch(() => true);
+          if (!ok) grantBtn.hidden = false;
+        })();
+      }
+      grantBtn.addEventListener("click", () => {
+        // Call chrome.permissions.request SYNCHRONOUSLY before any await (MV3 user gesture invariant)
+        const permPromise =
+          requiredOrigins.length > 0 &&
+          typeof chrome !== "undefined" &&
+          typeof chrome.permissions?.request === "function"
+            ? chrome.permissions.request({ origins: requiredOrigins }).catch(() => false)
+            : Promise.resolve(true);
+        void (async () => {
+          const granted = await permPromise;
+          if (!granted) {
+            if (csStatusEl) {
+              csStatusEl.textContent = `Host access to ${requiredOrigins.join(", ")} was not granted.`;
+              csStatusEl.hidden = false;
+            }
+            return;
+          }
+          if (csStatusEl) {
+            csStatusEl.textContent = `Checking feed "${s.name}"…`;
+            csStatusEl.hidden = false;
+          }
+          await chrome.runtime?.sendMessage?.({
+            type: "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
+            requestId: requestId(),
+          }).catch(() => undefined);
+          await renderCommunitySourcesUi();
+        })();
+      });
+
       const rmBtn = document.createElement("button");
       rmBtn.type = "button";
       rmBtn.className = "btn btn--ghost btn--sm";
@@ -5498,25 +5711,35 @@ export async function initPopup(): Promise<void> {
           await renderCommunitySourcesUi();
         })();
       });
-      li.append(meta, rmBtn);
+      actions.append(grantBtn, rmBtn);
+      li.append(meta, actions);
       csListEl.appendChild(li);
     }
   }
 
   csSaveBtn?.addEventListener("click", () => {
+    const manifestUrlRaw = (csUrlInput?.value ?? "").trim();
+    const originPattern = toHttpsOriginPattern(manifestUrlRaw);
+    // Synchronously request optional host permission inside user gesture BEFORE any await
+    const permPromise =
+      originPattern && typeof chrome !== "undefined" && typeof chrome.permissions?.request === "function"
+        ? chrome.permissions.request({ origins: [originPattern] }).catch(() => false)
+        : Promise.resolve(true);
+
     void (async () => {
       const name = (csNameInput?.value ?? "").trim();
-      const manifestUrl = (csUrlInput?.value ?? "").trim();
+      const manifestUrl = manifestUrlRaw;
       const keyId = (csKeyIdInput?.value ?? "").trim();
       const jwkRaw = (csJwkInput?.value ?? "").trim();
       try {
-        if (!name || !manifestUrl.startsWith("https://") || !keyId || !jwkRaw) {
+        if (!name || !manifestUrl.startsWith("https://") || !originPattern || !keyId || !jwkRaw) {
           throw new Error("Provide feed name, HTTPS manifest URL, signer key ID, and pinned JWK.");
         }
         const parsedJwk = JSON.parse(jwkRaw) as JsonWebKey;
         if (!parsedJwk || typeof parsedJwk !== "object" || typeof parsedJwk.kty !== "string") {
           throw new Error("Pinned public key must be a valid JWK JSON object.");
         }
+        const granted = await permPromise;
         const source: CommunityPackSource = {
           id: `cs_${Date.now().toString(36)}`,
           name,
@@ -5524,6 +5747,7 @@ export async function initPopup(): Promise<void> {
           pinnedPublicKeyJwk: parsedJwk,
           keyId,
           enabled: true,
+          ...(!granted ? { missingOriginPermission: originPattern, lastError: `Host permission denied for ${originPattern}` } : {}),
         };
         await saveCommunityPackSource(source);
         if (csNameInput) csNameInput.value = "";
@@ -5531,7 +5755,9 @@ export async function initPopup(): Promise<void> {
         if (csKeyIdInput) csKeyIdInput.value = "";
         if (csJwkInput) csJwkInput.value = "";
         if (csStatusEl) {
-          csStatusEl.textContent = `Pinned feed "${source.name}" (signer ${source.keyId}).`;
+          csStatusEl.textContent = granted
+            ? `Pinned feed "${source.name}" (signer ${source.keyId}) with site access granted.`
+            : `Pinned feed "${source.name}", but site access for ${originPattern} was not granted yet. Click Grant Access & Sync when ready.`;
           csStatusEl.hidden = false;
         }
         await renderCommunitySourcesUi();
@@ -5545,14 +5771,37 @@ export async function initPopup(): Promise<void> {
   });
 
   csSyncBtn?.addEventListener("click", () => {
+    // Request host permissions SYNCHRONOUSLY for all enabled feeds before awaiting
+    const allOrigins = [
+      ...new Set(
+        cachedCommunitySources
+          .filter((s) => s.enabled !== false)
+          .flatMap((s) => [toHttpsOriginPattern(s.manifestUrl), s.missingOriginPermission ?? null])
+          .filter((x): x is string => Boolean(x))
+      ),
+    ];
+    const permPromise =
+      allOrigins.length > 0 &&
+      typeof chrome !== "undefined" &&
+      typeof chrome.permissions?.request === "function"
+        ? chrome.permissions.request({ origins: allOrigins }).catch(() => false)
+        : Promise.resolve(true);
+
     if (csStatusEl) {
       csStatusEl.textContent = "Checking signed community feeds…";
       csStatusEl.hidden = false;
     }
-    void chrome.runtime?.sendMessage?.({
-      type: "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
-      requestId: requestId(),
-    }).catch(() => undefined);
+    void (async () => {
+      const granted = await permPromise;
+      if (!granted && allOrigins.length > 0 && csStatusEl) {
+        csStatusEl.textContent = `Host access denied for ${allOrigins.join(", ")} — feeds without permission will be skipped.`;
+      }
+      await chrome.runtime?.sendMessage?.({
+        type: "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
+        requestId: requestId(),
+      }).catch(() => undefined);
+      await renderCommunitySourcesUi();
+    })();
   });
   void renderCommunitySourcesUi();
 
@@ -5586,18 +5835,38 @@ export async function initPopup(): Promise<void> {
   let rbPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   let cachedExistingCustomPatterns: CustomPattern[] = [];
 
+  function getRuleBuilderPageSamples(): string[] {
+    if (!lastState?.findings?.length) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const f of lastState.findings) {
+      const ctx = f.contextPreview?.trim();
+      if (!ctx || seen.has(ctx)) continue;
+      seen.add(ctx);
+      out.push(ctx);
+      if (out.length >= 12) break;
+    }
+    return out;
+  }
+
   function renderRuleBuilderPreviewNow(): void {
     const preview = evaluateRulePreview(rbSpec, {
       customTestText: rbCustomTestInput?.value ?? "",
+      pageSamples: getRuleBuilderPageSamples(),
       existingPatterns: cachedExistingCustomPatterns,
     });
 
     if (rbSentencePreview) rbSentencePreview.textContent = preview.compiled.sentence;
     if (rbLiveCount) rbLiveCount.textContent = `${preview.liveMatchCount} match${preview.liveMatchCount === 1 ? "" : "es"}`;
+    if (rbAddClauseBtn) rbAddClauseBtn.disabled = rbSpec.clauses.length >= MAX_RULE_CLAUSES;
 
     if (rbMissingMsg) {
       if (preview.compiled.missing.length > 0) {
         rbMissingMsg.textContent = preview.compiled.missing.join(" ");
+        rbMissingMsg.hidden = false;
+      } else if (preview.compiled.valid && !preview.canActivate) {
+        rbMissingMsg.textContent =
+          "No matches found in sample text yet — paste a real example in \"Test with your own text\" below to enable, or Save as Draft.";
         rbMissingMsg.hidden = false;
       } else {
         rbMissingMsg.textContent = "";
@@ -5771,7 +6040,11 @@ export async function initPopup(): Promise<void> {
 
   async function saveRuleBuilderSpec(activate: boolean): Promise<void> {
     try {
-      const pattern = buildCustomPatternFromRuleSpec(rbSpec, { activate });
+      const pattern = buildCustomPatternFromRuleSpec(rbSpec, {
+        activate,
+        customTestText: rbCustomTestInput?.value ?? "",
+        pageSamples: getRuleBuilderPageSamples(),
+      });
       await saveCustomPattern(pattern);
       cachedExistingCustomPatterns = await loadCustomPatterns();
       void chrome.runtime?.sendMessage?.({
@@ -5800,6 +6073,7 @@ export async function initPopup(): Promise<void> {
     renderRuleBuilderPreviewNow();
   });
   rbAddClauseBtn?.addEventListener("click", () => {
+    if (rbSpec.clauses.length >= MAX_RULE_CLAUSES) return;
     rbNextClauseId += 1;
     const nextClause: RuleClause = {
       id: `c_${rbNextClauseId}`,
@@ -6620,7 +6894,8 @@ export async function initPopup(): Promise<void> {
   }
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
-    chrome.runtime.onMessage.addListener(async (raw: unknown) => {
+    chrome.runtime.onMessage.addListener((raw: unknown) => {
+      void (async () => {
     const validation = validateMessage(raw);
     if (!validation.ok) return;
     const message = validation.message;
@@ -6844,6 +7119,15 @@ export async function initPopup(): Promise<void> {
       } else if (lastDoc.docId ? message.docId !== lastDoc.docId : message.fileKey !== lastDoc.fileKey) {
         return;
       }
+      const previousChecked =
+        lastDoc && typeof message.addedNameCandidates === "number"
+          ? new Set(selectedDocFindingIds)
+          : null;
+      const previousKnownIds =
+        lastDoc && typeof message.addedNameCandidates === "number"
+          ? new Set(lastDoc.pages.flatMap((p) => p.findings.map((f) => f.id)))
+          : null;
+
       const doc = lastDoc;
       doc.docId = message.docId;
       doc.name = message.name;
@@ -6858,22 +7142,39 @@ export async function initPopup(): Promise<void> {
       doc.pageOffset = message.pageOffset ?? 0;
       doc.truncated = message.truncated === true;
       renderDoc(doc);
+      if (previousChecked && previousKnownIds) {
+        for (const page of doc.pages) {
+          for (const f of page.findings) {
+            if (previousKnownIds.has(f.id)) {
+              const wasChecked = previousChecked.has(f.id);
+              f.selected = wasChecked;
+              if (wasChecked) selectedDocFindingIds.add(f.id);
+              else selectedDocFindingIds.delete(f.id);
+            }
+          }
+        }
+        renderDocFindings();
+        redrawAllOverlays();
+      }
       // F1: a fresh restore means the popup was reloaded with an active
       // document session. The markup default is the Protection tab, which
       // would leave the restored studio hidden inside the hidden Document
       // panel; land on Document so the redaction controls are reachable.
       if (isFreshRestore) switchTab("document");
       void refreshStagedStorageAudit();
-  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
+      void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
       const found = message.pages.reduce((n, p) => n + p.findings.length, 0);
-      // The preview is finished, so the progress row must stay down. Calling
-      // renderDocStage() unconditionally re-showed it with "Processing
-      // document..." next to a Cancel button, leaving a spinner running forever
-      // on an already-processed document. The studio itself now carries the
-      // result (page count, per-page findings, and the findings badge).
+      // The preview is finished, so the progress row must stay down.
       hideDocProgress();
       const hasLowOcrConfidence = message.pages.some((p) => p.lowOcrConfidence === true);
-      if (found === 0) {
+      if (typeof message.addedNameCandidates === "number") {
+        setDocStatus(
+          message.addedNameCandidates > 0
+            ? `Scan for Names found ${message.addedNameCandidates} additional name candidate${message.addedNameCandidates === 1 ? "" : "s"} for review.`
+            : "Scan for Names found no additional name candidates.",
+          false
+        );
+      } else if (found === 0) {
         if (hasLowOcrConfidence) {
           setDocStatus(
             "Scan uncertain — low OCR confidence on one or more pages; review manually before sharing.",
@@ -6955,6 +7256,13 @@ export async function initPopup(): Promise<void> {
             const finalOutcome = delivered ? true : await deliverViaAnchor();
             setTimeout(() => URL.revokeObjectURL(url), 60_000);
             reportDelivery(finalOutcome);
+            if (finalOutcome && message.pendingCopyId) {
+              void sendMessage({
+                type: "POPUP_CONFIRM_FALLBACK_DOWNLOAD",
+                requestId: requestId(),
+                copyId: message.pendingCopyId,
+              });
+            }
           })();
 
           const current = await loadSettings();
@@ -6986,9 +7294,11 @@ export async function initPopup(): Promise<void> {
           lastPrintFileKey = null;
         }
       }
-      clearDocUi({ keepRedacted: Boolean(message.printFileKey) });
+      // Keep the staged original and #doc-workspace intact after redaction so
+      // users can undo, toggle boxes, or re-redact even while saveAs is open
+      // (only "Start Over" / Cancel / Discard tears down the workspace).
       void refreshStagedStorageAudit();
-  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
+      void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
       return;
     }
     if (message.type === "POPUP_DOC_STATUS") {
@@ -7202,6 +7512,7 @@ export async function initPopup(): Promise<void> {
       }
       return;
     }
+      })();
     });
   }
 
