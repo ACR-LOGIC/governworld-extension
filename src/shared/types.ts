@@ -260,7 +260,8 @@ export type PopupMessage =
   | { type: "POPUP_CLEAR_DATA"; requestId: string; tabId?: number }
   | { type: "POPUP_GET_STATE"; requestId: string; tabId?: number }
   | { type: "POPUP_SET_MODE"; requestId: string; mode: ScanMode }
-  | { type: "POPUP_DOC_PREVIEW"; requestId: string; fileKey: string; name: string; mimeType: string; kind: DocKind; pageOffset?: number; totalPages?: number }
+  | { type: "POPUP_DOC_PREVIEW"; requestId: string; fileKey: string; name: string; mimeType: string; kind: DocKind; pageOffset?: number; totalPages?: number; selectedProfileIds?: string[] }
+  | { type: "POPUP_DOC_SCAN_NAMES"; requestId: string; docId?: string; selectedProfileIds?: string[] }
   /**
    * Count a document's pages before scanning it, so the popup can disclose its
    * real length and ask which window to scan. Renders and detects nothing.
@@ -280,6 +281,7 @@ export type PopupMessage =
   | { type: "POPUP_PENDING_DOWNLOAD_RETRY"; requestId: string; copyId: string }
   | { type: "POPUP_PENDING_DOWNLOAD_CANCEL"; requestId: string; copyId: string }
   | { type: "POPUP_PENDING_DOWNLOAD_DISCARD"; requestId: string; copyId: string }
+  | { type: "POPUP_CONFIRM_FALLBACK_DOWNLOAD"; requestId: string; copyId: string }
   /**
    * Opens the read-only print/PDF view for an already-redacted document. The
    * fileKey names a manifest in the shared store; the page loads the page
@@ -566,6 +568,7 @@ export type PopupFromWorker =
        * popup then makes no claim about the text it did not read.
        */
       truncated?: boolean;
+      addedNameCandidates?: number;
       error?: { code: string; userMessage: string };
     }
   | {
@@ -597,6 +600,8 @@ export type PopupFromWorker =
        * runtime size budget. Absent means the print view is unavailable.
        */
       printFileKey?: string;
+      /** Pending durable redacted download record id when managed by redactedDownloads. */
+      pendingCopyId?: string;
     }
   | {
       type: "POPUP_DOC_STATUS";
@@ -798,6 +803,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_GET_STATE",
   "POPUP_SET_MODE",
   "POPUP_DOC_PREVIEW",
+  "POPUP_DOC_SCAN_NAMES",
   "POPUP_DOC_COUNT",
   "POPUP_DOC_COUNT_RESULT",
   "POPUP_DOC_REDACT",
@@ -899,6 +905,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_PENDING_DOWNLOAD_RETRY",
   "POPUP_PENDING_DOWNLOAD_CANCEL",
   "POPUP_PENDING_DOWNLOAD_DISCARD",
+  "POPUP_CONFIRM_FALLBACK_DOWNLOAD",
   "POPUP_PENDING_DOWNLOADS_STATE",
 ]);
 

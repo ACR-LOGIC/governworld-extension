@@ -503,3 +503,95 @@ export function runFocusedNameScanPass(
     dictionaryReady: isNameDictionariesLoaded(),
   };
 }
+
+/**
+ * Text-layout columnar table name detector for PDF/DOCX/OCR flat text
+ * (where no HTML <table> DOM exists). Finds header lines containing a
+ * name-label column separated by pipes, tabs, or 2+ spaces and emits
+ * candidate values aligned to that column on subsequent rows.
+ */
+export function detectTextTableNames(
+  text: string,
+  existingSpans: ReadonlyArray<{ start: number; end: number }> = []
+): TieredNameMatch[] {
+  if (!text) return [];
+  const results: TieredNameMatch[] = [];
+  const occupied: Array<{ start: number; end: number }> = [...existingSpans];
+
+  const lines: Array<{ raw: string; start: number }> = [];
+  let offset = 0;
+  for (const part of text.split("\n")) {
+    lines.push({ raw: part, start: offset });
+    offset += part.length + 1;
+  }
+
+  const splitCols = (line: string): Array<{ text: string; offset: number }> => {
+    const hasPipeOrTab = /[|\t]/.test(line);
+    const sepRe = hasPipeOrTab ? /[|\t]+/g : /\s{2,}/g;
+    const cols: Array<{ text: string; offset: number }> = [];
+    let lastIdx = 0;
+    for (const m of line.matchAll(sepRe)) {
+      const seg = line.slice(lastIdx, m.index);
+      const trimmed = seg.trim();
+      if (trimmed) {
+        const leading = seg.indexOf(trimmed);
+        cols.push({ text: trimmed, offset: lastIdx + leading });
+      }
+      lastIdx = m.index + m[0].length;
+    }
+    const tail = line.slice(lastIdx);
+    const tailTrim = tail.trim();
+    if (tailTrim) {
+      cols.push({ text: tailTrim, offset: lastIdx + tail.indexOf(tailTrim) });
+    }
+    return cols;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    // eslint-disable-next-line security/detect-object-injection
+    const headerCols = splitCols(lines[i].raw);
+    if (headerCols.length < 2) continue;
+    const nameColIndices: number[] = [];
+    for (let c = 0; c < headerCols.length; c++) {
+      // eslint-disable-next-line security/detect-object-injection
+      if (TABLE_LABEL_CELL_RE.test(headerCols[c].text)) nameColIndices.push(c);
+    }
+    if (nameColIndices.length === 0) continue;
+
+    for (let r = i + 1; r < lines.length; r++) {
+      // eslint-disable-next-line security/detect-object-injection
+      const rowLine = lines[r];
+      if (!rowLine.raw.trim()) break;
+      const rowCols = splitCols(rowLine.raw);
+      if (rowCols.length === 0) break;
+      if (rowCols.every((rc) => TABLE_LABEL_CELL_RE.test(rc.text))) break;
+
+      for (const cIdx of nameColIndices) {
+        if (cIdx >= rowCols.length) continue;
+        // eslint-disable-next-line security/detect-object-injection
+        const col = rowCols[cIdx];
+        const check = isLikelyCellNameValue(col.text);
+        if (!check.ok) continue;
+        const valRel = col.text.indexOf(check.value);
+        const start = rowLine.start + col.offset + Math.max(0, valRel);
+        const end = start + check.value.length;
+        if (overlapsAny(start, end, occupied)) continue;
+        results.push({
+          category: "possible_name",
+          confidence: check.isSingle ? 0.62 : 0.82,
+          value: check.value,
+          start,
+          end,
+          entityType: "patient_name",
+          tier: check.isSingle ? 2 : 1,
+          reviewOnly: true,
+          source: "table-cell",
+          contextSnippet: extractContextSnippet(text, start, end),
+        });
+        occupied.push({ start, end });
+      }
+    }
+  }
+
+  return results;
+}

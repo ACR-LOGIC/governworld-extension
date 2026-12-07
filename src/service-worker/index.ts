@@ -6,6 +6,7 @@ import type { Settings } from "../shared/settings.js";
 import { MAX_MESSAGE_BYTES, type DocKind, type PopupState, type ScanMode, type WorkerMessage, type ExtensionMessage, type Finding, type FindingCategory, type PopupFromWorker, type Rect, type RedactionOptions, type ScanSettingsMessage, type ScanCoverageStatus, type IncompleteWindowInfo } from "../shared/types.js";
 import {
   previewDocument,
+  scanDocumentForNames,
   redactDocument,
   countDocument,
   restoreLastSession,
@@ -98,6 +99,7 @@ import {
   ALARM_NAME_PENDING_DOWNLOADS_SWEEP,
   OFFSCREEN_BLOB_THRESHOLD_BYTES,
   cancelPendingRedactedDownload,
+  confirmFallbackRedactedDownload,
   discardPendingRedactedDownload,
   handleRedactedDownloadChanged,
   loadPendingRedactedDownloads,
@@ -228,7 +230,29 @@ function pushMaskHistory(state: SessionState, previousIds: string[]): SessionSta
   return { ...state, maskHistory: history.slice(-MAX_MASK_HISTORY) };
 }
 
-const pendingScans = new Map<number, { requestId: string; sessionId: string; timer: ReturnType<typeof setTimeout> }>();
+const SUBFRAME_SCAN_TIMEOUT_MS = 4000;
+
+interface PendingScanEntry {
+  requestId: string;
+  sessionId: string;
+  timer: ReturnType<typeof setTimeout>;
+  subframeTimer?: ReturnType<typeof setTimeout>;
+  expectedFrameIds: Set<number>;
+  receivedFrameIds: Set<number>;
+  subframesDispatched: boolean;
+}
+
+const pendingScans = new Map<number, PendingScanEntry>();
+
+function clearPendingScan(tabId: number): PendingScanEntry | undefined {
+  const entry = pendingScans.get(tabId);
+  if (entry) {
+    clearTimeout(entry.timer);
+    if (entry.subframeTimer) clearTimeout(entry.subframeTimer);
+    pendingScans.delete(tabId);
+  }
+  return entry;
+}
 const pendingResultChunks = new Map<
   string,
   { tabId: number; sessionId: string; totalChunks: number; chunks: Map<number, Finding[]> }
@@ -1256,9 +1280,10 @@ export async function handlePopupScan(
 
   const sessionId = crypto.randomUUID();
   const tabId = tab.id;
+  clearPendingScan(tabId);
   clearPendingChunksForTab(tabId);
   const timer = setTimeout(() => {
-    pendingScans.delete(tabId);
+    clearPendingScan(tabId);
     void (async () => {
       await clearSession(tabId);
       notifyPopup({
@@ -1271,9 +1296,33 @@ export async function handlePopupScan(
       });
     })().catch(() => undefined);
   }, SCAN_TIMEOUT_MS);
-  pendingScans.set(tab.id, { requestId, sessionId, timer });
 
-  await writeSession(tab.id, { sessionId, mode, findings: [], stats: { visibleChars: 0, truncated: false, findingsTruncated: false, totalFindings: 0, imageCandidates: undefined, coverageStatus: undefined, deferredMediaCount: 0 }, scannedAt: Date.now(), scanning: true });
+  const pendingEntry: PendingScanEntry = {
+    requestId,
+    sessionId,
+    timer,
+    expectedFrameIds: new Set<number>([0]),
+    receivedFrameIds: new Set<number>(),
+    subframesDispatched: false,
+  };
+  pendingScans.set(tabId, pendingEntry);
+
+  await writeSession(tabId, {
+    sessionId,
+    mode,
+    findings: [],
+    stats: {
+      visibleChars: 0,
+      truncated: false,
+      findingsTruncated: false,
+      totalFindings: 0,
+      imageCandidates: undefined,
+      coverageStatus: undefined,
+      deferredMediaCount: 0,
+    },
+    scannedAt: Date.now(),
+    scanning: true,
+  });
 
   const message: WorkerMessage = {
     type: "SCAN_PAGE",
@@ -1283,34 +1332,11 @@ export async function handlePopupScan(
     settings: await buildEffectiveScanSettingsMessage(settings),
     ...(selectedProfileIds && selectedProfileIds.length > 0 ? { selectedProfileIds } : {}),
   };
+
   try {
-    await sendToTab(tab.id, message);
-    // Item 6: Also dispatch frameId-addressed SCAN_PAGE to any permitted non-tiny child frames
-    // so cross-origin subframes are scanned inside their own frame and merged into SessionState.
-    void (async () => {
-      try {
-        let frames = await loadTabFrameMap(tab.id!);
-        if (frames.length <= 1) {
-          const injected = await injectContentScriptAllFrames(tab.id!).catch(() => []);
-          if (injected.length > 1) {
-            frames = await probeInjectedFrames(tab.id!, injected);
-          }
-        }
-        const childFrames = frames.filter((f) => !f.isTopFrame && f.frameId > 0 && !f.tiny);
-        for (const frame of childFrames) {
-          try {
-            await sendToFrame(tab.id!, frame.frameId, message);
-          } catch {
-            // Subframe navigated away or became unreachable
-          }
-        }
-      } catch {
-        // Best-effort subframe fan-out; top-frame scan already dispatched
-      }
-    })();
+    await sendToTab(tabId, message);
   } catch {
-    clearTimeout(timer);
-    pendingScans.delete(tabId);
+    clearPendingScan(tabId);
     await clearSession(tabId);
     const isFileTab = Boolean(tab.url?.startsWith("file://"));
     notifyPopup({
@@ -1324,6 +1350,39 @@ export async function handlePopupScan(
       }),
     });
   }
+}
+
+async function finalizeSubframeTimeout(tabId: number, sessionId: string, requestId: string): Promise<void> {
+  const active = pendingScans.get(tabId);
+  if (!active || active.sessionId !== sessionId) return;
+  const frameMap = await loadTabFrameMap(tabId);
+  const updatedMap = frameMap.map((f) =>
+    f.frameId > 0 && active.expectedFrameIds.has(f.frameId) && !active.receivedFrameIds.has(f.frameId)
+      ? { ...f, scanned: false }
+      : f
+  );
+  await saveTabFrameMap(tabId, updatedMap);
+  clearPendingScan(tabId);
+
+  const existing = await readSession(tabId);
+  const curSettings = await loadSettings();
+  if (!existing || existing.sessionId !== sessionId) return;
+
+  const nextStats = await applyFrameCoverageToStats(tabId, existing.stats);
+  await writeSession(tabId, {
+    ...existing,
+    stats: nextStats,
+    scannedAt: Date.now(),
+    scanning: false,
+  });
+  const finalized = await readSession(tabId);
+  await refreshPinnedTargetInfo();
+  const pin = await readPinnedTarget();
+  if (!pin?.pinnedTabId || pin.pinnedTabId === tabId) {
+    notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(curSettings, finalized) });
+  }
+  updateBadgeForTab(tabId, existing.findings.length);
+  void maybeNotifyFindings(existing.findings, tabId);
 }
 
 /** True when the action ran; false when the popup was told it could not. */
@@ -1507,7 +1566,8 @@ async function handlePopupDocPreview(
   /** 0-based index of the first page to scan; the user's chosen window. */
   pageOffset = 0,
   /** The document's page count from the count pass, when one ran. */
-  totalPages?: number
+  totalPages?: number,
+  selectedProfileIds?: string[]
 ): Promise<void> {
   // Do not race the lifecycle purge: it clears the very store this file lives
   // in, which is how a just-picked file turned into "The selected file is no
@@ -1515,7 +1575,15 @@ async function handlePopupDocPreview(
   // able to block the feature indefinitely.
   await Promise.race([startupPurge, new Promise((r) => setTimeout(r, PURGE_WAIT_MS))]);
   try {
-    const { docId, pages, pageOffset: offset, totalPages: total, truncated } = await previewDocument(fileKey, name, mimeType, kind, pageOffset, totalPages);
+    const { docId, pages, pageOffset: offset, totalPages: total, truncated } = await previewDocument(
+      fileKey,
+      name,
+      mimeType,
+      kind,
+      pageOffset,
+      totalPages,
+      selectedProfileIds
+    );
     notifyPopup({ type: "POPUP_DOC_STATE", requestId, docId, name, fileKey, mimeType, kind, pages, pageOffset: offset, totalPages: total, ...(truncated ? { truncated: true } : {}) });
     void recordAudit({
       ts: new Date().toISOString(),
@@ -1889,7 +1957,14 @@ async function handlePopupDocRedact(
         outcome: verified ? "ok" : "error",
         ...(verified ? {} : { counts: { unverified: verification.checkedRegions - verification.darkRegions } }),
       }, { failClosed: true });
-      notifyPopup({ type: "POPUP_DOC_DONE", requestId, outputName, outputMimeType, printFileKey: printRef?.fileKey });
+      notifyPopup({
+        type: "POPUP_DOC_DONE",
+        requestId,
+        outputName,
+        outputMimeType,
+        printFileKey: printRef?.fileKey,
+        ...(pendingCopyId ? { pendingCopyId } : {}),
+      });
       void broadcastPendingDownloads(requestId);
       void dispatchExtensionNotification({
         event: "redaction_complete",
@@ -1906,6 +1981,7 @@ async function handlePopupDocRedact(
         outputBytesBase64: bytesToBase64(outputBytes),
         outputMimeType,
         printFileKey: printRef?.fileKey,
+        ...(pendingCopyId ? { pendingCopyId } : {}),
       });
       void broadcastPendingDownloads(requestId);
     }
@@ -2065,12 +2141,33 @@ async function applyFrameCoverageToStats(
       detail: report.framesSkipped.map((s) => s.label).join("; ").slice(0, 500),
     });
   }
-  const nextCoverageStatus: ScanCoverageStatus | undefined =
-    report.framesSkipped.length > 0
-      ? "PARTIALLY_SCANNED"
-      : existingWarnings.length === 0 && stats.coverageStatus === "PARTIALLY_SCANNED" && !stats.truncated && !(stats.incompleteWindows && stats.incompleteWindows.length > 0)
-        ? "FULLY_SCANNED"
-        : stats.coverageStatus;
+  const hasHardBlockWarning = existingWarnings.some((w) => w.cause === "closed_shadow_root");
+  const hasNonFrameIncompleteness =
+    existingWarnings.length > 0 ||
+    Boolean(stats.truncated) ||
+    Boolean(stats.incompleteWindows && stats.incompleteWindows.length > 0) ||
+    (stats.deferredMediaCount ?? 0) > 0;
+
+  let nextCoverageStatus: ScanCoverageStatus | undefined = stats.coverageStatus;
+  if (report.framesSkipped.length > 0) {
+    const allSkippedUnfixable = report.framesSkipped.every((s) => !s.fixable);
+    nextCoverageStatus =
+      stats.coverageStatus === "BLOCKED_BY_BROWSER_SECURITY" && allSkippedUnfixable && report.framesScanned === 0
+        ? "BLOCKED_BY_BROWSER_SECURITY"
+        : "PARTIALLY_SCANNED";
+  } else if (
+    report.complete &&
+    !hasNonFrameIncompleteness &&
+    (stats.coverageStatus === "PARTIALLY_SCANNED" || stats.coverageStatus === "BLOCKED_BY_BROWSER_SECURITY")
+  ) {
+    nextCoverageStatus = "FULLY_SCANNED";
+  } else if (
+    report.framesScanned > 0 &&
+    stats.coverageStatus === "BLOCKED_BY_BROWSER_SECURITY" &&
+    !hasHardBlockWarning
+  ) {
+    nextCoverageStatus = hasNonFrameIncompleteness ? "PARTIALLY_SCANNED" : "FULLY_SCANNED";
+  }
 
   return {
     ...stats,
@@ -2086,11 +2183,58 @@ async function applyFrameCoverageToStats(
   };
 }
 
+const tabResultQueues = new Map<number, { token: symbol; promise: Promise<void> }>();
+
+function enqueueTabScanResult(tabId: number, work: () => Promise<void>): Promise<void> {
+  const prev = tabResultQueues.get(tabId)?.promise ?? Promise.resolve();
+  const token = Symbol("scan-result-turn");
+  const next = (async () => {
+    await prev.catch(() => undefined);
+    try {
+      await work();
+    } finally {
+      if (tabResultQueues.get(tabId)?.token === token) {
+        tabResultQueues.delete(tabId);
+      }
+    }
+  })();
+  tabResultQueues.set(tabId, { token, promise: next });
+  return next;
+}
+
 async function handleContentScanResult(
   message: Extract<WorkerMessage, { type: "SCAN_RESULT" }>,
   tabId: number,
   senderFrameId = 0
 ): Promise<void> {
+  return enqueueTabScanResult(tabId, async () => {
+    await handleContentScanResultSerialized(message, tabId, senderFrameId);
+  });
+}
+
+async function handleContentScanResultSerialized(
+  message: Extract<WorkerMessage, { type: "SCAN_RESULT" }>,
+  tabId: number,
+  senderFrameId = 0
+): Promise<void> {
+  const activePending = pendingScans.get(tabId);
+  const samePendingSession = activePending && activePending.sessionId === message.sessionId;
+  if (samePendingSession) {
+    activePending.receivedFrameIds.add(senderFrameId);
+  }
+  const allExpectedArrived =
+    !samePendingSession ||
+    [...activePending.expectedFrameIds].every((fid) => activePending.receivedFrameIds.has(fid));
+
+  // Mark reporting frame as scanned in session-persisted frame map
+  {
+    const frameMap = await loadTabFrameMap(tabId);
+    const updatedMap = frameMap.some((f) => f.frameId === senderFrameId)
+      ? frameMap.map((f) => (f.frameId === senderFrameId ? { ...f, scanned: true } : f))
+      : [...frameMap, { frameId: senderFrameId, isTopFrame: senderFrameId === 0, scanned: true }];
+    await saveTabFrameMap(tabId, updatedMap);
+  }
+
   // Item 6: Subframe scan results (senderFrameId > 0) merge into SessionState
   // instead of overwriting top-frame findings, and update honest frame coverage.
   if (senderFrameId > 0) {
@@ -2109,13 +2253,6 @@ async function handleContentScanResult(
         frameId: senderFrameId,
       }));
 
-    // Mark this subframe as scanned in the session-persisted frame map
-    const frameMap = await loadTabFrameMap(tabId);
-    const updatedMap = frameMap.some((f) => f.frameId === senderFrameId)
-      ? frameMap.map((f) => (f.frameId === senderFrameId ? { ...f, scanned: true } : f))
-      : [...frameMap, { frameId: senderFrameId, isTopFrame: false, scanned: true }];
-    await saveTabFrameMap(tabId, updatedMap);
-
     const preserved = existing.findings.filter((f) => f.frameId !== senderFrameId);
     const mergedFindings = [...preserved, ...childFindings];
     const nextStats = await applyFrameCoverageToStats(tabId, {
@@ -2123,17 +2260,36 @@ async function handleContentScanResult(
       visibleChars: existing.stats.visibleChars + reassembled.stats.visibleChars,
       totalFindings: mergedFindings.length,
     });
+    if (allExpectedArrived && samePendingSession) {
+      clearPendingScan(tabId);
+    }
     await writeSession(tabId, {
       ...existing,
       findings: mergedFindings,
       stats: nextStats,
       scannedAt: Date.now(),
+      scanning: !allExpectedArrived,
     });
     const session = await readSession(tabId);
+    if (allExpectedArrived) {
+      const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+      void recordAudit({
+        ts: new Date().toISOString(),
+        action: "page_scan_completed",
+        host: tabHost(tab),
+        counts: countByCategory(mergedFindings),
+        outcome: "ok",
+      });
+      void maybeNotifyFindings(mergedFindings, tabId);
+    }
     await refreshPinnedTargetInfo();
     const storedPin = await readPinnedTarget();
     if (!storedPin?.pinnedTabId || storedPin.pinnedTabId === tabId) {
-      notifyPopup({ type: "POPUP_STATE", requestId: message.requestId, state: buildPopupState(settings, session) });
+      notifyPopup({
+        type: "POPUP_STATE",
+        requestId: samePendingSession ? activePending.requestId : message.requestId,
+        state: buildPopupState(settings, session),
+      });
     }
     updateBadgeForTab(tabId, mergedFindings.length);
     return;
@@ -2181,13 +2337,10 @@ async function handleContentScanResult(
     return;
   }
   if (message.sessionId !== pending.sessionId) {
-    clearTimeout(pending.timer);
-    pendingScans.delete(tabId);
+    clearPendingScan(tabId);
     clearPendingChunksForTab(tabId);
     return;
   }
-  clearTimeout(pending.timer);
-  pendingScans.delete(tabId);
   const reassembled = reassembleScanResult(message, tabId);
   const settings = await loadSettings();
   const topFindings = reassembled.findings.filter((f) => meetsThreshold(settings, f.category, f.confidence));
@@ -2197,26 +2350,131 @@ async function handleContentScanResult(
       ? priorSession.findings.filter((f) => typeof f.frameId === "number" && f.frameId > 0)
       : [];
   const findings = [...topFindings, ...childFindings];
+
+  // If the top frame discovered cross-origin / inaccessible iframes that have not yet been
+  // injected & scanned for this session, probe and fan out to permitted non-tiny child frames
+  // BEFORE marking scanning: false so the popup never flashes a premature "complete (0 findings)".
+  const sawUnopenedIframes =
+    (reassembled.stats.domFramesSeen ?? 0) > (reassembled.stats.sameOriginFramesRead ?? 0) ||
+    Boolean(reassembled.stats.frameBoundaries && reassembled.stats.frameBoundaries.length > 0);
+  if (samePendingSession && sawUnopenedIframes && !pending.subframesDispatched) {
+    pending.subframesDispatched = true;
+    const injected = await injectContentScriptAllFrames(tabId).catch(() => []);
+    const probed =
+      injected.length > 0
+        ? await probeInjectedFrames(tabId, injected).catch(() => [])
+        : await loadTabFrameMap(tabId);
+    // Preserve top frame scanned: true after probe reset
+    await saveTabFrameMap(
+      tabId,
+      probed.some((f) => f.frameId === 0)
+        ? probed.map((f) => (f.frameId === 0 ? { ...f, scanned: true } : f))
+        : [{ frameId: 0, isTopFrame: true, scanned: true }, ...probed]
+    );
+    const childFrames = probed.filter((f) => !f.isTopFrame && f.frameId > 0 && !f.tiny);
+    for (const cf of childFrames) {
+      if (!pending.receivedFrameIds.has(cf.frameId)) {
+        pending.expectedFrameIds.add(cf.frameId);
+      }
+    }
+    const stillExpectingChildren = [...pending.expectedFrameIds].some(
+      (fid) => fid > 0 && !pending.receivedFrameIds.has(fid)
+    );
+    if (stillExpectingChildren) {
+      pending.subframeTimer = setTimeout(() => {
+        void enqueueTabScanResult(tabId, () =>
+          finalizeSubframeTimeout(tabId, message.sessionId, pending.requestId)
+        ).catch(() => undefined);
+      }, SUBFRAME_SCAN_TIMEOUT_MS);
+
+      const childScanMsg: WorkerMessage = {
+        type: "SCAN_PAGE",
+        requestId: pending.requestId,
+        mode: settings.mode,
+        sessionId: message.sessionId,
+        settings: await buildEffectiveScanSettingsMessage(settings),
+      };
+
+      const preliminaryStats = await applyFrameCoverageToStats(tabId, {
+        ...reassembled.stats,
+        visibleChars: reassembled.stats.visibleChars + (priorSession && priorSession.sessionId === message.sessionId ? priorSession.stats.visibleChars : 0),
+        totalFindings: findings.length,
+      });
+      await writeSession(tabId, {
+        sessionId: message.sessionId,
+        mode: settings.mode,
+        findings,
+        stats: preliminaryStats,
+        scannedAt: Date.now(),
+        scanning: true,
+      });
+      const storedPin = await readPinnedTarget();
+      if (!storedPin?.pinnedTabId || storedPin.pinnedTabId === tabId) {
+        notifyPopup({ type: "POPUP_STATE", requestId: pending.requestId, state: buildPopupState(settings, await readSession(tabId)) });
+      }
+
+      // Dispatch SCAN_PAGE to reachable child frames outside the serialized SCAN_RESULT
+      // queue turn so child frames' incoming SCAN_RESULT messages can acquire
+      // enqueueTabScanResult(tabId) without circular deadlock.
+      void (async () => {
+        await Promise.all(
+          childFrames.map(async (cf) => {
+            try {
+              await sendToFrame(tabId, cf.frameId, childScanMsg);
+            } catch {
+              pending.expectedFrameIds.delete(cf.frameId);
+              const curMap = await loadTabFrameMap(tabId);
+              await saveTabFrameMap(
+                tabId,
+                curMap.map((f) => (f.frameId === cf.frameId ? { ...f, scanned: false } : f))
+              );
+            }
+          })
+        );
+        const allDoneAfterDispatch = [...pending.expectedFrameIds].every((fid) =>
+          pending.receivedFrameIds.has(fid)
+        );
+        if (allDoneAfterDispatch && pendingScans.get(tabId)?.sessionId === message.sessionId) {
+          await enqueueTabScanResult(tabId, () =>
+            finalizeSubframeTimeout(tabId, message.sessionId, pending.requestId)
+          );
+        }
+      })().catch(() => undefined);
+      return;
+    }
+  }
+
+  const finalizedExpected =
+    !samePendingSession ||
+    [...pending.expectedFrameIds].every((fid) => pending.receivedFrameIds.has(fid));
+
   const nextStats = await applyFrameCoverageToStats(tabId, {
     ...reassembled.stats,
+    visibleChars: reassembled.stats.visibleChars + (priorSession && priorSession.sessionId === message.sessionId ? priorSession.stats.visibleChars : 0),
     totalFindings: findings.length,
   });
+  if (finalizedExpected) {
+    clearPendingScan(tabId);
+  }
   await writeSession(tabId, {
     sessionId: message.sessionId,
     mode: settings.mode,
     findings,
     stats: nextStats,
     scannedAt: Date.now(),
-    scanning: false,
+    scanning: !finalizedExpected,
   });
   const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-  void recordAudit({
-    ts: new Date().toISOString(),
-    action: "page_scan_completed",
-    host: tabHost(tab),
-    counts: countByCategory(findings),
-    outcome: "ok",
-  });
+  if (finalizedExpected) {
+    void recordAudit({
+      ts: new Date().toISOString(),
+      action: "page_scan_completed",
+      host: tabHost(tab),
+      counts: countByCategory(findings),
+      outcome: "ok",
+    });
+    void maybeNotifyFindings(findings, tabId);
+  }
   const session = await readSession(tabId);
   await refreshPinnedTargetInfo();
   const storedPin = await readPinnedTarget();
@@ -2224,7 +2482,6 @@ async function handleContentScanResult(
     notifyPopup({ type: "POPUP_STATE", requestId: pending.requestId, state: buildPopupState(settings, session) });
   }
   updateBadgeForTab(tabId, findings.length);
-  void maybeNotifyFindings(findings, tabId);
 
   // ── Async media dispatch (Layers 2–5) ─────────────────────────────────
   const visualQueue = message.stats.visualQueue ?? [];
@@ -2410,11 +2667,7 @@ async function handleContentCopyResult(message: Extract<WorkerMessage, { type: "
 }
 
 async function handleContentError(message: Extract<WorkerMessage, { type: "CONTENT_ERROR" }>, tabId: number): Promise<void> {
-  const pending = pendingScans.get(tabId);
-  if (pending) {
-    clearTimeout(pending.timer);
-    pendingScans.delete(tabId);
-  }
+  const pending = clearPendingScan(tabId);
   const settings = await loadSettings();
   const session = await readSession(tabId);
   notifyPopup({
@@ -3775,8 +4028,35 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         await handlePopupSetMode(msg.mode, msg.requestId);
         break;
       case "POPUP_DOC_PREVIEW":
-        await handlePopupDocPreview(msg.fileKey, msg.name, msg.mimeType, msg.kind, msg.requestId, msg.pageOffset ?? 0, msg.totalPages);
+        await handlePopupDocPreview(msg.fileKey, msg.name, msg.mimeType, msg.kind, msg.requestId, msg.pageOffset ?? 0, msg.totalPages, msg.selectedProfileIds);
         break;
+      case "POPUP_DOC_SCAN_NAMES": {
+        try {
+          const res = await scanDocumentForNames(msg.docId, msg.selectedProfileIds);
+          notifyPopup({
+            type: "POPUP_DOC_STATE",
+            requestId: msg.requestId,
+            docId: res.docId,
+            name: res.name,
+            fileKey: res.fileKey,
+            mimeType: res.mimeType,
+            kind: res.kind,
+            pages: res.pages,
+            pageOffset: res.pageOffset,
+            totalPages: res.totalPages,
+            ...(res.truncated ? { truncated: true } : {}),
+            addedNameCandidates: res.addedCount,
+          });
+        } catch (error) {
+          notifyPopup({
+            type: "POPUP_DOC_ERROR",
+            requestId: msg.requestId,
+            code: "DOC_ERROR",
+            userMessage: error instanceof Error ? error.message : "Could not scan document for names.",
+          });
+        }
+        break;
+      }
       case "POPUP_DOC_COUNT":
         await handlePopupDocCount(msg.fileKey, msg.name, msg.mimeType, msg.kind, msg.requestId);
         break;
@@ -4022,6 +4302,14 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         await broadcastPendingDownloads(msg.requestId);
         break;
       }
+      case "POPUP_CONFIRM_FALLBACK_DOWNLOAD": {
+        await confirmFallbackRedactedDownload(msg.copyId, {
+          deleteBytes: docDeleteFile,
+          revokeUrl: revokeOffscreenBlobUrl,
+        });
+        await broadcastPendingDownloads(msg.requestId);
+        break;
+      }
       case "POPUP_PURGE_STAGED_DATA": {
         const purged = await purgeStagedData({
           includeIdleSession: msg.includeIdleSession !== false,
@@ -4095,11 +4383,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
 
 // Clean up stale sessions for closed tabs and update pinned target state (Task A2 / Decision D2).
 chrome.tabs.onRemoved.addListener((tabId) => {
-  const pending = pendingScans.get(tabId);
-  if (pending) {
-    clearTimeout(pending.timer);
-    pendingScans.delete(tabId);
-  }
+  clearPendingScan(tabId);
   clearPendingChunksForTab(tabId);
   void chrome.storage.session.remove(sessionKey(tabId));
   void (async () => {

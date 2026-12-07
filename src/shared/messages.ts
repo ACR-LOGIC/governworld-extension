@@ -833,7 +833,13 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (!isDocKind(raw.kind)) return { ok: false, error: "Invalid kind" };
       if (raw.pageOffset !== undefined && !isPageOffset(raw.pageOffset)) return { ok: false, error: "Invalid pageOffset" };
       if (raw.totalPages !== undefined && !isTotalPages(raw.totalPages)) return { ok: false, error: "Invalid totalPages" };
-      return { ok: true, message: { type, requestId, fileKey: raw.fileKey, name: raw.name, mimeType: raw.mimeType, kind: raw.kind, ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}) } };
+      if (raw.selectedProfileIds !== undefined && !isStringArray(raw.selectedProfileIds)) return { ok: false, error: "Invalid selectedProfileIds" };
+      return { ok: true, message: { type, requestId, fileKey: raw.fileKey, name: raw.name, mimeType: raw.mimeType, kind: raw.kind, ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds } : {}) } };
+    }
+    case "POPUP_DOC_SCAN_NAMES": {
+      if (raw.docId !== undefined && (typeof raw.docId !== "string" || !raw.docId)) return { ok: false, error: "Invalid docId" };
+      if (raw.selectedProfileIds !== undefined && !isStringArray(raw.selectedProfileIds)) return { ok: false, error: "Invalid selectedProfileIds" };
+      return { ok: true, message: { type, requestId, ...(typeof raw.docId === "string" ? { docId: raw.docId } : {}), ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds } : {}) } };
     }
     case "POPUP_DOC_COUNT": {
       if (!isFileKey(raw.fileKey)) return { ok: false, error: "Invalid fileKey" };
@@ -1070,7 +1076,8 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (raw.totalPages !== undefined && !isTotalPages(raw.totalPages)) return { ok: false, error: "Invalid totalPages" };
       if (raw.pageOffset !== undefined && !isPageOffset(raw.pageOffset)) return { ok: false, error: "Invalid pageOffset" };
       if (raw.truncated !== undefined && typeof raw.truncated !== "boolean") return { ok: false, error: "Invalid truncated" };
-      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}) } };
+      if (raw.addedNameCandidates !== undefined && (typeof raw.addedNameCandidates !== "number" || !Number.isSafeInteger(raw.addedNameCandidates) || raw.addedNameCandidates < 0)) return { ok: false, error: "Invalid addedNameCandidates" };
+      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}), ...(typeof raw.addedNameCandidates === "number" ? { addedNameCandidates: raw.addedNameCandidates } : {}) } };
     }
     case "POPUP_DOC_DONE": {
       if (!isName(raw.outputName)) return { ok: false, error: "Invalid outputName" };
@@ -1078,7 +1085,8 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (raw.outputMimeType !== undefined && typeof raw.outputMimeType !== "string") return { ok: false, error: "Invalid outputMimeType" };
       const printFileKey = raw.printFileKey;
       if (printFileKey !== undefined && !isFileKey(printFileKey)) return { ok: false, error: "Invalid printFileKey" };
-      return { ok: true, message: { type, requestId, outputName: raw.outputName, ...(raw.outputBytesBase64 ? { outputBytesBase64: raw.outputBytesBase64 as string } : {}), ...(raw.outputMimeType ? { outputMimeType: raw.outputMimeType as string } : {}), ...(printFileKey ? { printFileKey } : {}) } };
+      if (raw.pendingCopyId !== undefined && (typeof raw.pendingCopyId !== "string" || raw.pendingCopyId.length === 0 || raw.pendingCopyId.length > 128)) return { ok: false, error: "Invalid pendingCopyId" };
+      return { ok: true, message: { type, requestId, outputName: raw.outputName, ...(raw.outputBytesBase64 ? { outputBytesBase64: raw.outputBytesBase64 as string } : {}), ...(raw.outputMimeType ? { outputMimeType: raw.outputMimeType as string } : {}), ...(printFileKey ? { printFileKey } : {}), ...(typeof raw.pendingCopyId === "string" ? { pendingCopyId: raw.pendingCopyId } : {}) } };
     }
     case "POPUP_DOC_ERROR": {
       if (typeof raw.code !== "string" || !raw.code) return { ok: false, error: "Invalid error code" };
@@ -1464,7 +1472,8 @@ export function validateMessage(raw: unknown): ValidationResult {
       return { ok: true, message: { type, requestId } };
     case "POPUP_PENDING_DOWNLOAD_RETRY":
     case "POPUP_PENDING_DOWNLOAD_CANCEL":
-    case "POPUP_PENDING_DOWNLOAD_DISCARD": {
+    case "POPUP_PENDING_DOWNLOAD_DISCARD":
+    case "POPUP_CONFIRM_FALLBACK_DOWNLOAD": {
       if (typeof raw.copyId !== "string" || raw.copyId.length === 0 || raw.copyId.length > 128) {
         return { ok: false, error: "Invalid copyId" };
       }

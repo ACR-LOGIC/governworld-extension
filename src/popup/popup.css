@@ -3503,14 +3503,14 @@ html[data-surface="sidepanel"] .doc-thumbs {
 .protection-hero {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 6px 2px 2px;
+  gap: 10px;
+  padding: 2px 2px 0;
 }
 
 .protection-hero__shield {
   flex: 0 0 auto;
-  width: 56px;
-  height: 56px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -4020,4 +4020,52 @@ html[data-surface="sidepanel"] .doc-thumbs {
   font-size: 12px;
   padding: 6px;
   word-break: break-all;
+}
+
+.np-schedule-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+
+.np-days-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.np-day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.np-day-cb {
+  margin: 0;
+  accent-color: var(--accent, #2563eb);
+}
+
+.np-hours-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.np-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
 }
