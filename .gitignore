@@ -60,8 +60,14 @@ repomix/output/
 .env*
 supabase/.temp
 
-# Internal agent / security docs — local only, never public
+# Internal agent / security docs — local only, never public.
+# Exception: docs/security/PRIVACY.md and PERMISSIONS.md ship inside the
+# extension package (build.mjs copies them into dist/), so they stay tracked.
 AGENTS.md
 GEMINI.md
 CHROMEWEBSTORE.md
-docs/
+docs/*
+!docs/security
+docs/security/*
+!docs/security/PRIVACY.md
+!docs/security/PERMISSIONS.md
