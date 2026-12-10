@@ -1,0 +1,129 @@
+# GovernWorld Data Authority — Store Description
+
+Draft listing copy for the Chrome Web Store. Uses synthetic examples only.
+Review before submission; final copy lives here until pasted into the store
+listing.
+
+## Short summary
+
+Find and redact sensitive values (phone numbers, email addresses, payment
+card numbers, API keys and secrets, and other identifiers) in the page you are
+viewing and the documents you open — processed locally on your device.
+
+## Full description
+
+**GovernWorld Data Authority** finds sensitive values in the visible text of the
+page you are viewing and in the PDF, image, and Word files you open, then lets
+you cover them up:
+
+- **Scan on demand.** Nothing scans automatically. Open the popup and press
+  **Scan this page** to analyze the visible text of the current tab.
+- **Paste and prompt protection modes.** Paste Shield guards text you paste or submit into chats,
+  forms, and message composers: **Off**, **This tab** (tabs you explicitly authorize —
+  the default, needs no site access), or **Always on** (every site you visit,
+  only after you grant site access at runtime; revoking access stops it).
+- **Local only — enforced.** Scanning, detection, OCR, and redaction all run
+  on your device in standalone `LOCAL` mode with zero network connections. Your
+  page text and documents never leave your device, and the local pipeline has no
+  network path at all. Optional organizational pairing (`MANAGE` mode via
+  single-entry Office Manager Coordination with email-bound pairing token,
+  mandatory pre-pairing administrator-lock consent, or OS policy) synchronizes
+  Ed25519-signed policies and 15-minute closed-schema health checks while leaving
+  employee accessibility settings unlocked — never transmitting scan content.
+- **Review, then act.** Findings are listed with masked previews (for example,
+  `phone: ***-***-1234`). Choose what to cover.
+- **Temporary page masks.** Masks are an on-screen overlay only. They do not
+  change or store anything on the website you are viewing. Optionally, masks
+  can show the category they covered (e.g. `[SSN]`, `[API KEY]`).
+- **Copy redacted text.** Get a copy of the page text with sensitive values
+  replaced by solid blocks, after your explicit confirmation.
+- **Preset policies.** Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS,
+  India DPDP, Australia Privacy, Brazil LGPD, and Developer (API keys &amp;
+  secrets) presets auto-select across 24 detection categories; unchecking any
+  category reverts to Custom, and the change is recorded in the signed audit
+  log.
+- **Side panel.** Keep scanning, document redaction, notifications, and
+  account/license controls open while you browse (`Alt+Shift+P`).
+- **Accessibility-surface check (report-only).** The scan also looks in
+  `aria-label`, `alt`, `placeholder`, and `title` attributes — places screen
+  readers read but you may not see. Findings there are reported with a masked
+  preview only; the extension never changes a page's attributes.
+- **Redact documents locally.** Open a PDF, image, or Word document, review the
+  detected values on each page, and download a **new flattened copy** with the
+  values covered in black. The original file is never modified or uploaded.
+- **Print or save to PDF.** After a redaction, open a print-ready view of the
+  redacted pages and print them, or choose "Save as PDF" in Chrome's own print
+  dialog. The view shows the pages exactly as they were verified on this device,
+  at the original page size, and it cannot redact anything itself — a box that
+  failed to be applied can never print as a clean page.
+- **Signed audit log & compliance certificate.** Every scan, mask, document, and preset change is
+  recorded as metadata-only audit entries, and exported logs are ECDSA-signed so an edit to an export is detectable.
+  Generates an exportable, printable HTML Compliance Certificate for compliance recordkeeping.
+- **Custom rule migration.** Export and import user-authored detection patterns directly in the Logic tab as offline JSON files, with built-in schema validation and ReDoS protection.
+- **Policy Studio DLP governance.** Create and enforce site-specific rules (e.g. chatgpt.com, slack.com) to strictly block, auto-redact, or warn on sensitive data categories like PHI, PCI, or API keys before submission.
+- **Explainable Compliance Score & AI Leakage Prevention.** Replaces opaque heuristics with deterministic 0-100 compliance scoring ("Blocked because: Patient Name + DOB + AI Destination = 92 Risk"). Automatically blocks PHI disclosures to external AI platforms before submission.
+- **8-Layer Evidence-Based PHI Detection Graph.** Composable clinical evidence accumulation spanning structured identifiers (MRN, DOB, Insurance, NPI), medical vocabulary density, ICD-10 diagnosis codes, CPT procedure codes, top 150+ prescribed medication dictionaries, clinical note document signatures (HPI, ROS, A&P), and healthcare EHR platform detection.
+
+**Privacy by design.**
+
+- No install-time website access (`http://*/*` and `https://*/*` are optional at
+  runtime only for always-on paste mode). Install-time `host_permissions` is
+  pinned solely to the optional enterprise coordinator origin
+  (`https://lkgcehdwasewwoieyoip.supabase.co/*`), inactive with zero requests in
+  default standalone `LOCAL` mode. No background scanning, keystroke capture, or
+  network monitoring. The extension asks only for `activeTab`, `scripting`,
+  `storage`, `downloads`, `offscreen`, `sidePanel`, `contextMenus`, and `alarms` (plus
+  optional, runtime-requested `notifications` and http(s) site access for the
+  always-on paste mode) — each mapped to a specific, user-triggered feature.
+  Always-on page access is granted only if you switch the mode on and approve
+  the browser prompt, and it can be revoked at any time.
+- No raw scanned text, document bytes, or page images are stored, logged, or
+  transmitted. Temporary state is cleared when your browser restarts.
+- Optional account linking (a gateway origin + API key you paste) is used only
+  for profile display and extension add-on checkout — never for scan content.
+- Privacy policy:
+  https://governworld.acrlogic.com/chrome-extension-privacy
+
+**A note on compliance & licensing.** This extension helps you redact sensitive
+values, but using it does not by itself make you or your organization HIPAA or
+otherwise compliant. You remain responsible for your compliance obligations.
+Source-available under Business Source License 1.1 (BSL 1.1) — free for
+personal, educational, academic, government, and internal non-commercial use
+(not an OSI-approved open-source licence).
+
+## Single purpose
+
+Find and redact sensitive values in content the user explicitly chooses to
+scan. The extension does not change behavior based on which website is open.
+
+## Permissions at a glance (from the manifest)
+
+- `activeTab` — scan only the page you are viewing, only after you press a
+  button.
+- `scripting` — inject the scanning/masking code into that page after your
+  action.
+- `storage` — remember your settings and temporary scan state.
+- `downloads` — save the flattened redacted document you create.
+- `offscreen` — run document OCR and rendering in a dedicated offscreen
+  document.
+- `sidePanel` — show the side panel for scanning, document redaction,
+  notifications, and account/license management.
+- `contextMenus` — add "Open GovernWorld Side Panel", "Scan page for sensitive data",
+  "Redact selection to clipboard", and "Mask selected text" to the right-click
+  menu, so you can open the panel or run on-demand actions directly. Page and
+  selection actions run only when you click them and can be switched off in settings.
+- `alarms` — schedule periodic lightweight compliance status checks and policy
+  synchronization strictly when paired in MANAGE mode. Completely inactive with
+  zero network calls in standalone LOCAL mode.
+- `notifications` (optional, requested at runtime) — scan-findings notice only
+  after you enable it.
+- `http://*/*`, `https://*/*` (optional host access, requested at runtime) —
+  lets the always-on paste mode guard every site you visit. Requested only
+  when you switch always-on on; the default this-tab mode needs no site
+  access at all.
+
+See `PERMISSIONS.md` for the full justification.
+
+---
+
+Last verified on: November 28, 2026
