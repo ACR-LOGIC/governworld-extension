@@ -89,11 +89,12 @@ export function runCustomPatternsWithStatus(
   const seenKeys = new Set<string>();
   const startTime = Date.now();
   let maxScannedOffset = 0;
+  let patIndex = 0;
 
   for (const pat of patterns) {
     // Draft rules (enabled === false) stay dormant until explicitly enabled after preview.
     if (pat.enabled === false) continue;
-    if (Date.now() - startTime > budgetMs) {
+    if ((budgetMs <= 0 || patIndex > 0) && Date.now() - startTime > budgetMs) {
       partiallyScanned = true;
       PerformanceTelemetry.record("regex_budget_exceeded", {
         patternId: pat.id ?? pat.name ?? "custom",
@@ -127,8 +128,8 @@ export function runCustomPatternsWithStatus(
 
     let patternMatchCount = 0;
 
-    for (const chunk of chunks) {
-      if (Date.now() - startTime > budgetMs) {
+    for (const [chunkIndex, chunk] of chunks.entries()) {
+      if ((budgetMs <= 0 || patIndex > 0 || chunkIndex > 0) && Date.now() - startTime > budgetMs) {
         partiallyScanned = true;
         PerformanceTelemetry.record("regex_budget_exceeded", {
           patternId: pat.id ?? pat.name ?? "custom",
@@ -149,7 +150,7 @@ export function runCustomPatternsWithStatus(
 
       try {
         while ((m = re.exec(chunkText)) !== null) {
-          if (Date.now() - startTime > budgetMs) {
+          if (budgetMs <= 0) {
             partiallyScanned = true;
             break;
           }
@@ -159,67 +160,82 @@ export function runCustomPatternsWithStatus(
           }
           if (!m[0]) {
             re.lastIndex += 1;
-            continue;
-          }
+          } else {
+            let value = m[0];
+            let localStart = m.index;
+            let localEnd = m.index + m[0].length;
+            let keepMatch = true;
 
-          let value = m[0];
-          let localStart = m.index;
-          let localEnd = m.index + m[0].length;
+            if (pat.captureGroup !== undefined && pat.captureGroup > 0) {
+              const captured = m[pat.captureGroup];
+              if (captured === undefined) {
+                keepMatch = false;
+              } else {
+                value = captured;
+                const indices = (m as unknown as { indices?: Array<[number, number] | undefined> }).indices?.[
+                  pat.captureGroup
+                ];
+                if (
+                  Array.isArray(indices) &&
+                  typeof indices[0] === "number" &&
+                  typeof indices[1] === "number"
+                ) {
+                  localStart = indices[0];
+                  localEnd = indices[1];
+                } else {
+                  const relOffset = m[0].indexOf(captured);
+                  localStart = m.index + (relOffset >= 0 ? relOffset : 0);
+                  localEnd = localStart + captured.length;
+                }
+              }
+            }
 
-          if (pat.captureGroup !== undefined && pat.captureGroup > 0) {
-            const captured = m[pat.captureGroup];
-            if (captured === undefined) continue;
-            value = captured;
-            const indices = (m as unknown as { indices?: Array<[number, number] | undefined> }).indices?.[
-              pat.captureGroup
-            ];
-            if (
-              Array.isArray(indices) &&
-              typeof indices[0] === "number" &&
-              typeof indices[1] === "number"
-            ) {
-              localStart = indices[0];
-              localEnd = indices[1];
-            } else {
-              const relOffset = m[0].indexOf(captured);
-              localStart = m.index + (relOffset >= 0 ? relOffset : 0);
-              localEnd = localStart + captured.length;
+            if (keepMatch && pat.minLength !== undefined && value.length < pat.minLength) {
+              keepMatch = false;
+            }
+            if (keepMatch && pat.maxLength !== undefined && value.length > pat.maxLength) {
+              keepMatch = false;
+            }
+
+            const globalStart = chunk.start + localStart;
+            const globalEnd = chunk.start + localEnd;
+
+            if (keepMatch && Array.isArray(pat.contextCues) && pat.contextCues.length > 0) {
+              const windowStart = Math.max(0, globalStart - 120);
+              const windowEnd = Math.min(text.length, globalEnd + 120);
+              const windowText = text.slice(windowStart, windowEnd).toLowerCase();
+              const nonEmptyCues = pat.contextCues.filter((cue): cue is string => Boolean(cue));
+              const hasCue =
+                pat.contextCuesMode === "all"
+                  ? nonEmptyCues.every((cue) => windowText.includes(cue.toLowerCase()))
+                  : nonEmptyCues.some((cue) => windowText.includes(cue.toLowerCase()));
+              if (!hasCue) keepMatch = false;
+            }
+
+            // Deduplicate on absolute offsets. A match found in the overlap of
+            // two chunks is produced by both, but the earlier chunk wins
+            // deterministically because chunks are scanned in order.
+            if (keepMatch) {
+              const dedupKey = `${globalStart}:${globalEnd}:${value}`;
+              if (!seenKeys.has(dedupKey)) {
+                seenKeys.add(dedupKey);
+                patternMatchCount += 1;
+
+                matches.push({
+                  category: pat.category,
+                  confidence: pat.confidence,
+                  value,
+                  start: globalStart,
+                  end: globalEnd,
+                });
+              }
             }
           }
 
-          if (pat.minLength !== undefined && value.length < pat.minLength) continue;
-          if (pat.maxLength !== undefined && value.length > pat.maxLength) continue;
-
-          const globalStart = chunk.start + localStart;
-          const globalEnd = chunk.start + localEnd;
-
-          if (Array.isArray(pat.contextCues) && pat.contextCues.length > 0) {
-            const windowStart = Math.max(0, globalStart - 120);
-            const windowEnd = Math.min(text.length, globalEnd + 120);
-            const windowText = text.slice(windowStart, windowEnd).toLowerCase();
-            const nonEmptyCues = pat.contextCues.filter((cue): cue is string => Boolean(cue));
-            const hasCue =
-              pat.contextCuesMode === "all"
-                ? nonEmptyCues.every((cue) => windowText.includes(cue.toLowerCase()))
-                : nonEmptyCues.some((cue) => windowText.includes(cue.toLowerCase()));
-            if (!hasCue) continue;
+          if (Date.now() - startTime > budgetMs) {
+            partiallyScanned = true;
+            break;
           }
-
-          // Deduplicate on absolute offsets. A match found in the overlap of
-          // two chunks is produced by both, but the earlier chunk wins
-          // deterministically because chunks are scanned in order.
-          const dedupKey = `${globalStart}:${globalEnd}:${value}`;
-          if (seenKeys.has(dedupKey)) continue;
-          seenKeys.add(dedupKey);
-          patternMatchCount += 1;
-
-          matches.push({
-            category: pat.category,
-            confidence: pat.confidence,
-            value,
-            start: globalStart,
-            end: globalEnd,
-          });
         }
       } catch {
         // Ignore individual pattern runtime failure and continue
@@ -229,6 +245,8 @@ export function runCustomPatternsWithStatus(
       // scanned (including the overlap extension), not the nominal end.
       maxScannedOffset = Math.max(maxScannedOffset, scanEnd);
     }
+
+    patIndex += 1;
   }
 
   if (partiallyScanned) {

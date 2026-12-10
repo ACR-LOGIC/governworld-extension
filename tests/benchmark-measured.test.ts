@@ -5,6 +5,7 @@
 
 import { describe, it, expect, afterEach } from "vitest";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PDFDocument } from "pdf-lib";
@@ -20,7 +21,7 @@ import type { FindingCategory } from "../src/shared/types.js";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RESULTS_PATH = process.env.GW_BENCH_OUT
   ? resolve(ROOT, process.env.GW_BENCH_OUT)
-  : join(ROOT, "docs", "benchmarks", "results-run1.json");
+  : join(tmpdir(), "governworld-benchmarks", "results-run1.json");
 const STRICT_MODE = process.env.GW_BENCH_STRICT === "1";
 const STRICT_COVERAGE = process.env.GW_BENCH_STRICT_COVERAGE === "1";
 
