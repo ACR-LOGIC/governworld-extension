@@ -59,3 +59,9 @@ repomix/output/
 .vercel
 .env*
 supabase/.temp
+
+# Internal agent / security docs — local only, never public
+AGENTS.md
+GEMINI.md
+CHROMEWEBSTORE.md
+docs/
