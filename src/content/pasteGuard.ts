@@ -1148,10 +1148,64 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   let cachedEnabledCategories: FindingCategory[] = [...cachedSettings.enabledCategories];
   let cachedMedicalDictionaryEnabled = cachedSettings.medicalDictionaryEnabled === true;
   let cachedClinicMode: ClinicMode = cachedSettings.clinicMode ?? "general";
-  let isHandlingEvent = false;
+  let activeDialog: ActiveDialogHandle | null = null;
   const attachedRoots = new WeakSet<Document | ShadowRoot>();
   const attachedList: Array<Document | ShadowRoot> = [];
   let observer: MutationObserver | null = null;
+
+  const isDialogActive = (): boolean => {
+    if (!activeDialog) return false;
+    const host = activeDialog.host as HTMLElement & {
+      parentNode?: { children?: unknown[] } | null;
+    };
+    const connected =
+      typeof host.isConnected === "boolean"
+        ? host.isConnected
+        : Array.isArray(host.parentNode?.children)
+          ? host.parentNode.children.includes(host)
+          : Boolean(host.parentNode);
+    if (!connected) {
+      try {
+        activeDialog.close();
+      } catch {
+        // ignore stale dialog close errors
+      }
+      activeDialog = null;
+      return false;
+    }
+    return true;
+  };
+
+  const openDialog = (
+    anchor: HTMLElement,
+    matches: RawMatch[],
+    callbacks: PasteGuardDialogCallbacks,
+  ): void => {
+    const wrappedCallbacks: PasteGuardDialogCallbacks = {
+      ...callbacks,
+      onSanitize: () => {
+        activeDialog = null;
+        callbacks.onSanitize();
+      },
+      onRaw:
+        typeof callbacks.onRaw === "function"
+          ? () => {
+              activeDialog = null;
+              callbacks.onRaw?.();
+            }
+          : undefined,
+      onCancel: () => {
+        activeDialog = null;
+        callbacks.onCancel();
+      },
+    };
+    try {
+      activeDialog = showPasteGuardDialog(doc, anchor, matches, wrappedCallbacks);
+    } catch (err) {
+      activeDialog = null;
+      throw err;
+    }
+  };
 
   const checkFullSiteBlock = (): boolean => {
     const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
@@ -1277,6 +1331,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     chrome.storage.onChanged.addListener(storageListener);
   }
 
+  const recentlyInterceptedTargets = new WeakMap<HTMLElement, number>();
+
   const handlePastedContent = (
     text: string,
     target: HTMLElement,
@@ -1323,6 +1379,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       return;
     }
 
+    recentlyInterceptedTargets.set(target, Date.now());
+
     // Intercept event
     originalEvent.preventDefault();
     if (typeof originalEvent.stopImmediatePropagation === "function") {
@@ -1356,9 +1414,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           outcome: "denied",
         }).catch(() => {});
       }
-      isHandlingEvent = true;
       try {
-        showPasteGuardDialog(doc, target, matches, {
+        openDialog(target, matches, {
           title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
           subtitle: isPolicyBlocked
             ? `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits pasting ${policyEval.matchedCategories.join(", ")} on this site.`
@@ -1367,14 +1424,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           complianceBand: complianceEval.riskBand,
           complianceReason: complianceEval.reason,
           policyBlocked: true,
-          onSanitize: () => {
-            isHandlingEvent = false;
-          },
-          onCancel: () => {
-            isHandlingEvent = false;
-          },
+          onSanitize: () => {},
+          onCancel: () => {},
         });
-        if (cachedSettings.notificationPrefs?.toastEnabled) {
+        if (effectiveSettings.notificationPrefs?.toastEnabled) {
           showToast({
             title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
             message: isPolicyBlocked
@@ -1385,7 +1438,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           });
         }
       } catch {
-        isHandlingEvent = false;
+        // fail closed
       }
       return;
     }
@@ -1406,9 +1459,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
     }
 
-    isHandlingEvent = true;
     try {
-      showPasteGuardDialog(doc, target, matches, {
+      openDialog(target, matches, {
         subtitle: isRedactOnly
           ? `Policy "${policyEval.matchedPolicy?.name}" enforces redaction of ${policyEval.matchedCategories.join(", ")}.`
           : isWarnOnly
@@ -1418,7 +1470,6 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         complianceBand: complianceEval.riskBand,
         complianceReason: complianceEval.reason,
         onSanitize: () => {
-          isHandlingEvent = false;
           const sanitized = sanitizePastedText(text, matches, effectiveSettings.defaultStampText);
           insertTextIntoElement(target, sanitized);
           if (effectiveSettings.notificationPrefs?.toastEnabled && effectiveSettings.notificationPrefs?.notifyPasteInterception) {
@@ -1431,14 +1482,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           }
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
-          isHandlingEvent = false;
           insertTextIntoElement(target, text);
         },
-        onCancel: () => {
-          isHandlingEvent = false;
-        },
+        onCancel: () => {},
       });
-      if (cachedSettings.notificationPrefs?.toastEnabled && cachedSettings.notificationPrefs?.notifyPasteInterception) {
+      if (effectiveSettings.notificationPrefs?.toastEnabled && effectiveSettings.notificationPrefs?.notifyPasteInterception) {
         showToast({
           title: "GovernWorld — Paste Shield",
           message: `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} intercepted from clipboard.`,
@@ -1449,7 +1497,6 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     } catch {
       // Fail closed: a dialog fault must never become a raw-text insertion.
       // The paste stays cancelled and nothing reaches the destination.
-      isHandlingEvent = false;
     }
   };
 
@@ -1462,6 +1509,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   const approvedSyntheticEvents = new WeakSet<Event>();
+  const approvedSendForms = new WeakSet<HTMLFormElement>();
 
   const isInspectableTextFile = (file: { name?: string; type?: string }): boolean =>
     (file.type || "").startsWith("text/") ||
@@ -1470,7 +1518,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   const isBinaryDocumentFile = (file: { name?: string; type?: string }): boolean =>
     file.type === "application/pdf" ||
     (file.type || "").startsWith("image/") ||
-    /\.(pdf|docx?|png|jpe?g|webp|tiff?)$/i.test(file.name || "");
+    /\.(pdf|docx?|xlsx?|pptx?|rtf|eml|zip|png|jpe?g|webp|tiff?)$/i.test(file.name || "");
 
   const shouldInspectFileTransfer = (currentUrl: string) => {
     const dest = classifyDestination(currentUrl);
@@ -1500,10 +1548,33 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
+  const extractInsertedDiff = (preText: string, postText: string): string => {
+    let prefixLen = 0;
+    const minLen = Math.min(preText.length, postText.length);
+    while (prefixLen < minLen && preText.charCodeAt(prefixLen) === postText.charCodeAt(prefixLen)) {
+      prefixLen += 1;
+    }
+    let preEnd = preText.length;
+    let postEnd = postText.length;
+    while (
+      preEnd > prefixLen &&
+      postEnd > prefixLen &&
+      preText.charCodeAt(preEnd - 1) === postText.charCodeAt(postEnd - 1)
+    ) {
+      preEnd -= 1;
+      postEnd -= 1;
+    }
+    return postText.slice(prefixLen, postEnd);
+  };
+
   const onPaste = (e: ClipboardEvent) => {
-    if (isHandlingEvent) return;
     const target = e.target;
     if (!isEditableElement(target)) return;
+    if (isDialogActive()) {
+      e.preventDefault();
+      stopEventPropagation(e);
+      return;
+    }
 
     const text = extractClipboardText(e.clipboardData);
     if (text) {
@@ -1512,17 +1583,82 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   const onBeforeInput = (e: InputEvent) => {
-    if (isHandlingEvent) return;
     if (e.inputType !== "insertFromPaste" && e.inputType !== "insertFromDrop") return;
     const target = e.target;
     if (!isEditableElement(target)) return;
+    if (isDialogActive()) {
+      e.preventDefault();
+      stopEventPropagation(e);
+      return;
+    }
+    if (cachedMode === "off") return;
 
-    // Note: most browsers expose no clipboard data on beforeinput; this is a
-    // backstop for engines that do. The paste/drop handlers are authoritative.
     const text = extractClipboardText(e.dataTransfer);
     if (text) {
       handlePastedContent(text, target, e);
+      return;
     }
+
+    // Chromium and editor-mediated pastes often expose null dataTransfer on beforeinput.
+    // Capture pre-input text and inspect post-input diff on a microtask.
+    const preText = getElementText(target);
+    const scheduledAt = Date.now();
+    queueMicrotask(() => {
+      if (cachedMode === "off" || isDialogActive()) return;
+      if ((recentlyInterceptedTargets.get(target) ?? 0) >= scheduledAt) return;
+      const postText = getElementText(target);
+      if (postText === preText || !postText.trim()) return;
+
+      const diff = extractInsertedDiff(preText, postText);
+      if (!diff) return;
+
+      const diffMatches = detectPasteFindings(diff, cachedEnabledCategories, cachedCustomPatterns, {
+        medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+        clinicMode: cachedClinicMode,
+      });
+      const candidateText = diffMatches.length > 0 ? diff : postText;
+      const matches =
+        diffMatches.length > 0
+          ? diffMatches
+          : detectPasteFindings(postText, cachedEnabledCategories, cachedCustomPatterns, {
+              medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+              clinicMode: cachedClinicMode,
+            });
+      if (matches.length === 0) return;
+
+      const loginAllowance = evaluateLoneLoginEmailAllowance(
+        target,
+        matches,
+        doc,
+        (otherVal) =>
+          detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
+            medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+            clinicMode: cachedClinicMode,
+          }),
+        postText
+      );
+      if (loginAllowance.allowed) {
+        if (loginAllowance.form && isInputElement(target)) {
+          trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
+        }
+        showLoginModeIndicator(doc);
+        notifyLoginModeBadge(true);
+        const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+        void recordLoginModeAllowance(origin);
+        return;
+      }
+
+      const revertValue = diffMatches.length > 0 ? preText : "";
+      replaceElementText(target, revertValue);
+      autofillTracker.markInspected(target, revertValue);
+
+      const syntheticEvent = {
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        stopImmediatePropagation: () => {},
+      } as unknown as Event;
+      handlePastedContent(candidateText, target, syntheticEvent);
+    });
   };
 
   const inspectBinaryAttachment = (
@@ -1530,7 +1666,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     anchor: HTMLElement,
     matchingPolicies: SitePolicy[],
     destCategory: string,
-    onAllow: () => void,
+    onAllow: (() => void) | undefined,
     onReject: () => void
   ): void => {
     const blockingPolicy = matchingPolicies.find((p) => p.action === "block");
@@ -1548,20 +1684,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           outcome: "denied",
         }).catch(() => {});
       }
-      isHandlingEvent = true;
       try {
-        showPasteGuardDialog(doc, anchor, [], {
+        openDialog(anchor, [], {
           title: "GovernWorld — Upload Blocked",
           subtitle: `Policy "${blockingPolicy.name}" blocks unscanned binary attachments on this site. Redact "${file.name}" locally in Document Studio first.`,
           policyBlocked: true,
-          onSanitize: () => {
-            isHandlingEvent = false;
-          },
-          onCancel: () => {
-            isHandlingEvent = false;
-          },
+          onSanitize: () => {},
+          onCancel: () => {},
         });
-        if (cachedSettings.notificationPrefs?.toastEnabled) {
+        if (effectiveSettings.notificationPrefs?.toastEnabled) {
           showToast({
             title: "GovernWorld — Upload Blocked",
             message: `Blocked "${file.name}" under policy "${blockingPolicy.name}".`,
@@ -1570,45 +1701,52 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           });
         }
       } catch {
-        isHandlingEvent = false;
+        // fail closed
       }
       return;
     }
 
-    isHandlingEvent = true;
+    const canReplayUpload = typeof onAllow === "function";
     try {
-      showPasteGuardDialog(doc, anchor, [], {
+      openDialog(anchor, [], {
         title: "GovernWorld — Unscanned File Attachment",
-        subtitle: `"${file.name}" may contain hidden PII/PHI or metadata. Redact it locally in Document Studio first, or allow upload explicitly.`,
+        subtitle: canReplayUpload
+          ? `"${file.name}" may contain hidden PII/PHI or metadata. Redact it locally in Document Studio first, or allow upload explicitly.`
+          : `"${file.name}" may contain hidden PII/PHI or metadata. Drag-and-drop upload was blocked; redact it locally in Document Studio first.`,
         sanitizeLabel: "Cancel & Keep Local",
-        rawLabel: "Allow Upload",
+        rawLabel: canReplayUpload ? "Allow Upload" : undefined,
         onSanitize: () => {
-          isHandlingEvent = false;
           onReject();
         },
-        onRaw: () => {
-          isHandlingEvent = false;
-          onAllow();
-        },
+        onRaw: canReplayUpload
+          ? () => {
+              onAllow();
+            }
+          : undefined,
         onCancel: () => {
-          isHandlingEvent = false;
           onReject();
         },
       });
     } catch {
-      isHandlingEvent = false;
       onReject();
     }
   };
 
   const onDrop = async (e: DragEvent) => {
-    if (isHandlingEvent || cachedMode === "off") return;
+    if (cachedMode === "off") return;
     const rawTarget = e.target;
     const editable = isEditableElement(rawTarget);
     const files = e.dataTransfer?.files;
     const hasFiles = Boolean(files && files.length > 0);
     const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
     const { inspect, dest, matchingPolicies } = shouldInspectFileTransfer(currentUrl);
+    if (isDialogActive()) {
+      if (editable || (hasFiles && inspect)) {
+        e.preventDefault();
+        stopEventPropagation(e);
+      }
+      return;
+    }
 
     if (!editable) {
       // Non-editable drop zones (e.g., full-page AI upload overlays) are only
@@ -1633,9 +1771,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                 const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
                 const blocked =
                   complianceEval.decision === "BLOCK" || (policyEval.hasMatch && policyEval.action === "block");
-                isHandlingEvent = true;
                 try {
-                  showPasteGuardDialog(doc, anchor, matches, {
+                  openDialog(anchor, matches, {
                     title: blocked ? "GovernWorld — Drop Blocked" : "GovernWorld — Sensitive File Drop",
                     subtitle: blocked
                       ? complianceEval.reason
@@ -1646,15 +1783,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                     policyBlocked: blocked,
                     sanitizeLabel: blocked ? undefined : "Cancel & Keep Local",
                     rawLabel: undefined,
-                    onSanitize: () => {
-                      isHandlingEvent = false;
-                    },
-                    onCancel: () => {
-                      isHandlingEvent = false;
-                    },
+                    onSanitize: () => {},
+                    onCancel: () => {},
                   });
                 } catch {
-                  isHandlingEvent = false;
+                  // fail closed
                 }
                 return;
               }
@@ -1668,7 +1801,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
             anchor,
             matchingPolicies,
             dest.category,
-            () => {},
+            undefined,
             () => {}
           );
           return;
@@ -1709,7 +1842,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
             target,
             matchingPolicies,
             dest.category,
-            () => {},
+            undefined,
             () => {}
           );
           return;
@@ -1721,12 +1854,148 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   const handleDropEvent = (e: Event): void => {
     void onDrop(e as DragEvent);
   };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (isHandlingEvent || cachedMode === "off") return;
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
-    const target = e.target;
-    if (!isHtmlElement(target) || !isEditableElement(target)) return;
-    if (!isPromptOrSendableInput(target)) return;
+
+  const SEND_BUTTON_SELECTOR = "button[data-testid*='send'], button[aria-label*='Send' i], button[type='submit']";
+  const COMPOSER_CONTAINER_SELECTOR = "[data-testid*='chat'], [class*='chat'], [class*='prompt'], [class*='composer'], form";
+
+  const isDisabledButton = (btn: HTMLElement): boolean =>
+    Boolean((btn as HTMLButtonElement).disabled) || btn.getAttribute?.("aria-disabled") === "true";
+
+  const matchesSendButtonSelector = (el: HTMLElement): boolean => {
+    if (el.tagName !== "BUTTON") return false;
+    try {
+      if (typeof el.matches === "function") {
+        return el.matches(SEND_BUTTON_SELECTOR);
+      }
+    } catch {
+      // ignore selector mismatch in minimal DOM shims
+    }
+    const testId = (el.getAttribute?.("data-testid") || "").toLowerCase();
+    const aria = (el.getAttribute?.("aria-label") || "").toLowerCase();
+    const btnType = (el.getAttribute?.("type") || (el as HTMLButtonElement).type || "").toLowerCase();
+    return testId.includes("send") || aria.includes("send") || btnType === "submit";
+  };
+
+  const resolveSendButtonFromTarget = (rawTarget: unknown): HTMLElement | null => {
+    if (!isHtmlElement(rawTarget)) return null;
+    if (rawTarget.id?.startsWith("gw-btn-")) return null;
+    let btn: HTMLElement | null = null;
+    try {
+      if (typeof rawTarget.closest === "function") {
+        btn = rawTarget.closest(SEND_BUTTON_SELECTOR) as HTMLElement | null;
+      }
+    } catch {
+      btn = null;
+    }
+    if (!btn && matchesSendButtonSelector(rawTarget)) {
+      btn = rawTarget;
+    }
+    if (!btn || isDisabledButton(btn)) return null;
+    let inComposer = false;
+    try {
+      inComposer = Boolean(btn.closest?.(COMPOSER_CONTAINER_SELECTOR));
+    } catch {
+      inComposer = false;
+    }
+    return inComposer ? btn : null;
+  };
+
+  const findSendButton = (target: HTMLElement): HTMLElement | null => {
+    let container: Element | null = null;
+    try {
+      container = target.closest?.(COMPOSER_CONTAINER_SELECTOR) ?? target.parentElement;
+    } catch {
+      container = target.parentElement ?? null;
+    }
+    if (!container || typeof container.querySelector !== "function") return null;
+    try {
+      const btn = container.querySelector(SEND_BUTTON_SELECTOR);
+      if (isHtmlElement(btn) && !isDisabledButton(btn)) {
+        return btn;
+      }
+    } catch {
+      // ignore unsupported selector in mock DOMs
+    }
+    return null;
+  };
+
+  const findComposerInputForSendButton = (btn: HTMLElement): HTMLElement | null => {
+    let container: Element | null = null;
+    try {
+      container = btn.closest?.(COMPOSER_CONTAINER_SELECTOR) ?? btn.parentElement;
+    } catch {
+      container = btn.parentElement ?? null;
+    }
+    if (!container || typeof container.querySelectorAll !== "function") return null;
+    try {
+      const candidates = Array.from(
+        container.querySelectorAll(
+          "textarea, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox'], input[type='text'], input[type='search'], input[type='url'], input:not([type])"
+        )
+      );
+      let firstPromptInput: HTMLElement | null = null;
+      for (const candidate of candidates) {
+        if (!isHtmlElement(candidate) || !isEditableElement(candidate)) continue;
+        if (!isPromptOrSendableInput(candidate)) continue;
+        if (!firstPromptInput) firstPromptInput = candidate;
+        if (getElementText(candidate).trim().length > 0) return candidate;
+      }
+      return firstPromptInput;
+    } catch {
+      return null;
+    }
+  };
+
+  const dispatchApprovedSend = (target: HTMLElement, explicitBtn?: HTMLElement | null): void => {
+    try {
+      const form = target.closest?.("form") as HTMLFormElement | null;
+      if (form) {
+        approvedSendForms.add(form);
+        queueMicrotask(() => {
+          approvedSendForms.delete(form);
+        });
+      }
+    } catch {
+      // ignore
+    }
+
+    const btn = explicitBtn && !isDisabledButton(explicitBtn) ? explicitBtn : findSendButton(target);
+    if (btn) {
+      const clickEv =
+        typeof MouseEvent === "function"
+          ? new MouseEvent("click", { bubbles: true, cancelable: true })
+          : typeof Event === "function"
+            ? new Event("click", { bubbles: true, cancelable: true })
+            : ({ type: "click", bubbles: true, cancelable: true } as Event);
+      approvedSyntheticEvents.add(clickEv);
+      try {
+        btn.dispatchEvent(clickEv);
+      } catch {
+        // ignore synthetic dispatch failures
+      }
+      return;
+    }
+
+    const keyEv =
+      typeof KeyboardEvent === "function"
+        ? new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true })
+        : typeof Event === "function"
+          ? new Event("keydown", { bubbles: true, cancelable: true })
+          : ({ type: "keydown", key: "Enter", bubbles: true, cancelable: true } as unknown as Event);
+    approvedSyntheticEvents.add(keyEv);
+    try {
+      target.dispatchEvent(keyEv);
+    } catch {
+      // ignore synthetic dispatch failures
+    }
+  };
+
+  const handlePromptSubmission = (
+    target: HTMLElement,
+    originalEvent: Event,
+    explicitBtn?: HTMLElement | null
+  ): void => {
+    if (!isEditableElement(target) || !isPromptOrSendableInput(target)) return;
 
     const text = getElementText(target);
     if (!text || text.trim().length === 0) return;
@@ -1735,7 +2004,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (matches.length === 0) return;
 
     // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
-    // field of an active login-classified form (text is already the full field value on Enter).
+    // field of an active login-classified form (text is already the full field value on Enter/Send).
     const loginAllowance = evaluateLoneLoginEmailAllowance(
       target,
       matches,
@@ -1757,12 +2026,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       return;
     }
 
-    e.preventDefault();
-    if (typeof e.stopImmediatePropagation === "function") {
-      e.stopImmediatePropagation();
-    } else {
-      e.stopPropagation();
-    }
+    originalEvent.preventDefault();
+    stopEventPropagation(originalEvent);
 
     const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
     const destination = classifyDestination(currentUrl);
@@ -1789,20 +2054,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           outcome: "denied",
         }).catch(() => {});
       }
-      isHandlingEvent = true;
       try {
-        showPasteGuardDialog(doc, target, matches, {
+        openDialog(target, matches, {
           title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
           subtitle: `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits prompts containing ${policyEval.matchedCategories.join(", ")} on this site.`,
           policyBlocked: true,
-          onSanitize: () => {
-            isHandlingEvent = false;
-          },
-          onCancel: () => {
-            isHandlingEvent = false;
-          },
+          onSanitize: () => {},
+          onCancel: () => {},
         });
-        if (cachedSettings.notificationPrefs?.toastEnabled) {
+        if (effectiveSettings.notificationPrefs?.toastEnabled) {
           showToast({
             title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
             message: `Prompt blocked by policy "${policyEval.matchedPolicy?.name}".`,
@@ -1811,7 +2071,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           });
         }
       } catch {
-        isHandlingEvent = false;
+        // fail closed
       }
       return;
     }
@@ -1832,9 +2092,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
     }
 
-    isHandlingEvent = true;
     try {
-      showPasteGuardDialog(doc, target, matches, {
+      openDialog(target, matches, {
         title: "GovernWorld Prompt Shield",
         subtitle: isRedactOnly
           ? `Policy "${policyEval.matchedPolicy?.name}" enforces sanitization of ${policyEval.matchedCategories.join(", ")}.`
@@ -1844,10 +2103,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         sanitizeLabel: "Sanitize & Send",
         rawLabel: "Send Unchanged",
         onSanitize: () => {
-          isHandlingEvent = false;
-          const sanitized = sanitizePastedText(text, matches);
+          const sanitized = sanitizePastedText(text, matches, effectiveSettings.defaultStampText);
           replaceElementText(target, sanitized);
-          if (cachedSettings.notificationPrefs?.toastEnabled) {
+          if (effectiveSettings.notificationPrefs?.toastEnabled) {
             showToast({
               title: "GovernWorld — Prompt Shield",
               message: "Prompt sanitized safely before submission.",
@@ -1855,24 +2113,56 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
               durationMs: 3500,
             });
           }
+          dispatchApprovedSend(target, explicitBtn);
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
-          isHandlingEvent = false;
+          dispatchApprovedSend(target, explicitBtn);
         },
-        onCancel: () => {
-          isHandlingEvent = false;
-        },
+        onCancel: () => {},
       });
-      
-    } catch (err) {
-      isHandlingEvent = false;
+    } catch {
+      // fail closed
     }
   };
 
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (approvedSyntheticEvents.has(e) || cachedMode === "off") return;
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    const target = e.target;
+    if (!isHtmlElement(target) || !isEditableElement(target)) return;
+    if (!isPromptOrSendableInput(target)) return;
+    if (isDialogActive()) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    handlePromptSubmission(target, e);
+  };
+
+  const onSendButtonClick = (e: Event) => {
+    if (approvedSyntheticEvents.has(e) || cachedMode === "off") return;
+    const btn = resolveSendButtonFromTarget(e.target);
+    if (!btn) return;
+    if (isDialogActive()) {
+      e.preventDefault();
+      stopEventPropagation(e);
+      return;
+    }
+    const composerInput = findComposerInputForSendButton(btn);
+    if (!composerInput) return;
+    handlePromptSubmission(composerInput, e, btn);
+  };
+
   const onSubmit = (e: Event) => {
-    if (isHandlingEvent || cachedMode === "off") return;
+    if (cachedMode === "off") return;
     const form = e.target as HTMLFormElement | null;
     if (!form || typeof form.querySelectorAll !== "function") return;
+    if (approvedSendForms.has(form)) return;
+    if (isDialogActive()) {
+      e.preventDefault();
+      stopEventPropagation(e);
+      return;
+    }
 
     const inputs: Array<HTMLInputElement | HTMLTextAreaElement> = [];
     if (typeof form.querySelectorAll === "function") {
@@ -1958,20 +2248,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           outcome: "denied",
         }).catch(() => {});
       }
-      isHandlingEvent = true;
       try {
-        showPasteGuardDialog(doc, culpritElement ?? form, foundMatches, {
+        openDialog(culpritElement ?? form, foundMatches, {
           title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
           subtitle: `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits form submission containing ${policyEval.matchedCategories.join(", ")} on this site.`,
           policyBlocked: true,
-          onSanitize: () => {
-            isHandlingEvent = false;
-          },
-          onCancel: () => {
-            isHandlingEvent = false;
-          },
+          onSanitize: () => {},
+          onCancel: () => {},
         });
-        if (cachedSettings.notificationPrefs?.toastEnabled) {
+        if (effectiveSettings.notificationPrefs?.toastEnabled) {
           showToast({
             title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
             message: `Form submission blocked by policy "${policyEval.matchedPolicy?.name}".`,
@@ -1980,7 +2265,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           });
         }
       } catch {
-        isHandlingEvent = false;
+        // fail closed
       }
       return;
     }
@@ -2001,9 +2286,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
     }
 
-    isHandlingEvent = true;
     try {
-      showPasteGuardDialog(doc, culpritElement ?? form, foundMatches, {
+      openDialog(culpritElement ?? form, foundMatches, {
         title: "GovernWorld Form Shield",
         subtitle: isRedactOnly
           ? `Policy "${policyEval.matchedPolicy?.name}" enforces sanitization of ${policyEval.matchedCategories.join(", ")}.`
@@ -2013,13 +2297,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         sanitizeLabel: "Sanitize & Submit",
         rawLabel: "Submit Unchanged",
         onSanitize: () => {
-          isHandlingEvent = false;
           for (const input of inputs) {
             const type = (input.type || "").toLowerCase();
             if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) continue;
             const matches = detectPasteFindings(input.value || "", cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
             if (matches.length > 0) {
-              input.value = sanitizePastedText(input.value, matches);
+              input.value = sanitizePastedText(input.value, matches, effectiveSettings.defaultStampText);
               try {
                 input.dispatchEvent(new Event("input", { bubbles: true }));
                 input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2028,7 +2311,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
               }
             }
           }
-          if (cachedSettings.notificationPrefs?.toastEnabled) {
+          if (effectiveSettings.notificationPrefs?.toastEnabled) {
             showToast({
               title: "GovernWorld — Form Shield",
               message: "Form fields sanitized safely.",
@@ -2047,7 +2330,6 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           }
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
-          isHandlingEvent = false;
           try {
             if (typeof form.requestSubmit === "function") {
               form.requestSubmit();
@@ -2058,18 +2340,16 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
             // ignore
           }
         },
-        onCancel: () => {
-          isHandlingEvent = false;
-        },
+        onCancel: () => {},
       });
     } catch {
-      isHandlingEvent = false;
+      // fail closed
     }
   };
 
 
   const onFileInputChange = async (e: Event): Promise<void> => {
-    if (approvedSyntheticEvents.has(e) || isHandlingEvent || cachedMode === "off") return;
+    if (approvedSyntheticEvents.has(e) || cachedMode === "off") return;
     const target = e.target as HTMLInputElement | null;
     if (!target || target.tagName !== "INPUT" || target.type !== "file" || !target.files || target.files.length === 0) {
       return;
@@ -2081,6 +2361,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const files = Array.from(target.files);
     const hasInspectable = files.some((file) => isInspectableTextFile(file) || isBinaryDocumentFile(file));
     if (!hasInspectable) return;
+    if (isDialogActive()) {
+      e.preventDefault();
+      stopEventPropagation(e);
+      return;
+    }
 
     // Stop host page upload listeners synchronously BEFORE awaiting file.text(),
     // eliminating the race where frameworks read target.files in the same turn.
@@ -2124,9 +2409,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                       outcome: "denied",
                     }).catch(() => {});
                   }
-                  isHandlingEvent = true;
                   try {
-                    showPasteGuardDialog(doc, target, matches, {
+                    openDialog(target, matches, {
                       title: "GovernWorld — Upload Blocked",
                       subtitle: isPolicyBlocked
                         ? `Policy "${policyEval.matchedPolicy?.name}" blocks uploading ${policyEval.matchedCategories.join(", ")} on this site.`
@@ -2135,14 +2419,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                       complianceBand: complianceEval.riskBand,
                       complianceReason: complianceEval.reason,
                       policyBlocked: true,
-                      onSanitize: () => {
-                        isHandlingEvent = false;
-                      },
-                      onCancel: () => {
-                        isHandlingEvent = false;
-                      },
+                      onSanitize: () => {},
+                      onCancel: () => {},
                     });
-                    if (cachedSettings.notificationPrefs?.toastEnabled) {
+                    if (effectiveSettings.notificationPrefs?.toastEnabled) {
                       showToast({
                         title: "GovernWorld — Upload Blocked",
                         message: isPolicyBlocked
@@ -2153,14 +2433,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                       });
                     }
                   } catch {
-                    isHandlingEvent = false;
+                    // fail closed
                   }
                   return;
                 }
 
-                isHandlingEvent = true;
                 try {
-                  showPasteGuardDialog(doc, target, matches, {
+                  openDialog(target, matches, {
                     title: "GovernWorld — Sensitive File Upload",
                     subtitle: isRedactOnly
                       ? `Policy "${policyEval.matchedPolicy?.name}" restricts uploading unredacted ${policyEval.matchedCategories.join(", ")}.`
@@ -2171,23 +2450,19 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                     sanitizeLabel: "Cancel & Keep Local",
                     rawLabel: isRedactOnly || complianceEval.decision === "MASK" ? undefined : "Upload Unchanged",
                     onSanitize: () => {
-                      isHandlingEvent = false;
                       target.value = "";
                     },
                     onRaw:
                       isRedactOnly || complianceEval.decision === "MASK"
                         ? undefined
                         : () => {
-                            isHandlingEvent = false;
                             replayApprovedChange(target);
                           },
                     onCancel: () => {
-                      isHandlingEvent = false;
                       target.value = "";
                     },
                   });
                 } catch {
-                  isHandlingEvent = false;
                   target.value = "";
                 }
                 return;
@@ -2267,7 +2542,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     target: HTMLElement,
     trigger: "animationstart" | "input" | "change" | "focus" | "blur"
   ): void => {
-    if (isHandlingEvent || cachedMode === "off") return;
+    if (isDialogActive() || cachedMode === "off") return;
     if (!isInputElement(target) && !isTextAreaElement(target)) return;
     const input = target as HTMLInputElement | HTMLTextAreaElement;
     const type = ((input as HTMLInputElement).type || "").toLowerCase();
@@ -2320,9 +2595,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (isPolicyBlocked || isComplianceBlocked) {
       replaceElementText(target, "");
       autofillTracker.markInspected(target, "");
-      isHandlingEvent = true;
       try {
-        showPasteGuardDialog(doc, target, matches, {
+        openDialog(target, matches, {
           title: isPolicyBlocked ? "GovernWorld — Autofill Blocked" : "GovernWorld — Compliance Blocked",
           subtitle: isPolicyBlocked
             ? `Policy "${policyEval.matchedPolicy?.name}" blocked autofilled ${policyEval.matchedCategories.join(", ")} (${trigger}).`
@@ -2331,22 +2605,17 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           complianceBand: complianceEval.riskBand,
           complianceReason: complianceEval.reason,
           policyBlocked: true,
-          onSanitize: () => {
-            isHandlingEvent = false;
-          },
-          onCancel: () => {
-            isHandlingEvent = false;
-          },
+          onSanitize: () => {},
+          onCancel: () => {},
         });
       } catch {
-        isHandlingEvent = false;
+        // fail closed
       }
       return;
     }
 
-    isHandlingEvent = true;
     try {
-      showPasteGuardDialog(doc, target, matches, {
+      openDialog(target, matches, {
         title: "GovernWorld — Autofill Shield",
         subtitle: `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} detected in autofilled field (${trigger}).`,
         sanitizeLabel: "Sanitize Field",
@@ -2355,24 +2624,19 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         complianceBand: complianceEval.riskBand,
         complianceReason: complianceEval.reason,
         onSanitize: () => {
-          isHandlingEvent = false;
-          const sanitized = sanitizePastedText(val, matches, cachedSettings.defaultStampText);
+          const sanitized = sanitizePastedText(val, matches, effectiveSettings.defaultStampText);
           replaceElementText(target, sanitized);
           autofillTracker.markInspected(target, sanitized);
         },
         onRaw: isRedactOnly || complianceEval.decision === "MASK"
           ? undefined
-          : () => {
-              isHandlingEvent = false;
-            },
+          : () => {},
         onCancel: () => {
-          isHandlingEvent = false;
           replaceElementText(target, "");
           autofillTracker.markInspected(target, "");
         },
       });
     } catch {
-      isHandlingEvent = false;
       replaceElementText(target, "");
       autofillTracker.markInspected(target, "");
     }
@@ -2393,7 +2657,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   const onAutofillInputOrChange = (e: Event): void => {
-    if (isHandlingEvent || cachedMode === "off") return;
+    if (isDialogActive() || cachedMode === "off") return;
     if (!isHtmlElement(e.target)) return;
     if (!isInputElement(e.target) && !isTextAreaElement(e.target)) return;
     if (((e.target as HTMLInputElement).type || "").toLowerCase() === "file") return;
@@ -2404,7 +2668,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   const onFocusOrBlurCheck = (e: Event): void => {
-    if (isHandlingEvent || cachedMode === "off") return;
+    if (isDialogActive() || cachedMode === "off") return;
     if (!isHtmlElement(e.target)) return;
     const form = e.target.closest?.("form") as HTMLFormElement | null;
     if (e.type === "focus" && form) {
@@ -2442,6 +2706,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     root.addEventListener("drop", handleDropEvent, true);
     root.addEventListener("keydown", onTrackKeystroke, true);
     root.addEventListener("keydown", onKeyDown as EventListener, true);
+    root.addEventListener("click", onSendButtonClick, true);
     root.addEventListener("submit", onSubmit as EventListener, true);
     root.addEventListener("change", handleFileInputEvent, true);
     root.addEventListener("animationstart", onAnimationStart, true);
@@ -2458,6 +2723,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     root.removeEventListener("drop", handleDropEvent, true);
     root.removeEventListener("keydown", onTrackKeystroke, true);
     root.removeEventListener("keydown", onKeyDown as EventListener, true);
+    root.removeEventListener("click", onSendButtonClick, true);
     root.removeEventListener("submit", onSubmit as EventListener, true);
     root.removeEventListener("change", handleFileInputEvent, true);
     root.removeEventListener("animationstart", onAnimationStart, true);
@@ -2538,6 +2804,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   }
 
   return () => {
+    activeDialog?.close();
+    activeDialog = null;
     allowedLoginFields.clear();
     removeFullSiteBlockShield(doc);
     removeAutofillDetectionStyle(doc);

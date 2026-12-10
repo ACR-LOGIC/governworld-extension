@@ -31,6 +31,8 @@ const CATEGORY_SET = new Set<string>(ALL_CATEGORIES);
 const PROTECTION_MODES = new Set(["off", "this-tab", "always-on"]);
 const NETWORK_DEST_POLICIES = new Set(["public_only", "managed_intranet", "disabled"]);
 const REDACTION_STYLES = new Set(["blackout", "whiteout", "stamp"]);
+const MAX_POLICY_RULES = 250;
+const MAX_RULE_PATTERN_LENGTH = 512;
 
 const RFC_8032_TEST_VECTOR_1_X = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
 
@@ -70,6 +72,7 @@ export interface ManagedPolicyEnvelope {
   schema_version: string;
   effective_at: string;
   expires_at?: string;
+  key_id?: string;
   created_at: string;
   nonce: string;
   policy_hash: string;
@@ -158,6 +161,7 @@ export function canonicalizeManagedPolicyEnvelope(
     created_at: envelope.created_at,
     effective_at: envelope.effective_at,
     expires_at: envelope.expires_at ?? null,
+    key_id: envelope.key_id ?? "v1",
     nonce: envelope.nonce,
     organization_id: envelope.organization_id,
     organization_name: envelope.organization_name ?? null,
@@ -175,6 +179,82 @@ export function canonicalizeManagedPolicyEnvelope(
   });
 }
 
+function hasNestedOrRiskyQuantifier(source: string): boolean {
+  const groups: number[] = [];
+  let escaped = false;
+  let inClass = false;
+  let prevWasQuantifier = false;
+
+  for (let i = 0; i < source.length; i++) {
+    const ch = source.charAt(i);
+    if (escaped) {
+      escaped = false;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === "]" && inClass) {
+      inClass = false;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (inClass) continue;
+
+    if (ch === "(") {
+      groups.push(i);
+      prevWasQuantifier = false;
+      continue;
+    }
+
+    if (ch === ")" && groups.length > 0) {
+      const start = groups.pop();
+      prevWasQuantifier = false;
+      if (start === undefined) continue;
+      const tail = source.slice(i + 1);
+      const braceMatch = /^\{\d+(?:,\d*)?\}/.exec(tail);
+      const next = tail.charAt(0);
+      if (next === "+" || next === "*" || braceMatch) {
+        const body = source
+          .slice(start + 1, i)
+          .replace(/^\?(?:[:=!]|<=[^)]*|<![^)]*)/, "")
+          .replace(/\\./g, "");
+        if (/[+*?|{]/.test(body) || body.includes("(")) {
+          return true;
+        }
+      }
+      continue;
+    }
+
+    const braceRepeat = ch === "{" ? /^\{\d+(?:,\d*)?\}/.exec(source.slice(i)) : null;
+    const isRepeat = ch === "+" || ch === "*" || Boolean(braceRepeat);
+    const isQuestion = ch === "?";
+    if (isRepeat) {
+      if (prevWasQuantifier) return true;
+      prevWasQuantifier = true;
+      if (braceRepeat) {
+        i += braceRepeat[0].length - 1;
+      }
+      continue;
+    }
+    if (isQuestion) {
+      // Allow single lazy modifier (e.g. a+?, a*?, a{1,3}?), reject a??+
+      continue;
+    }
+    prevWasQuantifier = false;
+  }
+
+  return false;
+}
+
 function validateRule(raw: unknown, idx: number): PolicyRule {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new PolicyBodyValidationError(`rules[${idx}] must be an object`);
@@ -186,8 +266,19 @@ function validateRule(raw: unknown, idx: number): PolicyRule {
   if (typeof r.category !== "string" || !CATEGORY_SET.has(r.category)) {
     throw new PolicyBodyValidationError(`rules[${idx}].category is invalid`);
   }
-  if (typeof r.pattern !== "string" || r.pattern.length === 0) {
-    throw new PolicyBodyValidationError(`rules[${idx}].pattern must be a non-empty string`);
+  if (typeof r.pattern !== "string" || r.pattern.length === 0 || r.pattern.length > MAX_RULE_PATTERN_LENGTH) {
+    throw new PolicyBodyValidationError(
+      `rules[${idx}].pattern must be a non-empty string of at most ${MAX_RULE_PATTERN_LENGTH} characters`,
+    );
+  }
+  try {
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    new RegExp(r.pattern);
+  } catch {
+    throw new PolicyBodyValidationError(`rules[${idx}].pattern is not a valid regular expression`);
+  }
+  if (hasNestedOrRiskyQuantifier(r.pattern)) {
+    throw new PolicyBodyValidationError(`rules[${idx}].pattern contains unsafe nested or adjacent quantifiers`);
   }
   if (typeof r.confidence !== "number" || !Number.isFinite(r.confidence) || r.confidence < 0 || r.confidence > 1) {
     throw new PolicyBodyValidationError(`rules[${idx}].confidence must be in [0, 1]`);
@@ -345,6 +436,9 @@ export function normalizeAndValidatePolicyBody(raw: unknown): {
     if (!Array.isArray(obj.rules)) {
       throw new PolicyBodyValidationError("Policy rules must be an array");
     }
+    if (obj.rules.length > MAX_POLICY_RULES) {
+      throw new PolicyBodyValidationError(`Policy rules exceed maximum of ${MAX_POLICY_RULES}`);
+    }
     rules = obj.rules.map((r, idx) => validateRule(r, idx));
   }
 
@@ -444,6 +538,9 @@ export async function buildAndSignManagedPolicyEnvelope(params: {
   const policyVersion = Math.max(1, Math.trunc(Number(params.policy_seq) || 1));
 
   const policyHash = await computeManagedPolicyContentHash(normalized.rules, effectiveSettings);
+  const keyId =
+    (typeof Deno !== "undefined" ? Deno.env.get("GW_POLICY_SIGNING_KEY_ID")?.trim() : undefined) ||
+    "v1";
 
   const unsignedEnvelope: Omit<ManagedPolicyEnvelope, "policy_signature" | "signature_algorithm"> = {
     policy_id: params.policy.id,
@@ -458,6 +555,7 @@ export async function buildAndSignManagedPolicyEnvelope(params: {
     schema_version: "2026-11",
     effective_at: nowIso,
     expires_at: expiresIso,
+    key_id: keyId,
     created_at: nowIso,
     nonce: crypto.randomUUID(),
     policy_hash: policyHash,

@@ -149,9 +149,9 @@ export async function tryFetchOriginal(src: string): Promise<CapturedImage | nul
     }
   }
 
-  const { buffer, exceeded } = await readBoundedArrayBuffer(response, MAX_IMAGE_BYTES);
+  const { buffer, exceeded, aborted } = await readBoundedArrayBuffer(response, MAX_IMAGE_BYTES);
   if (exceeded) throw new ImageCaptureError("image too large", "That image is too large to process on this device.");
-  if (buffer.byteLength === 0) return null;
+  if (aborted || buffer.byteLength === 0) return null;
 
   const mimeType = declared || mimeFromUrl(url.href);
   return { bytes: buffer, mimeType, name: nameFromUrl(url.href, mimeType), source: "original", degraded: false };
