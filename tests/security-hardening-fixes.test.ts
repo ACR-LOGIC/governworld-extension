@@ -3,6 +3,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Window } from "happy-dom";
 import { build as esbuildBuild } from "esbuild";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initPasteGuard } from "../src/content/pasteGuard.js";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.js";
@@ -54,14 +57,23 @@ async function loadPolicySignerModule(): Promise<PolicySignerModule> {
     target: "es2022",
     write: false,
   });
-  const moduleShim = { exports: {} as PolicySignerModule };
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const evaluate = new Function("module", "exports", result.outputFiles[0].text) as (
-    module: { exports: PolicySignerModule },
-    exports: PolicySignerModule,
-  ) => void;
-  evaluate(moduleShim, moduleShim.exports);
-  return moduleShim.exports;
+  // Load the bundle through Node's real module loader, not eval: the MV3
+  // gate bans `new Function` / `eval` in src/ and tests/ alike, and the
+  // extension CSP would reject dynamic code evaluation at runtime anyway.
+  // A plain require() of a file on disk is ordinary module loading, not
+  // dynamic code evaluation. (A direct TS import of the server module is
+  // not possible: tsc cannot typecheck the Deno edge-function sources —
+  // `npm:` specifiers, the `Deno` global, `.ts` extension imports — and
+  // dynamic import() of a file:// URL is intercepted by the test runner.)
+  const dir = await mkdtemp(join(tmpdir(), "gw-policy-signer-"));
+  const file = join(dir, "policySigner.cjs");
+  try {
+    await writeFile(file, result.outputFiles[0].text, "utf8");
+    const require = createRequire(import.meta.url);
+    return require(file) as PolicySignerModule;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 describe("PasteGuard Security Hardening Fixes", () => {
