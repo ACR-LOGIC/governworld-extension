@@ -529,6 +529,7 @@
           <button id="tool-toggle-all-doc" class="tool-btn" type="button" data-i18n="tool_toggle_all">☑️ Toggle All</button>
           <button id="tool-save-location-rule" class="tool-btn" type="button" data-i18n="tool_save_location">📍 Learn Location Rule</button>
           <button id="doc-scan-names-btn" class="tool-btn" type="button">🔎 Scan for Names</button>
+          <button id="doc-scan-medical-btn" class="tool-btn" type="button">🩺 Scan for Medical Terms</button>
           <button type="button" class="help-link help-link--sm" data-guide="guide-doc-redact" data-i18n="doc_guide_btn" data-i18n-aria-label="guide-doc-redact" aria-label="Document guide: Document Redaction">Document guide ↗</button>
         </div>
         <p id="doc-location-rule-status" class="footnote" role="status" aria-live="polite" hidden></p>
@@ -913,6 +914,30 @@
 
         <div class="settings-page" id="settings-page-protection" data-settings-page="protection" hidden>
           <h3 data-i18n="protection_settings_title">Protection Settings</h3>
+          <details id="priority-items-accordion" class="protection-accordion">
+            <summary class="protection-accordion__summary" aria-expanded="false">
+              <span>My Priority Items (Encrypted Local-Only)</span>
+            </summary>
+            <div class="howto-card__body">
+              <p class="footnote">Priority values are encrypted on this device and are never included in managed policy, telemetry, audit reports, or network requests.</p>
+              <div class="form-row">
+                <label class="toggle-row"><input id="priority-items-enabled-toggle" type="checkbox" switch role="switch" aria-checked="false" /><span>Enable My Priority Items</span></label>
+              </div>
+              <div class="form-row">
+                <label for="priority-credential-kind">Unlock method</label>
+                <select id="priority-credential-kind" class="preset-select"><option value="passphrase">Passphrase</option><option value="password">Password</option><option value="passcode">Passcode (session convenience)</option></select>
+                <input id="priority-credential-input" type="password" autocomplete="new-password" placeholder="Required to unlock" aria-label="Priority vault unlock secret" />
+              </div>
+              <div class="logic-actions-row"><button id="priority-vault-setup-btn" class="btn btn--primary btn--sm" type="button">Set up / Unlock</button><button id="priority-vault-add-credential-btn" class="btn btn--ghost btn--sm" type="button">Add unlock method</button><button id="priority-vault-lock-btn" class="btn btn--ghost btn--sm" type="button">Lock</button></div>
+              <p id="priority-vault-status" class="footnote" role="status" aria-live="polite">Locked</p>
+              <div class="form-row"><label for="priority-item-label">Label</label><input id="priority-item-label" type="text" placeholder="e.g. Primary account" /></div>
+              <div class="form-row"><label for="priority-item-value">Value</label><input id="priority-item-value" type="password" autocomplete="off" /></div>
+              <div class="form-row"><label for="priority-item-match-mode">Matching</label><select id="priority-item-match-mode" class="preset-select"><option value="exact">Exact, boundary-safe</option><option value="partial">Partial, boundary-safe</option></select></div>
+              <div class="form-row"><label for="priority-item-action">Action</label><select id="priority-item-action" class="preset-select"><option value="mask">Mask</option><option value="review">Review</option></select></div>
+              <div class="logic-actions-row"><button id="priority-item-save-btn" class="btn btn--primary btn--sm" type="button">Add item</button><button id="priority-item-cancel-btn" class="btn btn--ghost btn--sm" type="button" hidden>Cancel edit</button></div>
+              <ul id="priority-items-list" class="findings-list"></ul>
+            </div>
+          </details>
           <div id="quick-tools" class="quick-tools" aria-label="Protection quick tools">
             <div class="section-header">
               <h4 data-i18n="quick_tools_title">Protection Quick Tools</h4>
@@ -1007,6 +1032,11 @@
               <option value="30m" data-i18n="timeout_30m">30 minutes</option>
             </select>
           </div>
+          <label class="toggle-row">
+            <input id="rescan-on-navigation-toggle" type="checkbox" switch role="switch" aria-checked="false" />
+            <span>Rescan when returning to a page or changing its hash</span>
+          </label>
+          <p class="footnote">Off by default. When enabled, navigation rescans are debounced and old results cannot replace the current page.</p>
           <div class="form-row">
             <label for="default-doc-style-select" data-i18n="default_style_label">Default redaction style</label>
             <select id="default-doc-style-select" class="preset-select">
@@ -1026,6 +1056,26 @@
               <option value="[PII MASKED]">[PII MASKED]</option>
               <option value="[RESTRICTED]">[RESTRICTED]</option>
               <option value="[DE-IDENTIFIED]">[DE-IDENTIFIED]</option>
+            </select>
+          </div>
+          <h4 class="settings-subheading">Automatic document scans</h4>
+          <label class="toggle-row">
+            <input id="always-scan-names-toggle" type="checkbox" switch role="switch" aria-checked="false" />
+            <span>Always scan for names on document upload</span>
+          </label>
+          <label class="toggle-row">
+            <input id="always-scan-medical-terms-toggle" type="checkbox" switch role="switch" aria-checked="false" />
+            <span>Always scan for medical terms on document upload</span>
+          </label>
+          <p class="footnote">These additional local scans may increase processing time. Medical-term matching is dictionary-based and is not clinical interpretation.</p>
+          <div class="form-row">
+            <label for="document-chunk-mode-select">Long-document processing</label>
+            <select id="document-chunk-mode-select" class="preset-select">
+              <option value="full">Full document</option>
+              <option value="20">Separate parts: 20 pages</option>
+              <option value="40">Separate parts: 40 pages</option>
+              <option value="60">Separate parts: 60 pages</option>
+              <option value="80">Separate parts: 80 pages</option>
             </select>
           </div>
           <!-- Detection controls live here (merged from the former standalone
@@ -1741,10 +1791,10 @@
 
   <dialog id="verify-dialog" class="dialog" aria-modal="true" aria-labelledby="verify-dialog-title">
     <h3 id="verify-dialog-title" data-i18n="dialog_verify_title">Please Verify Your Work</h3>
-    <p id="verify-dialog-desc" class="footnote" data-i18n="dialog_verify_desc">GovernWorld helps identify potential sensitive data, but you should always review results before sharing or submitting.</p>
+    <p id="verify-dialog-desc" class="footnote" data-i18n="dialog_verify_desc">Review the document and verify sensitive information is sealed. Deterministic detection can miss information; GovernWorld does not use AI to read or interpret documents. You remain responsible for final verification and can manually add black-box redactions.</p>
     <div class="dialog-actions">
       <button id="verify-dismiss" class="btn btn--ghost btn--sm" type="button" data-i18n="dialog_verify_dismiss">Dismiss</button>
-      <button id="verify-understood" class="btn btn--primary btn--sm" type="button" data-i18n="dialog_verify_understood">I Understand</button>
+      <button id="verify-understood" class="btn btn--primary btn--sm" type="button" data-i18n="dialog_verify_understood">I understand.</button>
     </div>
   </dialog>
 

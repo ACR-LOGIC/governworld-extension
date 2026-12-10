@@ -14,6 +14,7 @@ import type { AccountView } from "./account";
 import type { NotificationPreferences } from "./settings.js";
 import type { AuditEvent } from "./audit.js";
 import type { ParsedName } from "../content/detectors/nameParser.js";
+import type { PriorityItem } from "./priorityItems.js";
 
 export type FindingCategory =
   | "email"
@@ -42,6 +43,22 @@ export type FindingCategory =
   | "financial";
 
 export type FindingSource = "local-rules" | "local-model" | "gateway" | "attr" | "custom-pattern" | "selection";
+
+/** Provenance carried by the unified local scan contract. */
+export interface FindingProvenance {
+  scanId?: string;
+  jobId?: string;
+  detectorId?: string;
+  detectorVersion?: string;
+  resourceVersion?: string;
+  targetId?: string;
+  pageId?: string;
+  frameId?: number;
+}
+
+export type FindingReviewStatus = "unreviewed" | "reviewed" | "dismissed";
+export type FindingPolicyAction = "allow" | "review" | "redact" | "block";
+export type FindingUserDecision = "keep" | "deselect" | "manual-redaction";
 
 /** Document kinds the offscreen pipeline can process. */
 export type DocKind = "pdf" | "image" | "docx";
@@ -81,6 +98,15 @@ export interface Finding {
   parsedName?: ParsedName;
   /** Browser frameId where this finding originated (0 = top frame, >0 = injected subframe). */
   frameId?: number;
+  /** Optional provenance fields used by additive rescans and durable document jobs. */
+  provenance?: FindingProvenance;
+  reviewStatus?: FindingReviewStatus;
+  policyAction?: FindingPolicyAction;
+  userDecision?: FindingUserDecision;
+  /** True when this finding was created by an additive pass rather than the initial scan. */
+  additive?: boolean;
+  /** True when the region was created manually and must survive detector rescans. */
+  manualRedaction?: boolean;
   selected: boolean;
 }
 
@@ -253,6 +279,8 @@ export type OwningBackend = "supabase" | "azure";
 
 export type PopupMessage =
   | { type: "POPUP_SCAN"; requestId: string; mode: ScanMode; tabId?: number; selectedProfileIds?: string[] }
+  | { type: "POPUP_SET_PRIORITY_ITEMS_SESSION"; requestId: string; items: PriorityItem[] }
+  | { type: "POPUP_CLEAR_PRIORITY_ITEMS_SESSION"; requestId: string }
   | { type: "POPUP_PIN_TAB"; requestId: string; tabId: number | null; pinCurrent?: boolean }
   | { type: "POPUP_APPLY_MASKS"; requestId: string; findingIds: string[]; tabId?: number }
   | { type: "POPUP_REMOVE_MASKS"; requestId: string; tabId?: number }
@@ -260,8 +288,9 @@ export type PopupMessage =
   | { type: "POPUP_CLEAR_DATA"; requestId: string; tabId?: number }
   | { type: "POPUP_GET_STATE"; requestId: string; tabId?: number }
   | { type: "POPUP_SET_MODE"; requestId: string; mode: ScanMode }
-  | { type: "POPUP_DOC_PREVIEW"; requestId: string; fileKey: string; name: string; mimeType: string; kind: DocKind; pageOffset?: number; totalPages?: number; selectedProfileIds?: string[] }
+  | { type: "POPUP_DOC_PREVIEW"; requestId: string; fileKey: string; name: string; mimeType: string; kind: DocKind; pageOffset?: number; totalPages?: number; selectedProfileIds?: string[]; pageChunkSize?: "full" | 20 | 40 | 60 | 80 }
   | { type: "POPUP_DOC_SCAN_NAMES"; requestId: string; docId?: string; selectedProfileIds?: string[] }
+  | { type: "POPUP_DOC_SCAN_MEDICAL"; requestId: string; docId?: string }
   /**
    * Count a document's pages before scanning it, so the popup can disclose its
    * real length and ask which window to scan. Renders and detects nothing.
@@ -368,6 +397,11 @@ export interface ScanSettingsMessage {
   autoMaskSingleNames?: boolean;
   medicalDictionaryEnabled?: boolean;
   clinicMode?: ClinicMode;
+  priorityItemsEnabled?: boolean;
+  priorityItems?: PriorityItem[];
+  alwaysScanNames?: boolean;
+  alwaysScanMedicalTerms?: boolean;
+  rescanOnNavigation?: boolean;
   windowChars?: number;
   windowOverlapChars?: number;
   maxTotalWindows?: number;
@@ -569,6 +603,7 @@ export type PopupFromWorker =
        */
       truncated?: boolean;
       addedNameCandidates?: number;
+      addedMedicalTerms?: number;
       error?: { code: string; userMessage: string };
     }
   | {
@@ -795,6 +830,8 @@ export interface PurgeStagedDataResult {
 
 export const MESSAGE_TYPES = new Set<string>([
   "POPUP_SCAN",
+  "POPUP_SET_PRIORITY_ITEMS_SESSION",
+  "POPUP_CLEAR_PRIORITY_ITEMS_SESSION",
   "POPUP_PIN_TAB",
   "POPUP_APPLY_MASKS",
   "POPUP_REMOVE_MASKS",
@@ -804,6 +841,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_SET_MODE",
   "POPUP_DOC_PREVIEW",
   "POPUP_DOC_SCAN_NAMES",
+  "POPUP_DOC_SCAN_MEDICAL",
   "POPUP_DOC_COUNT",
   "POPUP_DOC_COUNT_RESULT",
   "POPUP_DOC_REDACT",

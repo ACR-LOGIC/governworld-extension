@@ -320,6 +320,16 @@ export interface Settings {
   medicalDictionaryEnabled: boolean;
   /** Clinical specialty mode for medical phrase/drug demographic boosting; default "general". */
   clinicMode: ClinicMode;
+  /** When true, unlocked local Priority Items participate in the first scan. */
+  priorityItemsEnabled: boolean;
+  /** Run the local names detector automatically on document upload. */
+  alwaysScanNames: boolean;
+  /** Run the local medical terminology detector automatically on document upload. */
+  alwaysScanMedicalTerms: boolean;
+  /** Re-scan on debounced back/hash navigation; off by default. */
+  rescanOnNavigation: boolean;
+  /** Long-document processing preference. */
+  documentChunkMode: "full" | 20 | 40 | 60 | 80;
 }
 
 function defaultThresholds(): Record<FindingCategory, number> {
@@ -386,6 +396,11 @@ export const DEFAULT_SETTINGS: Settings = {
   autoMaskSingleNames: false,
   medicalDictionaryEnabled: false,
   clinicMode: "general",
+  priorityItemsEnabled: false,
+  alwaysScanNames: false,
+  alwaysScanMedicalTerms: false,
+  rescanOnNavigation: false,
+  documentChunkMode: 20,
 };
 
 export function isCategory(value: unknown): value is FindingCategory {
@@ -496,6 +511,14 @@ export function normalizeSettings(raw: unknown): Settings {
     typeof raw.clinicMode === "string" && VALID_CLINIC_MODES.has(raw.clinicMode as ClinicMode)
       ? (raw.clinicMode as ClinicMode)
       : base.clinicMode;
+  const priorityItemsEnabled = raw.priorityItemsEnabled === true;
+  const alwaysScanNames = raw.alwaysScanNames === true;
+  const alwaysScanMedicalTerms = raw.alwaysScanMedicalTerms === true;
+  const rescanOnNavigation = raw.rescanOnNavigation === true;
+  const documentChunkMode: Settings["documentChunkMode"] =
+    raw.documentChunkMode === "full" || raw.documentChunkMode === 20 || raw.documentChunkMode === 40 || raw.documentChunkMode === 60 || raw.documentChunkMode === 80
+      ? raw.documentChunkMode
+      : base.documentChunkMode;
 
   return {
     mode,
@@ -531,6 +554,11 @@ export function normalizeSettings(raw: unknown): Settings {
     autoMaskSingleNames,
     medicalDictionaryEnabled,
     clinicMode,
+    priorityItemsEnabled,
+    alwaysScanNames,
+    alwaysScanMedicalTerms,
+    rescanOnNavigation,
+    documentChunkMode,
   };
 }
 

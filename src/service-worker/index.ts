@@ -4,9 +4,11 @@ import { loadSettings, saveSettings, isCloudAllowed, isAllowedGatewayOrigin, mee
 import { recordAudit, exportSignedAuditLog, handlePopupRecordAudit } from "./auditService.js";
 import type { Settings } from "../shared/settings.js";
 import { MAX_MESSAGE_BYTES, type DocKind, type PopupState, type ScanMode, type WorkerMessage, type ExtensionMessage, type Finding, type FindingCategory, type PopupFromWorker, type Rect, type RedactionOptions, type ScanSettingsMessage, type ScanCoverageStatus, type IncompleteWindowInfo } from "../shared/types.js";
+import type { PriorityItem } from "../shared/priorityItems.js";
 import {
   previewDocument,
   scanDocumentForNames,
+  scanDocumentForMedicalTerms,
   redactDocument,
   countDocument,
   restoreLastSession,
@@ -151,6 +153,8 @@ const SCAN_TIMEOUT_MS = 60_000;
 /** How long a transient outcome marker stays on the badge. */
 const TAB_STATUS_MS = 4_000;
 const FETCH_TIMEOUT_MS = 10_000;
+/** Decrypted Priority Items are session-only and disappear with worker restart. */
+let activePriorityItemsSession: PriorityItem[] = [];
 
 function buildScanSettingsMessage(
   settings: Settings,
@@ -173,6 +177,11 @@ function buildScanSettingsMessage(
     autoMaskSingleNames: settings.autoMaskSingleNames,
     medicalDictionaryEnabled: settings.medicalDictionaryEnabled,
     clinicMode: settings.clinicMode,
+    priorityItemsEnabled: settings.priorityItemsEnabled,
+    ...(settings.priorityItemsEnabled && activePriorityItemsSession.length > 0 ? { priorityItems: activePriorityItemsSession.map((item) => ({ ...item })) } : {}),
+    alwaysScanNames: settings.alwaysScanNames,
+    alwaysScanMedicalTerms: settings.alwaysScanMedicalTerms,
+    rescanOnNavigation: settings.rescanOnNavigation,
   };
 }
 
@@ -1567,7 +1576,8 @@ async function handlePopupDocPreview(
   pageOffset = 0,
   /** The document's page count from the count pass, when one ran. */
   totalPages?: number,
-  selectedProfileIds?: string[]
+  selectedProfileIds?: string[],
+  pageChunkSize?: "full" | 20 | 40 | 60 | 80
 ): Promise<void> {
   // Do not race the lifecycle purge: it clears the very store this file lives
   // in, which is how a just-picked file turned into "The selected file is no
@@ -1582,7 +1592,9 @@ async function handlePopupDocPreview(
       kind,
       pageOffset,
       totalPages,
-      selectedProfileIds
+      selectedProfileIds,
+      pageChunkSize === "full" ? totalPages : pageChunkSize,
+      activePriorityItemsSession
     );
     notifyPopup({ type: "POPUP_DOC_STATE", requestId, docId, name, fileKey, mimeType, kind, pages, pageOffset: offset, totalPages: total, ...(truncated ? { truncated: true } : {}) });
     void recordAudit({
@@ -3996,6 +4008,14 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
       case "POPUP_SCAN":
         await handlePopupScan(msg.mode, msg.requestId, msg.tabId, msg.selectedProfileIds);
         break;
+      case "POPUP_SET_PRIORITY_ITEMS_SESSION":
+        activePriorityItemsSession = msg.items.map((item) => ({ ...item }));
+        sendResponse({ ok: true });
+        break;
+      case "POPUP_CLEAR_PRIORITY_ITEMS_SESSION":
+        activePriorityItemsSession = [];
+        sendResponse({ ok: true });
+        break;
       case "POPUP_PIN_TAB":
         await handlePopupPinTab(msg.tabId, msg.pinCurrent, msg.requestId);
         break;
@@ -4028,7 +4048,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         await handlePopupSetMode(msg.mode, msg.requestId);
         break;
       case "POPUP_DOC_PREVIEW":
-        await handlePopupDocPreview(msg.fileKey, msg.name, msg.mimeType, msg.kind, msg.requestId, msg.pageOffset ?? 0, msg.totalPages, msg.selectedProfileIds);
+        await handlePopupDocPreview(msg.fileKey, msg.name, msg.mimeType, msg.kind, msg.requestId, msg.pageOffset ?? 0, msg.totalPages, msg.selectedProfileIds, msg.pageChunkSize);
         break;
       case "POPUP_DOC_SCAN_NAMES": {
         try {
@@ -4053,6 +4073,33 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
             requestId: msg.requestId,
             code: "DOC_ERROR",
             userMessage: error instanceof Error ? error.message : "Could not scan document for names.",
+          });
+        }
+        break;
+      }
+      case "POPUP_DOC_SCAN_MEDICAL": {
+        try {
+          const res = await scanDocumentForMedicalTerms(msg.docId);
+          notifyPopup({
+            type: "POPUP_DOC_STATE",
+            requestId: msg.requestId,
+            docId: res.docId,
+            name: res.name,
+            fileKey: res.fileKey,
+            mimeType: res.mimeType,
+            kind: res.kind,
+            pages: res.pages,
+            pageOffset: res.pageOffset,
+            totalPages: res.totalPages,
+            ...(res.truncated ? { truncated: true } : {}),
+            addedMedicalTerms: res.addedCount,
+          });
+        } catch (error) {
+          notifyPopup({
+            type: "POPUP_DOC_ERROR",
+            requestId: msg.requestId,
+            code: "DOC_ERROR",
+            userMessage: error instanceof Error ? error.message : "Could not scan document for medical terms.",
           });
         }
         break;

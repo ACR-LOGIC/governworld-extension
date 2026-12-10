@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
-import type { DocKind, Finding, FindingCategory, Rect, RedactionOptions } from "../shared/types.js";
+import type { ClinicMode, DocKind, Finding, FindingCategory, Rect, RedactionOptions } from "../shared/types.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import type { CustomNameProfile } from "../shared/nameProfiles.js";
+import type { PriorityItem } from "../shared/priorityItems.js";
 import type { RedactionVerification } from "./verify.js";
 import type { RedactedDocRef } from "../shared/docStore.js";
 
@@ -84,6 +85,12 @@ export interface DocumentInput {
   focusedNameScan?: boolean;
   /** User setting for single-token bare names. */
   autoMaskSingleNames?: boolean;
+  /** Run the local medical terminology dictionary over extracted text. */
+  medicalDictionaryEnabled?: boolean;
+  /** Deterministic local dictionary specialty. */
+  clinicMode?: ClinicMode;
+  /** Decrypted only in the local extension process; never serialized to telemetry. */
+  priorityItems?: readonly PriorityItem[];
 }
 
 export interface DocumentPage {

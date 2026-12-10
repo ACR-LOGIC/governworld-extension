@@ -583,6 +583,16 @@ export function isScanSettings(value: unknown): value is ScanSettingsMessage {
     (value.confidenceThresholds === undefined || isConfidenceThresholds(value.confidenceThresholds)) &&
     (value.autoMaskSingleNames === undefined || typeof value.autoMaskSingleNames === "boolean") &&
     (value.medicalDictionaryEnabled === undefined || typeof value.medicalDictionaryEnabled === "boolean") &&
+    (value.priorityItemsEnabled === undefined || typeof value.priorityItemsEnabled === "boolean") &&
+    (value.priorityItems === undefined || (Array.isArray(value.priorityItems) && value.priorityItems.every((item) => {
+      if (!isRecord(item)) return false;
+      return typeof item.id === "string" && typeof item.label === "string" && typeof item.value === "string" &&
+        typeof item.enabled === "boolean" && (item.matchMode === "exact" || item.matchMode === "partial") &&
+        (item.action === "mask" || item.action === "review");
+    }))) &&
+    (value.alwaysScanNames === undefined || typeof value.alwaysScanNames === "boolean") &&
+    (value.alwaysScanMedicalTerms === undefined || typeof value.alwaysScanMedicalTerms === "boolean") &&
+    (value.rescanOnNavigation === undefined || typeof value.rescanOnNavigation === "boolean") &&
     (value.clinicMode === undefined || (typeof value.clinicMode === "string" && ["general", "pediatrics", "obgyn", "geriatrics", "urology"].includes(value.clinicMode))) &&
     (value.windowChars === undefined || (typeof value.windowChars === "number" && Number.isSafeInteger(value.windowChars) && value.windowChars >= 100)) &&
     (value.windowOverlapChars === undefined || (typeof value.windowOverlapChars === "number" && Number.isSafeInteger(value.windowOverlapChars) && value.windowOverlapChars >= 0)) &&
@@ -789,6 +799,19 @@ export function validateMessage(raw: unknown): ValidationResult {
         },
       };
     }
+    case "POPUP_SET_PRIORITY_ITEMS_SESSION": {
+      if (!Array.isArray(raw.items) || raw.items.length > 100) return { ok: false, error: "Invalid priority items" };
+      for (const item of raw.items) {
+        if (!isRecord(item) || typeof item.id !== "string" || typeof item.label !== "string" || typeof item.value !== "string" ||
+          typeof item.enabled !== "boolean" || (item.matchMode !== "exact" && item.matchMode !== "partial") ||
+          (item.action !== "mask" && item.action !== "review")) {
+          return { ok: false, error: "Invalid priority item" };
+        }
+      }
+      return { ok: true, message: { type, requestId, items: raw.items as import("./priorityItems.js").PriorityItem[] } };
+    }
+    case "POPUP_CLEAR_PRIORITY_ITEMS_SESSION":
+      return { ok: true, message: { type, requestId } };
     case "POPUP_PIN_TAB": {
       const tabId = raw.tabId;
       if (tabId !== null && (typeof tabId !== "number" || !Number.isSafeInteger(tabId) || tabId <= 0)) {
@@ -834,12 +857,21 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (raw.pageOffset !== undefined && !isPageOffset(raw.pageOffset)) return { ok: false, error: "Invalid pageOffset" };
       if (raw.totalPages !== undefined && !isTotalPages(raw.totalPages)) return { ok: false, error: "Invalid totalPages" };
       if (raw.selectedProfileIds !== undefined && !isStringArray(raw.selectedProfileIds)) return { ok: false, error: "Invalid selectedProfileIds" };
-      return { ok: true, message: { type, requestId, fileKey: raw.fileKey, name: raw.name, mimeType: raw.mimeType, kind: raw.kind, ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds } : {}) } };
+      const pageChunkSize = raw.pageChunkSize === "full" || raw.pageChunkSize === 20 || raw.pageChunkSize === 40 || raw.pageChunkSize === 60 || raw.pageChunkSize === 80
+        ? raw.pageChunkSize
+        : undefined;
+      const validChunkSize = raw.pageChunkSize === undefined || pageChunkSize !== undefined;
+      if (!validChunkSize) return { ok: false, error: "Invalid pageChunkSize" };
+      return { ok: true, message: { type, requestId, fileKey: raw.fileKey, name: raw.name, mimeType: raw.mimeType, kind: raw.kind, ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds } : {}), ...(pageChunkSize !== undefined ? { pageChunkSize } : {}) } };
     }
     case "POPUP_DOC_SCAN_NAMES": {
       if (raw.docId !== undefined && (typeof raw.docId !== "string" || !raw.docId)) return { ok: false, error: "Invalid docId" };
       if (raw.selectedProfileIds !== undefined && !isStringArray(raw.selectedProfileIds)) return { ok: false, error: "Invalid selectedProfileIds" };
       return { ok: true, message: { type, requestId, ...(typeof raw.docId === "string" ? { docId: raw.docId } : {}), ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds } : {}) } };
+    }
+    case "POPUP_DOC_SCAN_MEDICAL": {
+      if (raw.docId !== undefined && (typeof raw.docId !== "string" || !raw.docId)) return { ok: false, error: "Invalid docId" };
+      return { ok: true, message: { type, requestId, ...(typeof raw.docId === "string" ? { docId: raw.docId } : {}) } };
     }
     case "POPUP_DOC_COUNT": {
       if (!isFileKey(raw.fileKey)) return { ok: false, error: "Invalid fileKey" };
@@ -1077,7 +1109,8 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (raw.pageOffset !== undefined && !isPageOffset(raw.pageOffset)) return { ok: false, error: "Invalid pageOffset" };
       if (raw.truncated !== undefined && typeof raw.truncated !== "boolean") return { ok: false, error: "Invalid truncated" };
       if (raw.addedNameCandidates !== undefined && (typeof raw.addedNameCandidates !== "number" || !Number.isSafeInteger(raw.addedNameCandidates) || raw.addedNameCandidates < 0)) return { ok: false, error: "Invalid addedNameCandidates" };
-      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}), ...(typeof raw.addedNameCandidates === "number" ? { addedNameCandidates: raw.addedNameCandidates } : {}) } };
+      if (raw.addedMedicalTerms !== undefined && (typeof raw.addedMedicalTerms !== "number" || !Number.isSafeInteger(raw.addedMedicalTerms) || raw.addedMedicalTerms < 0)) return { ok: false, error: "Invalid addedMedicalTerms" };
+      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}), ...(typeof raw.addedNameCandidates === "number" ? { addedNameCandidates: raw.addedNameCandidates } : {}), ...(typeof raw.addedMedicalTerms === "number" ? { addedMedicalTerms: raw.addedMedicalTerms } : {}) } };
     }
     case "POPUP_DOC_DONE": {
       if (!isName(raw.outputName)) return { ok: false, error: "Invalid outputName" };

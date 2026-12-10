@@ -17,7 +17,8 @@ import { docDeleteFile, docReadFile, docStoreFile } from "../shared/docDb.js";
 export const PENDING_REDACTED_DOWNLOADS_KEY = "pendingRedactedDownloads";
 export const ALARM_NAME_PENDING_DOWNLOADS_SWEEP = "governworld-pending-downloads-sweep";
 export const OFFSCREEN_BLOB_THRESHOLD_BYTES = 2 * 1024 * 1024;
-export const PENDING_RETENTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Unclaimed interrupted redacted copies expire after 24 hours. */
+export const PENDING_RETENTION_TTL_MS = 24 * 60 * 60 * 1000;
 export const SAVE_AS_GRACE_MS = 60_000;
 
 export function schedulePendingDownloadsRetentionAlarm(): void {

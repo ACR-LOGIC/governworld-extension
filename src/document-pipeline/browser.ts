@@ -281,6 +281,9 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         customNameProfiles: input.customNameProfiles,
         focusedNameScan: input.focusedNameScan,
         autoMaskSingleNames: input.autoMaskSingleNames,
+        medicalDictionaryEnabled: input.medicalDictionaryEnabled,
+        clinicMode: input.clinicMode,
+        priorityItems: input.priorityItems,
         previewKeyPrefix: input.previewKeyPrefix,
       },
       input.previewKeyPrefix

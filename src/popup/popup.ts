@@ -92,6 +92,8 @@ import {
   type ProfileRunMode,
   type ProfileSchedule,
 } from "../shared/nameProfiles.js";
+import { PrivateVault, type VaultStorage } from "../shared/privateVault.js";
+import type { PriorityItem, PriorityAction, PriorityMatchMode } from "../shared/priorityItems.js";
 import {
   loadCommunityPackSources,
   removeCommunityPackSource,
@@ -2123,6 +2125,24 @@ async function exportFindings(findings: Finding[], format: "csv" | "json"): Prom
   URL.revokeObjectURL(url);
 }
 
+/** Every extension-controlled output must pass this explicit acknowledgment. */
+async function requestExportVerification(): Promise<boolean> {
+  const dialog = document.getElementById("verify-dialog") as HTMLDialogElement | null;
+  const dismiss = document.getElementById("verify-dismiss") as HTMLButtonElement | null;
+  const understood = document.getElementById("verify-understood") as HTMLButtonElement | null;
+  if (!dialog || !dismiss || !understood) return false;
+  return await new Promise<boolean>((resolve) => {
+    const finish = (approved: boolean): void => {
+      dialog.close();
+      resolve(approved);
+    };
+    dismiss.addEventListener("click", () => finish(false), { once: true });
+    understood.addEventListener("click", () => finish(true), { once: true });
+    dialog.addEventListener("cancel", () => finish(false), { once: true });
+    dialog.showModal();
+  });
+}
+
 interface DocUiState {
   docId: string;
   fileKey: string;
@@ -2381,6 +2401,12 @@ function getSelectedProfileIdsFromBar(): string[] {
 }
 
 /** Scan one window of the staged document. */
+let documentChunkModeSetting: Settings["documentChunkMode"] = 20;
+
+function documentPageLimit(totalPages: number): number {
+  return documentChunkModeSetting === "full" ? Math.max(1, totalPages) : documentChunkModeSetting;
+}
+
 function startPreview(pageOffset: number, totalPages?: number): void {
   const pending = pendingCountFile;
   pendingCountFile = null;
@@ -2404,6 +2430,7 @@ function startPreview(pageOffset: number, totalPages?: number): void {
     pageOffset,
     ...(totalPages !== undefined ? { totalPages } : {}),
     ...(selectedProfileIds.length > 0 ? { selectedProfileIds } : {}),
+    pageChunkSize: documentChunkModeSetting,
   });
 }
 
@@ -2421,8 +2448,8 @@ function openWindowDialog(totalPages: number, from: number): void {
   const error = document.getElementById("doc-window-error") as HTMLElement | null;
   if (!dialog) return;
 
-  const proposed = resolvePageWindow(totalPages, from);
-  if (desc) desc.textContent = t(currentLang, "doc_window_desc", { total: String(totalPages), max: String(MAX_DOC_PAGES) });
+  const proposed = resolvePageWindow(totalPages, from, documentPageLimit(totalPages));
+  if (desc) desc.textContent = t(currentLang, "doc_window_desc", { total: String(totalPages), max: String(documentPageLimit(totalPages)) });
   if (fromInput) fromInput.value = String(proposed.from);
   if (toInput) toInput.value = String(proposed.to);
   if (error) error.hidden = true;
@@ -2444,18 +2471,18 @@ function readWindowChoice(totalPages: number): number | null {
     from >= 1 &&
     to >= from &&
     to <= totalPages &&
-    to - from + 1 <= MAX_DOC_PAGES;
+    to - from + 1 <= documentPageLimit(totalPages);
   if (!valid) {
     // The message names the actual bounds rather than "invalid input": a user
     // who typed 21-40 for a 22-page document needs to know which end is wrong.
     if (error) {
-      error.textContent = t(currentLang, "doc_window_invalid", { total: String(totalPages), max: String(MAX_DOC_PAGES) });
+      error.textContent = t(currentLang, "doc_window_invalid", { total: String(totalPages), max: String(documentPageLimit(totalPages)) });
       error.hidden = false;
     }
     return null;
   }
   if (error) error.hidden = true;
-  return resolvePageWindow(totalPages, from).offset;
+  return resolvePageWindow(totalPages, from, documentPageLimit(totalPages)).offset;
 }
 
 /**
@@ -2469,7 +2496,7 @@ function renderWindowWarning(totalPages: number, pageOffset: number, scanned: nu
   const banner = document.getElementById("doc-window-warning") as HTMLElement | null;
   const text = document.getElementById("doc-window-warning-text") as HTMLElement | null;
   if (!banner || !text) return;
-  const window = resolvePageWindow(totalPages, pageOffset + 1);
+  const window = resolvePageWindow(totalPages, pageOffset + 1, documentPageLimit(totalPages));
   // A full pass needs no banner, and neither does a document whose count never
   // arrived: "pages 1-20 of 20" is the whole document, and claiming otherwise
   // would be a false alarm - the exact failure this banner exists to prevent.
@@ -3336,6 +3363,7 @@ export async function initPopup(): Promise<void> {
   }
 
   const settings = await loadSettings();
+  documentChunkModeSetting = settings.documentChunkMode;
   currentLang = settings.language;
   uiLanguage = settings.language;
   applyUiLanguage(settings.language);
@@ -3672,6 +3700,7 @@ export async function initPopup(): Promise<void> {
   copyConfirm?.addEventListener("click", async () => {
     copyDialog?.close();
     if (!lastState) return;
+    if (!(await requestExportVerification())) return;
     const ids = currentSelectedIds(lastState);
     void sendMessage({ type: "POPUP_COPY_REDACTED", requestId: requestId(), findingIds: ids });
     const current = await loadSettings();
@@ -3704,11 +3733,13 @@ export async function initPopup(): Promise<void> {
   exportCsvBtn?.addEventListener("click", async () => {
     if (exportFormatMenu) exportFormatMenu.hidden = true;
     if (!lastState || lastState.findings.length === 0) return;
+    if (!(await requestExportVerification())) return;
     await exportFindings(lastState.findings, "csv");
   });
   exportJsonBtn?.addEventListener("click", async () => {
     if (exportFormatMenu) exportFormatMenu.hidden = true;
     if (!lastState || lastState.findings.length === 0) return;
+    if (!(await requestExportVerification())) return;
     await exportFindings(lastState.findings, "json");
   });
   exportCancelBtn?.addEventListener("click", () => {
@@ -3829,13 +3860,29 @@ export async function initPopup(): Promise<void> {
     }
     showDocProgress();
     const pText = document.getElementById("doc-progress-text");
-    if (pText) pText.textContent = "Scanning document for additional names…";
+    if (pText) pText.textContent = "Scanning document for additional names.";
     const selectedProfileIds = getSelectedProfileIdsFromBar();
     void sendDocMessage({
       type: "POPUP_DOC_SCAN_NAMES",
       requestId: requestId(),
       docId: lastDoc.docId,
       ...(selectedProfileIds.length > 0 ? { selectedProfileIds } : {}),
+    });
+  });
+
+  const docScanMedicalBtn = document.getElementById("doc-scan-medical-btn") as HTMLButtonElement | null;
+  docScanMedicalBtn?.addEventListener("click", () => {
+    if (!lastDoc || !lastDoc.docId) {
+      setDocStatus("Preview a document first before scanning for medical terms.", true);
+      return;
+    }
+    showDocProgress();
+    const pText = document.getElementById("doc-progress-text");
+    if (pText) pText.textContent = "Scanning document for medical terminology.";
+    void sendDocMessage({
+      type: "POPUP_DOC_SCAN_MEDICAL",
+      requestId: requestId(),
+      docId: lastDoc.docId,
     });
   });
 
@@ -3920,7 +3967,9 @@ export async function initPopup(): Promise<void> {
 
   docRedactBtn?.addEventListener("click", () => {
     if (!lastDoc || selectedDocFindingIds.size === 0) return;
-    docConfirmDialog?.showModal();
+    void (async () => {
+      if (await requestExportVerification()) docConfirmDialog?.showModal();
+    })();
   });
 
   docCancel?.addEventListener("click", () => docConfirmDialog?.close());
@@ -3931,7 +3980,11 @@ export async function initPopup(): Promise<void> {
   // cleared from the store.
   docPrintBtn?.addEventListener("click", () => {
     if (!lastPrintFileKey) return;
-    void sendDocMessage({ type: "POPUP_DOC_PRINT", requestId: requestId(), fileKey: lastPrintFileKey });
+    void (async () => {
+      if (await requestExportVerification()) {
+        await sendDocMessage({ type: "POPUP_DOC_PRINT", requestId: requestId(), fileKey: lastPrintFileKey });
+      }
+    })();
   });
 
   // Opens the full-screen review surface.
@@ -4091,7 +4144,7 @@ export async function initPopup(): Promise<void> {
     const doc = lastDoc;
     if (!doc) return;
     const total = doc.totalPages ?? doc.pages.length;
-    if (total <= MAX_DOC_PAGES) return;
+    if (total <= documentPageLimit(total)) return;
     pendingCountFile = { fileKey: doc.fileKey, name: doc.name, mimeType: doc.mimeType, kind: doc.kind };
     openWindowDialog(total, (doc.pageOffset ?? 0) + doc.pages.length + 1);
   });
@@ -4246,6 +4299,40 @@ export async function initPopup(): Promise<void> {
       medicalDictionaryToggle.setAttribute("aria-checked", medicalDictionaryToggle.checked ? "true" : "false");
       const current = await loadSettings();
       await saveSettings({ ...current, medicalDictionaryEnabled: medicalDictionaryToggle.checked });
+    });
+  }
+
+  const alwaysScanNamesToggle = document.getElementById("always-scan-names-toggle") as HTMLInputElement | null;
+  if (alwaysScanNamesToggle) {
+    alwaysScanNamesToggle.checked = settings.alwaysScanNames;
+    alwaysScanNamesToggle.setAttribute("aria-checked", alwaysScanNamesToggle.checked ? "true" : "false");
+    alwaysScanNamesToggle.addEventListener("change", async () => {
+      alwaysScanNamesToggle.setAttribute("aria-checked", alwaysScanNamesToggle.checked ? "true" : "false");
+      const current = await loadSettings();
+      await saveSettings({ ...current, alwaysScanNames: alwaysScanNamesToggle.checked });
+    });
+  }
+
+  const alwaysScanMedicalTermsToggle = document.getElementById("always-scan-medical-terms-toggle") as HTMLInputElement | null;
+  if (alwaysScanMedicalTermsToggle) {
+    alwaysScanMedicalTermsToggle.checked = settings.alwaysScanMedicalTerms;
+    alwaysScanMedicalTermsToggle.setAttribute("aria-checked", alwaysScanMedicalTermsToggle.checked ? "true" : "false");
+    alwaysScanMedicalTermsToggle.addEventListener("change", async () => {
+      alwaysScanMedicalTermsToggle.setAttribute("aria-checked", alwaysScanMedicalTermsToggle.checked ? "true" : "false");
+      const current = await loadSettings();
+      await saveSettings({ ...current, alwaysScanMedicalTerms: alwaysScanMedicalTermsToggle.checked });
+    });
+  }
+
+  const documentChunkModeSelect = document.getElementById("document-chunk-mode-select") as HTMLSelectElement | null;
+  if (documentChunkModeSelect) {
+    documentChunkModeSelect.value = String(settings.documentChunkMode);
+    documentChunkModeSelect.addEventListener("change", async () => {
+      const value = documentChunkModeSelect.value === "full" ? "full" : Number(documentChunkModeSelect.value);
+      if (value !== "full" && value !== 20 && value !== 40 && value !== 60 && value !== 80) return;
+      documentChunkModeSetting = value;
+      const current = await loadSettings();
+      await saveSettings({ ...current, documentChunkMode: value });
     });
   }
 
@@ -4496,6 +4583,17 @@ export async function initPopup(): Promise<void> {
     });
   }
 
+  const rescanOnNavigationToggle = document.getElementById("rescan-on-navigation-toggle") as HTMLInputElement | null;
+  if (rescanOnNavigationToggle) {
+    rescanOnNavigationToggle.checked = settings.rescanOnNavigation;
+    rescanOnNavigationToggle.setAttribute("aria-checked", rescanOnNavigationToggle.checked ? "true" : "false");
+    rescanOnNavigationToggle.addEventListener("change", async () => {
+      rescanOnNavigationToggle.setAttribute("aria-checked", rescanOnNavigationToggle.checked ? "true" : "false");
+      const current = await loadSettings();
+      await saveSettings({ ...current, rescanOnNavigation: rescanOnNavigationToggle.checked });
+    });
+  }
+
   // --- Document Studio Defaults ---
   const defaultDocStyleSelect = document.getElementById("default-doc-style-select") as HTMLSelectElement | null;
   if (defaultDocStyleSelect) {
@@ -4635,6 +4733,22 @@ export async function initPopup(): Promise<void> {
       medicalDictionaryToggle.checked = defaults.medicalDictionaryEnabled;
       medicalDictionaryToggle.setAttribute("aria-checked", "false");
     }
+    if (rescanOnNavigationToggle) {
+      rescanOnNavigationToggle.checked = defaults.rescanOnNavigation;
+      rescanOnNavigationToggle.setAttribute("aria-checked", "false");
+    }
+    if (alwaysScanNamesToggle) {
+      alwaysScanNamesToggle.checked = defaults.alwaysScanNames;
+      alwaysScanNamesToggle.setAttribute("aria-checked", "false");
+    }
+    if (alwaysScanMedicalTermsToggle) {
+      alwaysScanMedicalTermsToggle.checked = defaults.alwaysScanMedicalTerms;
+      alwaysScanMedicalTermsToggle.setAttribute("aria-checked", "false");
+    }
+    if (documentChunkModeSelect) {
+      documentChunkModeSelect.value = String(defaults.documentChunkMode);
+      documentChunkModeSetting = defaults.documentChunkMode;
+    }
     if (clinicModeSelect) {
       clinicModeSelect.value = defaults.clinicMode;
     }
@@ -4679,7 +4793,10 @@ export async function initPopup(): Promise<void> {
   });
 
   document.getElementById("review-export-audit-btn")?.addEventListener("click", () => {
-    void sendMessage({ type: "POPUP_EXPORT_AUDIT", requestId: requestId() });
+    void (async () => {
+      if (!(await requestExportVerification())) return;
+      await sendMessage({ type: "POPUP_EXPORT_AUDIT", requestId: requestId() });
+    })();
   });
 
   // ---------- Notifications & Account Settings ----------
@@ -5615,6 +5732,221 @@ export async function initPopup(): Promise<void> {
     })();
   });
   void renderCustomNameProfilesUi();
+
+  // ---------- Encrypted local Priority Items ----------
+  const priorityEnabledToggle = document.getElementById("priority-items-enabled-toggle") as HTMLInputElement | null;
+  const priorityKindSelect = document.getElementById("priority-credential-kind") as HTMLSelectElement | null;
+  const prioritySecretInput = document.getElementById("priority-credential-input") as HTMLInputElement | null;
+  const priorityUnlockBtn = document.getElementById("priority-vault-setup-btn") as HTMLButtonElement | null;
+  const priorityAddCredentialBtn = document.getElementById("priority-vault-add-credential-btn") as HTMLButtonElement | null;
+  const priorityLockBtn = document.getElementById("priority-vault-lock-btn") as HTMLButtonElement | null;
+  const priorityLabelInput = document.getElementById("priority-item-label") as HTMLInputElement | null;
+  const priorityValueInput = document.getElementById("priority-item-value") as HTMLInputElement | null;
+  const priorityMatchMode = document.getElementById("priority-item-match-mode") as HTMLSelectElement | null;
+  const priorityAction = document.getElementById("priority-item-action") as HTMLSelectElement | null;
+  const prioritySaveBtn = document.getElementById("priority-item-save-btn") as HTMLButtonElement | null;
+  const priorityCancelBtn = document.getElementById("priority-item-cancel-btn") as HTMLButtonElement | null;
+  const priorityStatus = document.getElementById("priority-vault-status");
+  const priorityList = document.getElementById("priority-items-list");
+  const priorityStorage: VaultStorage = {
+    get: async (key) => {
+      const raw = await chrome.storage.local.get(key);
+      // eslint-disable-next-line security/detect-object-injection -- chrome.storage.local returns a fixed-shape record; key is our constant vault storage key.
+      return raw[key];
+    },
+    set: async (key, value) => { await chrome.storage.local.set({ [key]: value }); },
+    remove: async (key) => { await chrome.storage.local.remove(key); },
+  };
+  let priorityVault: PrivateVault | null = null;
+  let priorityItems: PriorityItem[] = [];
+  let editingPriorityId: string | null = null;
+
+  function setPriorityStatus(message: string, error = false): void {
+    if (!priorityStatus) return;
+    priorityStatus.textContent = message;
+    priorityStatus.hidden = message.length === 0;
+    priorityStatus.classList.toggle("status--error", error);
+  }
+
+  async function getPriorityVault(): Promise<PrivateVault> {
+    if (!priorityVault) priorityVault = await PrivateVault.open(priorityStorage);
+    return priorityVault;
+  }
+
+  async function syncPriorityItemsSession(): Promise<void> {
+    if (!priorityVault?.unlocked) {
+      await sendMessage({ type: "POPUP_CLEAR_PRIORITY_ITEMS_SESSION", requestId: requestId() });
+      return;
+    }
+    await sendMessage({ type: "POPUP_SET_PRIORITY_ITEMS_SESSION", requestId: requestId(), items: priorityItems });
+  }
+
+  function resetPriorityForm(): void {
+    editingPriorityId = null;
+    if (priorityLabelInput) priorityLabelInput.value = "";
+    if (priorityValueInput) priorityValueInput.value = "";
+    if (priorityMatchMode) priorityMatchMode.value = "exact";
+    if (priorityAction) priorityAction.value = "mask";
+    if (prioritySaveBtn) prioritySaveBtn.textContent = "Save Priority Item";
+    if (priorityCancelBtn) priorityCancelBtn.hidden = true;
+  }
+
+  async function renderPriorityItemsUi(): Promise<void> {
+    const settingsNow = await loadSettings();
+    if (priorityEnabledToggle) {
+      priorityEnabledToggle.checked = settingsNow.priorityItemsEnabled;
+      priorityEnabledToggle.setAttribute("aria-checked", priorityEnabledToggle.checked ? "true" : "false");
+    }
+    if (!priorityList) return;
+    priorityList.replaceChildren();
+    if (!priorityVault?.unlocked) {
+      const li = document.createElement("li");
+      li.className = "footnote";
+      li.textContent = "Unlock the local vault to manage Priority Items.";
+      priorityList.appendChild(li);
+      return;
+    }
+    for (const item of priorityItems) {
+      const li = document.createElement("li");
+      li.className = "name-review-item";
+      const meta = document.createElement("div");
+      meta.className = "name-review-item__meta";
+      const title = document.createElement("strong");
+      title.textContent = `${item.label} · ${item.matchMode} · ${item.action}`;
+      const detail = document.createElement("span");
+      detail.className = "footnote";
+      detail.textContent = `${item.value.length} characters · ${item.enabled ? "Enabled" : "Paused"}`;
+      meta.append(title, detail);
+      const controls = document.createElement("div");
+      controls.style.display = "flex";
+      controls.style.gap = "6px";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn btn--ghost btn--sm";
+      edit.textContent = "Edit";
+      edit.addEventListener("click", () => {
+        editingPriorityId = item.id;
+        if (priorityLabelInput) priorityLabelInput.value = item.label;
+        if (priorityValueInput) priorityValueInput.value = item.value;
+        if (priorityMatchMode) priorityMatchMode.value = item.matchMode;
+        if (priorityAction) priorityAction.value = item.action;
+        if (prioritySaveBtn) prioritySaveBtn.textContent = "Update Priority Item";
+        if (priorityCancelBtn) priorityCancelBtn.hidden = false;
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn btn--ghost btn--sm";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", () => {
+        void (async () => {
+          if (!priorityVault?.unlocked) return;
+          priorityItems = priorityItems.filter((candidate) => candidate.id !== item.id);
+          await priorityVault.put("priority-items", "items", priorityItems);
+          await syncPriorityItemsSession();
+          await renderPriorityItemsUi();
+        })();
+      });
+      controls.append(edit, remove);
+      li.append(meta, controls);
+      priorityList.appendChild(li);
+    }
+  }
+
+  async function loadUnlockedPriorityItems(): Promise<void> {
+    if (!priorityVault?.unlocked) return;
+    priorityItems = (await priorityVault.get<PriorityItem[]>("priority-items", "items")) ?? [];
+    await syncPriorityItemsSession();
+    await renderPriorityItemsUi();
+  }
+
+  priorityUnlockBtn?.addEventListener("click", () => {
+    void (async () => {
+      try {
+        const vault = await getPriorityVault();
+        const secret = prioritySecretInput?.value ?? "";
+        const kind = (priorityKindSelect?.value ?? "passphrase") as "password" | "passphrase" | "passcode";
+        if (!vault.configured) await vault.setup(secret, kind);
+        else if (!(await vault.unlock(secret))) throw new Error("Unlock failed or the vault is temporarily locked.");
+        await loadUnlockedPriorityItems();
+        if (prioritySecretInput) prioritySecretInput.value = "";
+        setPriorityStatus("Priority Items vault unlocked locally.");
+      } catch (error) {
+        setPriorityStatus(error instanceof Error ? error.message : "Could not unlock the local vault.", true);
+      }
+    })();
+  });
+
+  priorityAddCredentialBtn?.addEventListener("click", () => {
+    void (async () => {
+      try {
+        const vault = await getPriorityVault();
+        const secret = prioritySecretInput?.value ?? "";
+        const kind = (priorityKindSelect?.value ?? "passphrase") as "password" | "passphrase" | "passcode";
+        await vault.addCredential(secret, kind);
+        if (prioritySecretInput) prioritySecretInput.value = "";
+        setPriorityStatus("Additional unlock method added.");
+      } catch (error) {
+        setPriorityStatus(error instanceof Error ? error.message : "Could not add unlock method.", true);
+      }
+    })();
+  });
+
+  priorityLockBtn?.addEventListener("click", () => {
+    void (async () => {
+      priorityVault?.lock();
+      priorityItems = [];
+      await syncPriorityItemsSession();
+      resetPriorityForm();
+      setPriorityStatus("Priority Items vault locked.");
+      await renderPriorityItemsUi();
+    })();
+  });
+
+  priorityEnabledToggle?.addEventListener("change", () => {
+    void (async () => {
+      const current = await loadSettings();
+      await saveSettings({ ...current, priorityItemsEnabled: priorityEnabledToggle.checked });
+      priorityEnabledToggle.setAttribute("aria-checked", priorityEnabledToggle.checked ? "true" : "false");
+      if (priorityEnabledToggle.checked && !priorityVault?.unlocked) setPriorityStatus("Unlock the vault before Priority Items can run.", true);
+    })();
+  });
+
+  priorityCancelBtn?.addEventListener("click", resetPriorityForm);
+  prioritySaveBtn?.addEventListener("click", () => {
+    void (async () => {
+      if (!priorityVault?.unlocked) {
+        setPriorityStatus("Unlock the vault before saving a Priority Item.", true);
+        return;
+      }
+      const label = (priorityLabelInput?.value ?? "").trim();
+      const value = (priorityValueInput?.value ?? "").trim();
+      if (!label || value.length < 2) {
+        setPriorityStatus("Enter a label and a protected value of at least two characters.", true);
+        return;
+      }
+      const item: PriorityItem = {
+        id: editingPriorityId ?? `priority_${Date.now().toString(36)}`,
+        label,
+        value,
+        enabled: true,
+        matchMode: (priorityMatchMode?.value ?? "exact") as PriorityMatchMode,
+        action: (priorityAction?.value ?? "mask") as PriorityAction,
+      };
+      const existingIndex = priorityItems.findIndex((candidate) => candidate.id === item.id);
+      if (existingIndex >= 0) {
+        // eslint-disable-next-line security/detect-object-injection -- index comes from findIndex over the same local array.
+        priorityItems[existingIndex] = item;
+      }
+      else priorityItems.push(item);
+      await priorityVault.put("priority-items", "items", priorityItems);
+      await syncPriorityItemsSession();
+      resetPriorityForm();
+      setPriorityStatus(`Saved local Priority Item "${label}".`);
+      await renderPriorityItemsUi();
+    })();
+  });
+
+  void renderPriorityItemsUi();
 
   // ---------- Item 8: Opt-In Signed Community Pack Sources UI (with synchronous MV3 host permission request) ----------
   const csNameInput = document.getElementById("cs-name-input") as HTMLInputElement | null;
@@ -7172,6 +7504,13 @@ export async function initPopup(): Promise<void> {
           message.addedNameCandidates > 0
             ? `Scan for Names found ${message.addedNameCandidates} additional name candidate${message.addedNameCandidates === 1 ? "" : "s"} for review.`
             : "Scan for Names found no additional name candidates.",
+          false
+        );
+      } else if (typeof message.addedMedicalTerms === "number") {
+        setDocStatus(
+          message.addedMedicalTerms > 0
+            ? `Medical terms scan found ${message.addedMedicalTerms} additional term${message.addedMedicalTerms === 1 ? "" : "s"} for review.`
+            : "Medical terms scan found no additional medical terms.",
           false
         );
       } else if (found === 0) {

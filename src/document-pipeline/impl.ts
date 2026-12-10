@@ -10,6 +10,9 @@ import { assembleOcrText } from "./offsets.js";
 import { loadImagePage, type ImagePage } from "./image.js";
 import { loadDocxPages, countDocxPages } from "./docx.js";
 import { findingsFromOcrPages } from "./core.js";
+import { ensureMedicalDictionaryLoaded } from "../content/detectors/medicalDictionary.js";
+import type { ClinicMode } from "../shared/types.js";
+import type { PriorityItem } from "../shared/priorityItems.js";
 import { applyBoxes, canvasToPngBytes, pagesToPdf } from "./render.js";
 import { pagePixelVerification, regionKey, verifyCanvasRegions, verifyEncodedPng, type RedactionVerification, type RegionCoverage } from "./verify.js";
 import { DocumentCancelledError } from "./contract.js";
@@ -113,6 +116,9 @@ export interface PreviewInput extends PipelineInput {
   customNameProfiles?: CustomNameProfile[];
   focusedNameScan?: boolean;
   autoMaskSingleNames?: boolean;
+  medicalDictionaryEnabled?: boolean;
+  clinicMode?: ClinicMode;
+  priorityItems?: readonly PriorityItem[];
   /**
    * Identifier the caller uses to derive preview store keys. The preview bitmap
    * is written to the shared document store rather than returned inline, because
@@ -236,11 +242,17 @@ export async function runDocumentPreview(input: PreviewInput, signal?: AbortSign
     if (input.enabledCategories.includes("possible_name") || input.focusedNameScan) {
       await awaitNameDictionariesReady(5000);
     }
+    if (input.medicalDictionaryEnabled === true) {
+      await ensureMedicalDictionaryLoaded(input.clinicMode ?? "general");
+    }
     if (signal?.aborted) throw new DocumentCancelledError();
     const findings = findingsFromOcrPages(ocrResults, input.enabledCategories, input.customPatterns, {
       customNameProfiles: input.customNameProfiles,
       focusedNameScan: input.focusedNameScan,
       autoMaskSingleNames: input.autoMaskSingleNames,
+      medicalDictionaryEnabled: input.medicalDictionaryEnabled,
+      clinicMode: input.clinicMode,
+      priorityItems: input.priorityItems,
     });
     for (const f of findings) {
       const pageIndex = Number(f.nodeId.split(":").pop());
