@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { detect } from "../src/content/detect.js";
 import { isValidNpi } from "../src/validators/index.js";
 import type { FindingCategory } from "../src/shared/types.js";
@@ -130,6 +130,35 @@ describe("Adversarial M1 Test Suite", () => {
       expect(matches).toHaveLength(1);
       expect(matches[0].value).toBe("ORD123");
       expect(text.slice(matches[0].start, matches[0].end)).toBe("ORD123");
+    });
+
+    it("still extracts first-chunk match if CPU preemption exceeds budgetMs after startTime", () => {
+      const pattern: CustomPattern = {
+        id: "pat-order-stall",
+        name: "Order Number Stall",
+        category: "custom",
+        pattern: String.raw`Order\s+ID:\s*([A-Z0-9]{6})`,
+        flags: "gi",
+        captureGroup: 1,
+        confidence: 0.95,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        source: "local",
+        contributionStatus: "local_only",
+      };
+      let calls = 0;
+      const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => {
+        calls += 1;
+        return calls === 1 ? 1_000 : 1_500;
+      });
+      try {
+        const text = "Please review Order ID: ORD123 in your account.";
+        const matches = detect(text, ["custom"], [pattern]);
+        expect(matches).toHaveLength(1);
+        expect(matches[0].value).toBe("ORD123");
+        expect(text.slice(matches[0].start, matches[0].end)).toBe("ORD123");
+      } finally {
+        nowSpy.mockRestore();
+      }
     });
 
     it("uses full match when captureGroup is 0 or undefined", () => {

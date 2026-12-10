@@ -28,7 +28,7 @@ import {
   sanitizeHostedInvoiceUrl,
 } from "../supabase/functions/_shared/stripeBillingPure.js";
 // @ts-expect-error untyped ESM script imported purely for payload contract verification
-import { buildPortalConfigurationPayload, buildWebhookEndpointPayload, encodeStripeFormBody, EXPECTED_CATALOG, STRIPE_WEBHOOK_EVENTS } from "../scripts/provision-stripe-billing.mjs";
+import { buildPortalConfigurationPayload, buildWebhookEndpointPayload, CATALOG_TIERS, encodeStripeFormBody, resolveProvisionCatalog, STRIPE_WEBHOOK_EVENTS } from "../scripts/provision-stripe-billing.mjs";
 
 const ROOT = process.cwd();
 
@@ -230,26 +230,59 @@ describe("Supabase Shared Stripe Pure Helpers (_shared/stripeBillingPure.ts)", (
 });
 
 describe("Stripe Live Provisioning Script & Migration 5 SQL Contracts", () => {
-  it("builds valid form-encoded Stripe Portal & Webhook payloads aligned with live catalog", () => {
-    expect(EXPECTED_CATALOG.map((c: { priceId: string }) => c.priceId)).toEqual([
-      "price_1UitCKLJFNTuOPZEyMUgU3hU",
-      "price_1UitCPLJFNTuOPZEDcKWXRrG",
-      "price_1UitCRLJFNTuOPZEIR4KSRCU",
+  it("resolves catalog from env vars, fails closed when missing, and builds valid Portal & Webhook payloads", () => {
+    expect(
+      CATALOG_TIERS.map((c: { tier: string; seats: number }) => [c.tier, c.seats]),
+    ).toEqual([
+      ["starter", 7],
+      ["growth", 20],
+      ["enterprise", 50],
+    ]);
+
+    expect(() => resolveProvisionCatalog({}, { allowPlaceholders: false })).toThrow(
+      /Missing or invalid Stripe catalog environment variable/,
+    );
+
+    const catalog = resolveProvisionCatalog(
+      {
+        STRIPE_PRODUCT_STARTER: "prod_fixture_starter",
+        STRIPE_PRICE_STARTER: "price_fixture_starter",
+        STRIPE_PRODUCT_GROWTH: "prod_fixture_growth",
+        STRIPE_PRICE_GROWTH: "price_fixture_growth",
+        STRIPE_PRODUCT_ENTERPRISE: "prod_fixture_enterprise",
+        STRIPE_PRICE_ENTERPRISE: "price_fixture_enterprise",
+      },
+      { allowPlaceholders: false },
+    );
+
+    expect(catalog.map((c: { priceId: string }) => c.priceId)).toEqual([
+      "price_fixture_starter",
+      "price_fixture_growth",
+      "price_fixture_enterprise",
     ]);
     expect(STRIPE_WEBHOOK_EVENTS).toContain("invoice.payment_failed");
     expect(STRIPE_WEBHOOK_EVENTS).toContain("customer.subscription.deleted");
 
-    const portalPayload = buildPortalConfigurationPayload();
+    const portalPayload = buildPortalConfigurationPayload(catalog);
     const encoded = encodeStripeFormBody(portalPayload);
     expect(encoded).toContain(
       "default_return_url=https%3A%2F%2Facrlogic.com%2Fbrowser-extension-manager%2Fdashboard%2Fbilling",
     );
-    expect(encoded).toContain("prod_VkNyTAgY0zv8dz");
-    expect(encoded).toContain("price_1UitCRLJFNTuOPZEIR4KSRCU");
+    expect(encoded).toContain("prod_fixture_starter");
+    expect(encoded).toContain("price_fixture_enterprise");
 
     const webhookPayload = buildWebhookEndpointPayload();
     expect(webhookPayload.url).toBe("https://lkgcehdwasewwoieyoip.supabase.co/functions/v1/stripe-webhook");
     expect(webhookPayload.api_version).toBe("2025-03-31.basil");
+  });
+
+  it("contains zero hardcoded Stripe IDs, secret keys, or Supabase service keys in provisioning/seeding scripts", () => {
+    for (const rel of ["scripts/provision-stripe-billing.mjs", "scripts/seed-extension-profile.mjs"]) {
+      const source = readFileSync(join(ROOT, rel), "utf8");
+      expect(source).not.toMatch(/\b(?:price|prod|cus|acct)_[A-Za-z0-9]{6,}\b/);
+      expect(source).not.toMatch(/\b(?:sk_live|sk_test|rk_live|rk_test|whsec)_[A-Za-z0-9]{6,}\b/);
+      expect(source).not.toMatch(/service_role|sb_secret_[A-Za-z0-9]+|eyJhbGci/i);
+    }
   });
 
   it("enforces RLS, search_path hardening, idempotency, and 402/410 parity in Migration 5 SQL", () => {

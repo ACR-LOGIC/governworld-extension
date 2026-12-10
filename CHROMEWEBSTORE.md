@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — GovernWorld Data Authority
 
-> **Last Updated:** 2026-12-07  
+> **Last Updated:** 2026-12-09  
 > **Extension Name:** GovernWorld Data Authority  
 > **Extension Version:** 0.5.1  
 > **Target Manifest Version:** Manifest V3  

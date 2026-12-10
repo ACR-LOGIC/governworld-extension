@@ -104,6 +104,34 @@ try {
     else fail.push(`popup has no ${id}; the legal page would be unreachable`);
   }
 
+  // Ensure internal repo directories, raw master assets, audit reports, and sourcemaps never leak into release zips.
+  const walkAllArchiveFiles = (dir) => {
+    const out = [];
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, ent.name);
+      if (ent.isDirectory()) out.push(...walkAllArchiveFiles(p));
+      else out.push(p);
+    }
+    return out;
+  };
+  const forbiddenArchivePatterns = [
+    { label: "internal repo directory", pattern: /^(docs|tests|scripts|repomix|supabase|brand|node_modules|\.git)\//i },
+    { label: "brand master asset", pattern: /(^|\/)logo-master\.png$/i },
+    { label: "internal release evidence doc", pattern: /(^|\/)RELEASE_EVIDENCE\.md$/i },
+    { label: "internal benchmark output", pattern: /(^|\/)results-[^/]+\.json$/i },
+    { label: "sourcemap", pattern: /\.map$/i },
+  ];
+  const allArchiveFiles = walkAllArchiveFiles(work);
+  for (const full of allArchiveFiles) {
+    const rel = full.slice(work.length + 1).replace(/\\/g, "/");
+    for (const { label, pattern } of forbiddenArchivePatterns) {
+      if (pattern.test(rel)) {
+        fail.push(`forbidden ${label} packaged in zip: ${rel}`);
+      }
+    }
+  }
+  ok("forbidden repo-artifact exclusion scan", `${allArchiveFiles.length} archive file(s) clean`);
+
   // Static store remote-code scan across the exact extracted archive contents.
   const walkArchiveFiles = (dir) => {
     const out = [];

@@ -29,7 +29,7 @@ const stageArg = (args.find((a) => a.startsWith("--stage=")) || "--stage=all").s
 const outArg = args.find((a) => a.startsWith("--out="))?.slice(6);
 const TAKE_SCREENSHOTS = args.includes("--screenshot") || ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p11", "c2", "c3", "a1", "a2"].includes(modeArg);
 const SCREENSHOT_DIR = join(ROOT, "docs", "releases", "directive-reports", "screenshots");
-const RESULTS_PATH = outArg ? resolve(ROOT, outArg) : join(ROOT, "docs", "benchmarks", "results-run2.json");
+const RESULTS_PATH = outArg ? resolve(ROOT, outArg) : join(tmpdir(), "governworld-benchmarks", "results-run2.json");
 const IS_GATE = ["gate", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p11", "c2", "c3", "a1", "a2"].includes(modeArg);
 
 const executablePath = (process.env.GW_BROWSER_EXECUTABLE || "").trim() || chromium.executablePath();
