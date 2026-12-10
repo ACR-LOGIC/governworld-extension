@@ -114,6 +114,11 @@ jobs:
               snippet: 'try{s=new Function(o,"_",a)}catch(u){throw u.source=a,u}',
             },
             {
+              // underscore (_.template) — same vendored snippet as above; esbuild renamed
+              // the catch variable from `u` to `l` after the Dec 10 priority-scanning bundle change
+              snippet: 'try{s=new Function(o,"_",a)}catch(l){throw l.source=a,l}',
+            },
+            {
               // setimmediate polyfill (string-callback branch, bundled via mammoth/jszip; unused by GovernWorld)
               snippet: 'typeof v!="function"&&(v=new Function(""+v))',
             },
