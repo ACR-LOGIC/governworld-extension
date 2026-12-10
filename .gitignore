@@ -67,6 +67,7 @@ supabase/.temp
 # the public store copy; STORE_READINESS.md, RELEASE_NOTES_TEMPLATE.md, and
 # docs/community-trust-model.md are pinned by tests; ci-baselines.json feeds
 # the hard CI gates and RELEASE_EVIDENCE.md is verified by verify:digests.
+# DEV-MODE-INSTALL.md ships as INSTALL.txt in the Safari package.
 AGENTS.md
 GEMINI.md
 docs/*
@@ -86,3 +87,4 @@ docs/benchmarks/*
 !docs/releases
 docs/releases/*
 !docs/releases/RELEASE_EVIDENCE.md
+!docs/DEV-MODE-INSTALL.md
