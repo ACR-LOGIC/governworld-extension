@@ -33,8 +33,13 @@ export async function sendAdminGrantEmail(params: {
   ].join("\n");
 
   try {
+    // 10s cap: a slow provider must fail into the caller's rollback branch
+    // (admin-grant-manage deletes the grant on email failure) instead of
+    // hanging the request until Supabase kills it. Same pattern as the
+    // service worker's fetchWithTimeout (AbortSignal.timeout).
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -93,8 +98,12 @@ export async function sendPairingTokenEmail(params: {
   ].join("\n");
 
   try {
+    // 10s cap, same reason as sendAdminGrantEmail above: a hanging provider
+    // must fail fast so the caller can report email_delivered: false instead
+    // of leaving the admin with no pairing code back.
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
