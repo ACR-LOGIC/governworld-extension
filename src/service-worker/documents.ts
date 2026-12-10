@@ -85,6 +85,8 @@ export interface DocSession {
    */
   pageOffset: number;
   totalPages: number;
+  /** Page budget used for this pass (20/40/60/80 or the full count). */
+  pageLimit: number;
   /**
    * True when a Word document exceeded the character cap and was cut short.
    * Persisted like the page window, so a restored session still discloses that
@@ -173,6 +175,7 @@ interface PersistedSession {
   /** Absent in a record written before windowed passes existed. */
   pageOffset?: number;
   totalPages?: number;
+  pageLimit?: number;
   /** Absent in a record from a build before the character cap was disclosed. */
   truncated?: boolean;
 }
@@ -190,6 +193,7 @@ function persistSession(session: DocSession): void {
     categories: session.categories,
     pageOffset: session.pageOffset,
     totalPages: session.totalPages,
+    pageLimit: session.pageLimit,
     truncated: session.truncated,
   };
   void chrome.storage.session.set({ [LAST_SESSION_KEY]: record }).catch(() => undefined);
@@ -253,6 +257,10 @@ export async function restoreLastSession(): Promise<DocSession | null> {
       typeof record.totalPages === "number" && Number.isSafeInteger(record.totalPages) && record.totalPages >= 1
         ? record.totalPages
         : record.pages.length + pageOffset,
+    pageLimit:
+      typeof record.pageLimit === "number" && Number.isSafeInteger(record.pageLimit) && record.pageLimit >= 1
+        ? record.pageLimit
+        : Math.max(1, record.pages.length),
     // Only ever coerced to true from a real signal; an absent or malformed
     // field means "not disclosed", which is the safe direction for a claim
     // about what was read.
@@ -366,7 +374,8 @@ export async function purgeOrphanedStagedKeys(): Promise<number> {
  * documents (popup previews, redaction outputs) are meant to be short-lived;
  * this bounds how long they can linger in IndexedDB after cleanup fails.
  */
-export const STAGED_DOCUMENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Unclaimed local document jobs expire after 24 hours. */
+export const STAGED_DOCUMENT_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface ExpiredDocumentPurgeResult {
   /** Roots that were actually deleted (best effort). */
@@ -526,7 +535,10 @@ export async function previewDocument(
   pageOffset = 0,
   /** The document's page count, known from the count pass that precedes this. */
   totalPages?: number,
-  selectedProfileIds?: string[]
+  selectedProfileIds?: string[],
+  /** Maximum pages to process in this pass; full-document uses the count. */
+  maxPages = MAX_DOC_PAGES,
+  priorityItems?: import("../shared/priorityItems.js").PriorityItem[]
 ): Promise<{ docId: string; pages: DocumentPage[]; pageOffset: number; totalPages: number; truncated: boolean }> {
   // The pipeline runs in an offscreen document (Chromium-only). On browsers
   // without it, say so plainly instead of failing deep in the job queue.
@@ -554,7 +566,11 @@ export async function previewDocument(
   const docId = crypto.randomUUID();
   // The cap is applied here, against a real total, so an offset the popup
   // computed before the document changed still yields a bounded window.
-  const pageWindow = resolvePageWindow(totalPages ?? 1, pageOffset + 1);
+  const effectiveMaxPages = Number.isSafeInteger(maxPages) && maxPages >= 1 ? maxPages : MAX_DOC_PAGES;
+  const pageWindow = resolvePageWindow(totalPages ?? 1, pageOffset + 1, effectiveMaxPages);
+  const enabledCategories: FindingCategory[] = settings.alwaysScanNames && !settings.enabledCategories.includes("possible_name")
+    ? [...settings.enabledCategories, "possible_name" as FindingCategory]
+    : settings.enabledCategories;
   cancelledFileKeys.delete(fileKey);
   inFlightFileKeys.add(fileKey);
   let previewed: { pages: DocumentPage[]; truncated: boolean };
@@ -569,8 +585,8 @@ export async function previewDocument(
       bytes,
       name,
       mimeType,
-      enabledCategories: settings.enabledCategories,
-      maxPages: MAX_DOC_PAGES,
+      enabledCategories,
+      maxPages: effectiveMaxPages,
       pageOffset: pageWindow.offset,
       padding: settings.maskPadding,
       previewPages: [],
@@ -579,6 +595,9 @@ export async function previewDocument(
       customPatterns,
       customNameProfiles: profileEval.activeProfiles,
       autoMaskSingleNames: settings.autoMaskSingleNames,
+      medicalDictionaryEnabled: settings.medicalDictionaryEnabled || settings.alwaysScanMedicalTerms,
+      clinicMode: settings.clinicMode,
+      priorityItems,
       previewKeyPrefix: fileKey,
       documentKey: fileKey,
     });
@@ -618,6 +637,7 @@ export async function previewDocument(
     // Never claim a total smaller than what was scanned: if the count pass is
     // missing, the document is exactly as long as the pages that came back.
     totalPages: Math.max(pageWindow.total, pages.length + pageWindow.offset),
+    pageLimit: effectiveMaxPages,
     truncated: previewed.truncated === true,
   });
   setLastDocId(docId);
@@ -674,7 +694,7 @@ export async function scanDocumentForNames(
     name: live.name,
     mimeType: live.mimeType,
     enabledCategories: nameCategories,
-    maxPages: MAX_DOC_PAGES,
+    maxPages: live.pageLimit,
     pageOffset: live.pageOffset,
     padding: settings.maskPadding,
     previewPages: [],
@@ -712,6 +732,76 @@ export async function scanDocumentForNames(
   live.categories = uniqueCategories(live.pages);
   persistSession(live);
 
+  return {
+    docId: live.docId,
+    name: live.name,
+    fileKey: live.fileKey,
+    mimeType: live.mimeType,
+    kind: live.kind,
+    pages: live.pages,
+    pageOffset: live.pageOffset,
+    totalPages: live.totalPages,
+    truncated: live.truncated,
+    addedCount,
+  };
+}
+
+export async function scanDocumentForMedicalTerms(
+  docId?: string
+): Promise<{
+  docId: string;
+  name: string;
+  fileKey: string;
+  mimeType: string;
+  kind: DocKind;
+  pages: DocumentPage[];
+  pageOffset: number;
+  totalPages: number;
+  truncated: boolean;
+  addedCount: number;
+}> {
+  if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
+  const live = (docId ? sessions.get(docId) : undefined) ?? (await restoreLastSession());
+  if (!live) throw new Error("Load a document first before scanning for medical terms.");
+  const settings = await loadSettings();
+  const customPatterns = await loadCustomPatterns();
+  const medical = await pipeline.preview({
+    kind: live.kind,
+    bytes: live.bytes,
+    name: live.name,
+    mimeType: live.mimeType,
+    enabledCategories: settings.enabledCategories,
+    maxPages: live.pageLimit,
+    pageOffset: live.pageOffset,
+    padding: settings.maskPadding,
+    previewPages: [],
+    categories: [],
+    ocrLanguage: settings.ocrLanguage,
+    customPatterns,
+    medicalDictionaryEnabled: true,
+    clinicMode: settings.clinicMode,
+    previewKeyPrefix: live.fileKey,
+    documentKey: live.fileKey,
+  });
+  let addedCount = 0;
+  const pageByIdx = new Map(live.pages.map((p) => [p.index, p]));
+  for (const scannedPage of medical.pages) {
+    const targetPage = pageByIdx.get(scannedPage.index);
+    if (!targetPage) continue;
+    for (const finding of scannedPage.findings) {
+      if (finding.entityType !== "medical_term") continue;
+      const duplicate = targetPage.findings.some(
+        (existing) =>
+          existing.id === finding.id ||
+          (existing.startOffset >= 0 && finding.startOffset >= 0 && existing.startOffset < finding.endOffset && existing.endOffset > finding.startOffset)
+      );
+      if (duplicate) continue;
+      targetPage.findings.push({ ...finding, selected: false, additive: true });
+      addedCount += 1;
+    }
+  }
+  live.categories = uniqueCategories(live.pages);
+  persistSession(live);
   return {
     docId: live.docId,
     name: live.name,
@@ -798,7 +888,7 @@ export async function redactDocument(
       // document reads them from the shared store instead of a base64 copy.
       documentKey: session.fileKey,
       enabledCategories: settings.enabledCategories,
-      maxPages: MAX_DOC_PAGES,
+      maxPages: session.pageLimit,
       // The same window the findings came from. A different one here paints the
       // right boxes onto the wrong pages.
       pageOffset: session.pageOffset,
@@ -814,7 +904,7 @@ export async function redactDocument(
   // A windowed pass produces a file that covers only part of the document, so
   // the name has to say which part: "report-redacted-p21-40.pdf" cannot be
   // mistaken for the whole document, and two windows do not collide on disk.
-  const outputName = windowedOutputName(result.outputName, session.pageOffset, session.totalPages);
+  const outputName = windowedOutputName(result.outputName, session.pageOffset, session.totalPages, session.pageLimit);
   return {
     outputName,
     outputBytes: result.outputBytes,
@@ -831,8 +921,8 @@ export async function redactDocument(
  * "report-redacted.pdf" becomes "report-redacted-p21-40.pdf". A full pass keeps
  * the plain name: "-p1-20" on a 20-page document would be noise.
  */
-function windowedOutputName(outputName: string, pageOffset: number, totalPages: number): string {
-  const label = pageWindowLabel(resolvePageWindow(totalPages, pageOffset + 1));
+function windowedOutputName(outputName: string, pageOffset: number, totalPages: number, maxPages: number): string {
+  const label = pageWindowLabel(resolvePageWindow(totalPages, pageOffset + 1, maxPages));
   if (!label) return outputName;
   const dot = outputName.lastIndexOf(".");
   if (dot <= 0) return `${outputName}-${label}`;

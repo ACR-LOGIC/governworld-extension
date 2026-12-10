@@ -1,10 +1,14 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import type { Finding, FindingCategory, Rect } from "../shared/types.js";
+import type { ClinicMode } from "../shared/types.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import type { CustomNameProfile } from "../shared/nameProfiles.js";
 import { detectCustomProfileEntries } from "../shared/nameProfiles.js";
 import { maskContext, maskValue, type RawMatch } from "../content/detect.js";
 import { detect } from "../content/detect.js";
+import { detectMedicalDictionaryTerms } from "../content/detectors/medicalDictionary.js";
+import { detectPriorityItems } from "../shared/priorityItems.js";
+import type { PriorityItem } from "../shared/priorityItems.js";
 import { enrichAndBoostNames, isNameStructured, parseName } from "../content/detectors/nameParser.js";
 import {
   detectTieredBareNames,
@@ -114,6 +118,14 @@ export interface OcrNameDetectionOptions {
   customNameProfiles?: readonly CustomNameProfile[];
   focusedNameScan?: boolean;
   autoMaskSingleNames?: boolean;
+  scanId?: string;
+  jobId?: string;
+  targetId?: string;
+  detectorVersion?: string;
+  resourceVersion?: string;
+  medicalDictionaryEnabled?: boolean;
+  clinicMode?: ClinicMode;
+  priorityItems?: readonly PriorityItem[];
 }
 
 /**
@@ -133,12 +145,26 @@ export function findingsFromOcrPages(
 
   for (const page of pages) {
     const spans = tokenSpans(page.tokens);
-    type AnnotatedMatch = RawMatch & { reviewOnly?: boolean; customIdPrefix?: boolean };
+    type AnnotatedMatch = RawMatch & { reviewOnly?: boolean; customIdPrefix?: boolean; priorityItemId?: string; priorityAction?: "mask" | "review" };
     let matches: AnnotatedMatch[] = detect(page.fullText, enabledCategories, customPatterns);
     const occupied: Array<{ start: number; end: number }> = matches.map((m) => ({ start: m.start, end: m.end }));
     const overlapsOccupied = (s: number, e: number): boolean =>
       occupied.some((o) => s < o.end && e > o.start);
-
+    if (options?.medicalDictionaryEnabled === true) {
+      const medicalHits = detectMedicalDictionaryTerms(page.fullText, options.clinicMode ?? "general");
+      for (const hit of medicalHits) {
+        if (overlapsOccupied(hit.start, hit.end)) continue;
+        matches.push(hit);
+        occupied.push({ start: hit.start, end: hit.end });
+      }
+    }
+    if (options?.priorityItems && options.priorityItems.length > 0) {
+      for (const hit of detectPriorityItems(page.fullText, options.priorityItems)) {
+        if (overlapsOccupied(hit.start, hit.end)) continue;
+        matches.push(hit);
+        occupied.push({ start: hit.start, end: hit.end });
+      }
+    }
     if (activeProfiles.length > 0) {
       const profileHits = detectCustomProfileEntries(page.fullText, activeProfiles);
       for (const h of profileHits) {
@@ -195,6 +221,16 @@ export function findingsFromOcrPages(
           : match.category !== "possible_name" ||
             options?.autoMaskSingleNames === true ||
             isNameStructured(parsedName);
+      const detectorId =
+        match.priorityItemId
+          ? "priority-items"
+          : match.entityType === "medical_term"
+          ? "medical-terms"
+          : match.category === "possible_name"
+            ? "names"
+            : match.category === "custom"
+              ? "custom-patterns"
+              : "standard";
       findings.push({
         id: match.customIdPrefix
           ? `doc:${page.pageIndex}:name_${i}`
@@ -210,7 +246,17 @@ export function findingsFromOcrPages(
         rects,
         contextPreview: maskedContext(page.fullText, match.start, match.end),
         ...(parsedName ? { parsedName } : {}),
+        provenance: {
+          scanId: options?.scanId,
+          jobId: options?.jobId,
+          targetId: options?.targetId,
+          pageId: `page-${page.pageIndex}`,
+          detectorId,
+          detectorVersion: options?.detectorVersion ?? "1",
+          resourceVersion: options?.resourceVersion,
+        },
         selected: defaultSelected,
+        ...(match.priorityItemId ? { policyAction: match.priorityAction === "mask" ? "redact" : "review" } : {}),
       });
     }
   }

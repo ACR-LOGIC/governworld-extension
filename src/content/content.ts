@@ -35,6 +35,8 @@ import { validateMessage, DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudge
 import type { Finding, FindingCategory, IncompleteWindowInfo, Rect, WorkerMessage } from "../shared/types.js";
 import { ALL_CATEGORIES } from "../shared/settings.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
+import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
+import { detectPriorityItems } from "../shared/priorityItems.js";
 import { buildCanonicalDocumentWindows } from "./normalization/canonical.js";
 import {
   observeMutations,
@@ -85,6 +87,10 @@ if (g.__gwRedactionContentLoaded !== true) {
   let activeSessionTimeoutMs = DEFAULT_SESSION_TIMEOUT_MS;
 
   let sessionId: string | null = null;
+  let pageTargetId: string | null = null;
+  let lastScanMode: "local" | "cloud" = "local";
+  let lastSelectedProfileIds: string[] | undefined;
+  let navigationRescanTimer: ReturnType<typeof setTimeout> | null = null;
   let activeCustomProfiles: CustomNameProfile[] = [];
   let lastSkippedProfiles: string[] = [];
   let lastFirstPassSpans: Array<{ start: number; end: number }> = [];
@@ -148,6 +154,7 @@ if (g.__gwRedactionContentLoaded !== true) {
 
   function clearSession() {
     sessionId = null;
+    pageTargetId = null;
     nodeIds.clear();
     tableCandidateFallbacks.clear();
     segments = [];
@@ -326,6 +333,14 @@ if (g.__gwRedactionContentLoaded !== true) {
         const parsedName =
           match.parsedName ??
           (match.category === "possible_name" ? parseName(match.value) : undefined);
+        const detectorId =
+          match.entityType === "medical_term"
+            ? "medical-terms"
+            : match.category === "possible_name"
+              ? "names"
+              : isCustom
+                ? "custom-patterns"
+                : "standard";
         return {
           id: `${match.category}_${match.start}_${match.end}_${i}`,
           category: match.category,
@@ -345,6 +360,12 @@ if (g.__gwRedactionContentLoaded !== true) {
               : match.category !== "possible_name" ||
                 currentSettings?.autoMaskSingleNames === true ||
                 isNameStructured(parsedName),
+          provenance: {
+            scanId: sessionId ?? undefined,
+            detectorId,
+            detectorVersion: "1",
+            targetId: pageTargetId ?? undefined,
+          },
         } satisfies Finding;
     });
   }
@@ -429,6 +450,9 @@ if (g.__gwRedactionContentLoaded !== true) {
     settings: ScanSettings,
     selectedProfileIds?: readonly string[]
   ): Promise<void> {
+    lastScanMode = mode;
+    lastSelectedProfileIds = selectedProfileIds ? [...selectedProfileIds] : undefined;
+    const runSessionId = sessionId;
     if (mode === "cloud") {
       respond(
         {
@@ -649,6 +673,15 @@ if (g.__gwRedactionContentLoaded !== true) {
               reviewOnly: m.entryAction === "review",
             }));
           winMatches.push(...customProfileHits);
+        }
+        if (settings.priorityItemsEnabled === true && settings.priorityItems && settings.priorityItems.length > 0) {
+          const priorityMatches = detectPriorityItems(slice.combined, settings.priorityItems).map((m) => ({
+            ...m,
+            start: slice.globalStartOffset + m.start,
+            end: slice.globalStartOffset + m.end,
+            reviewOnly: m.priorityAction === "review",
+          }));
+          winMatches.push(...priorityMatches);
         }
         if (settings.medicalDictionaryEnabled === true) {
           const mode = settings.clinicMode ?? "general";
@@ -973,14 +1006,16 @@ if (g.__gwRedactionContentLoaded !== true) {
       ...(domFramesSeen > 0 ? { domFramesSeen, sameOriginFramesRead: iframeResult.frameDocuments.length } : {}),
       ...(inaccessibleFrameBoundaries.length > 0 ? { frameBoundaries: inaccessibleFrameBoundaries } : {}),
       ...(lastSkippedProfiles.length > 0 ? { skippedProfiles: lastSkippedProfiles } : {}),
-    });
+    }, runSessionId);
   }
 
   async function emitScanResult(
     requestId: string,
-    extraStats: Record<string, unknown> = {}
+    extraStats: Record<string, unknown> = {},
+    expectedSessionId?: string | null
   ): Promise<void> {
     if (!sessionId) return;
+    if (expectedSessionId !== undefined && expectedSessionId !== sessionId) return;
     const currentSessionId = sessionId;
     const result: Finding[] = findings.map((f) => ({
       ...f,
@@ -1372,6 +1407,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           case "SCAN_PAGE": {
             clearSession();
             sessionId = msg.sessionId;
+            pageTargetId = createScanId("page");
             await handleScan(msg.mode, msg.requestId, msg.settings, msg.selectedProfileIds);
             sendResponse({ ok: true });
             break;
@@ -1647,8 +1683,23 @@ if (g.__gwRedactionContentLoaded !== true) {
     if (document.visibilityState === "hidden") clearSession();
   });
 
-  const invalidateOnNavigation = () => clearSession();
+  const invalidateOnNavigation = () => {
+    const settings = currentSettings;
+    const shouldRescan = settings?.rescanOnNavigation === true;
+    if (navigationRescanTimer !== null) clearTimeout(navigationRescanTimer);
+    const selectedProfiles = lastSelectedProfileIds ? [...lastSelectedProfileIds] : undefined;
+    clearSession();
+    if (!shouldRescan) return;
+    navigationRescanTimer = setTimeout(() => {
+      navigationRescanTimer = null;
+      const nextSession = crypto.randomUUID();
+      sessionId = nextSession;
+      pageTargetId = createScanId("page");
+      void handleScan(lastScanMode, `navigation_${Date.now()}`, settings, selectedProfiles);
+    }, 200);
+  };
   window.addEventListener("popstate", invalidateOnNavigation);
+  window.addEventListener("hashchange", invalidateOnNavigation);
   const pushState = history.pushState;
   const replaceState = history.replaceState;
   history.pushState = function (...args: unknown[]) {
@@ -1729,14 +1780,20 @@ if (g.__gwRedactionContentLoaded !== true) {
       start: m.start + offset,
       end: m.end + offset,
     }));
-    const newFindings = buildFindings(adjustedMatches, settings.enabledCategories, currentCustomPatterns);
-    const existingIds = new Set(findings.map((f) => f.id));
-    for (const nf of newFindings) {
-      nf.id = `rescan_${nf.category}_${nextRescanFindingSeq++}`;
-      if (!existingIds.has(nf.id) && nf.confidence >= threshold(nf.category)) {
-        findings.push(nf);
-      }
-    }
+    const newFindings = buildFindings(adjustedMatches, settings.enabledCategories, currentCustomPatterns)
+      .filter((finding) => finding.confidence >= threshold(finding.category))
+      .map((finding) => ({
+        ...finding,
+        id: `rescan_${finding.category}_${nextRescanFindingSeq++}`,
+        additive: true,
+      }));
+    findings = mergeFindings(findings, newFindings, {
+      scanId: sessionId ?? undefined,
+      targetId: pageTargetId ?? undefined,
+      detectorId: "mutation-rescan",
+      detectorVersion: "1",
+      preserveDecisions: true,
+    });
   }
 
   async function rescanAffectedRegions(batch: MutationBatch): Promise<void> {
@@ -1937,6 +1994,11 @@ interface ScanSettings {
   autoMaskSingleNames?: boolean;
   medicalDictionaryEnabled?: boolean;
   clinicMode?: import("../shared/types.js").ClinicMode;
+  priorityItemsEnabled?: boolean;
+  priorityItems?: import("../shared/priorityItems.js").PriorityItem[];
+  alwaysScanNames?: boolean;
+  alwaysScanMedicalTerms?: boolean;
+  rescanOnNavigation?: boolean;
   windowChars?: number;
   windowOverlapChars?: number;
   maxTotalWindows?: number;

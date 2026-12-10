@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
-import type { DocKind, FindingCategory, Rect, RedactionOptions } from "../shared/types.js";
+import type { ClinicMode, DocKind, FindingCategory, Rect, RedactionOptions } from "../shared/types.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import type { CustomNameProfile } from "../shared/nameProfiles.js";
+import type { PriorityItem } from "../shared/priorityItems.js";
 import type { DocumentPage } from "./adapter.js";
 import type { RedactionVerification } from "./verify.js";
 
@@ -84,6 +85,9 @@ export interface OffscreenPreviewRequest {
   customNameProfiles?: CustomNameProfile[];
   focusedNameScan?: boolean;
   autoMaskSingleNames?: boolean;
+  medicalDictionaryEnabled?: boolean;
+  clinicMode?: ClinicMode;
+  priorityItems?: readonly PriorityItem[];
   /**
    * Identifier used to derive the page-preview store keys returned in
    * `pages[].previewKey`. Previews are written to the shared document store
