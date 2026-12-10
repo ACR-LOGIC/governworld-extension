@@ -63,6 +63,7 @@ export interface ManagedPolicyEnvelope {
   schema_version: string;
   effective_at: string; // ISO 8601
   expires_at?: string;  // ISO 8601
+  key_id?: string;
   created_at: string;   // ISO 8601
   nonce: string;        // Cryptographic nonce to prevent replay attacks
   policy_hash: string;  // SHA-256 hex digest of canonical rules + settings
@@ -159,6 +160,7 @@ export function canonicalizeManagedPolicyEnvelope(
     created_at: envelope.created_at,
     effective_at: envelope.effective_at,
     expires_at: envelope.expires_at ?? null,
+    key_id: envelope.key_id ?? "v1",
     nonce: envelope.nonce,
     organization_id: envelope.organization_id,
     organization_name: envelope.organization_name ?? null,
@@ -294,7 +296,9 @@ export async function verifyAndValidateManagedPolicy(
     !Number.isFinite(Date.parse(pkg.created_at)) ||
     typeof pkg.expires_at !== "string" ||
     pkg.expires_at.trim().length === 0 ||
-    !Number.isFinite(Date.parse(pkg.expires_at))
+    !Number.isFinite(Date.parse(pkg.expires_at)) ||
+    (pkg.key_id !== undefined &&
+      (typeof pkg.key_id !== "string" || pkg.key_id.trim().length === 0 || pkg.key_id.length > 64))
   ) {
     return { valid: false, code: "MALFORMED", reason: "Policy payload has invalid or missing required envelope fields." };
   }

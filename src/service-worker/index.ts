@@ -2601,8 +2601,8 @@ async function handleContentScanResultSerialized(
             if (Number.isFinite(cl) && cl > MAX_DOC_BYTES) continue;
           }
 
-          const { buffer, exceeded } = await readBoundedArrayBuffer(response, MAX_DOC_BYTES);
-          if (exceeded || buffer.byteLength === 0 || buffer.byteLength > MAX_DOC_BYTES) continue;
+          const { buffer, exceeded, aborted } = await readBoundedArrayBuffer(response, MAX_DOC_BYTES);
+          if (exceeded || aborted || buffer.byteLength === 0 || buffer.byteLength > MAX_DOC_BYTES) continue;
 
           const tmpKey = `pdf_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
           await storeFile(tmpKey, buffer);

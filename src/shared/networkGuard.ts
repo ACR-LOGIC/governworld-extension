@@ -30,8 +30,16 @@ const CLOUD_METADATA_HOSTS = new Set([
   "metadata",
 ]);
 
-/** Internal/private domain suffixes that are non-public (RFC 6762, RFC 8375, corporate LANs). */
-const LOOPBACK_DOMAIN_SUFFIXES = [".localhost", ".local", ".internal"];
+/** Internal/private domain suffixes that are non-public (RFC 6762, RFC 8375, wildcard loopback DNS, corporate LANs). */
+const LOOPBACK_DOMAIN_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".nip.io",
+  ".sslip.io",
+  ".xip.io",
+  ".localtest.me",
+];
 const PRIVATE_DOMAIN_SUFFIXES = [
   ".lan",
   ".home",
@@ -300,9 +308,10 @@ export function classifyHost(rawHostInput: string): DestinationClassification {
     return { type: "metadata", normalizedHost: rawHost, reason: "Cloud metadata endpoint" };
   }
 
-  // 2. Loopback domain aliases (.localhost, .local, .internal)
+  // 2. Loopback domain aliases (.localhost, .local, .internal, wildcard loopback DNS)
   if (
     rawHost === "localhost" ||
+    rawHost === "localtest.me" ||
     LOOPBACK_DOMAIN_SUFFIXES.some((suffix) => rawHost.endsWith(suffix))
   ) {
     return { type: "loopback", normalizedHost: rawHost, reason: "Local/internal domain suffix" };
@@ -560,6 +569,7 @@ export function isCloudMetadataHost(hostname: string): boolean {
 export interface BoundedReadResult {
   buffer: ArrayBuffer;
   exceeded: boolean;
+  aborted?: boolean;
 }
 
 /**
@@ -609,7 +619,7 @@ export async function readBoundedArrayBuffer(
       }
     }
   } catch {
-    return { buffer: new ArrayBuffer(0), exceeded: false };
+    return { buffer: new ArrayBuffer(0), exceeded: false, aborted: true };
   }
 
   const merged = new Uint8Array(total);
@@ -676,6 +686,7 @@ export async function fetchWithPolicy(
 
   let currentUrl = initialUrl;
   let currentHeaders = options.headers;
+  let currentCredentials: RequestCredentials = options.credentials ?? "omit";
   let redirectsFollowed = 0;
 
   while (true) {
@@ -686,6 +697,7 @@ export async function fetchWithPolicy(
 
     const response = await fetch(currentUrl, {
       ...options,
+      credentials: currentCredentials,
       headers: currentHeaders,
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
@@ -753,9 +765,10 @@ export async function fetchWithPolicy(
         }
       }
 
-      // Strip sensitive headers when crossing origins
+      // Strip sensitive headers and omit credentials when crossing origins
       if (prevUrlObj.origin !== nextUrlObj.origin) {
         currentHeaders = stripSensitiveHeadersForCrossOrigin(currentHeaders);
+        currentCredentials = "omit";
       }
 
       PolicyTelemetry.record({
