@@ -28,6 +28,7 @@ import {
   detectMedicalDictionaryTerms,
 } from "./detectors/medicalDictionary.js";
 import { createOverlay } from "./overlay.js";
+import { createManualRedaction } from "./manualRedaction.js";
 import type { OverlayController } from "./overlay.js";
 import { initPasteGuard } from "./pasteGuard.js";
 import { showToast } from "./toast.js";
@@ -138,6 +139,13 @@ if (g.__gwRedactionContentLoaded !== true) {
   let currentCustomPatterns: CustomPattern[] = [];
   /** Manual selection ranges from CONTEXT_MASK_SELECTION (selection, not scan findings). */
   let manualSelectionRanges: Array<{ range: Range; rects: DOMRectList; label: string; placeholder?: string }> = [];
+  /**
+   * Manual live-redaction covers (custom editing). In-memory only, page
+   * lifetime: never stored, never audited, never counted as findings.
+   * onChange re-renders the shared overlay so manual covers and scan
+   * masks coexist in one layer with one scroll/resize recalculator.
+   */
+  const manualRedaction = createManualRedaction(document, () => recomputeOverlay(4));
   let mutationObserver: MutationObserverHandle | null = null;
   let pendingMutationBatch: MutationBatch | null = null;
   let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -166,7 +174,10 @@ if (g.__gwRedactionContentLoaded !== true) {
     lastFirstPassSpans = [];
     lastSkippedProfiles = [];
     placeholdersEnabled = false;
-    manualSelectionRanges = [];
+    // Manual covers/selection masks are page-lifetime, not scan-session:
+    // starting or timing out a scan must not silently uncover what the
+    // user covered by hand. They clear on reload/navigation/close, or
+    // via Remove All.
     pendingMutationBatch = null;
     nextRescanSegId = 0;
     nextRescanFindingSeq = 0;
@@ -185,6 +196,9 @@ if (g.__gwRedactionContentLoaded !== true) {
     overlay?.clear();
     overlay?.destroy();
     overlay = null;
+    if (manualRedaction.getCovers().length > 0 || manualSelectionRanges.length > 0) {
+      recomputeOverlay(4);
+    }
     if (sessionTimer) {
       clearTimeout(sessionTimer);
       sessionTimer = null;
@@ -412,6 +426,31 @@ if (g.__gwRedactionContentLoaded !== true) {
           kind: "mask",
           label: `${finding.entityType ?? finding.category}: ${finding.preview}`,
           ...(placeholdersEnabled ? { placeholder: placeholderLabelFor(finding.category) } : {}),
+          x: r.x - padding,
+          y: r.y - padding,
+          width: r.width + padding * 2,
+          height: r.height + padding * 2,
+        });
+      }
+    }
+    // Manual covers: labelled as manual, appended after scan masks, and
+    // deliberately absent from findings/counts/truth states.
+    for (const rect of manualRedaction.getOverlayRects()) {
+      items.push(rect);
+    }
+    for (const msr of manualSelectionRanges) {
+      let fresh: DOMRectList;
+      try {
+        fresh = msr.range.getClientRects();
+      } catch {
+        continue;
+      }
+      for (const r of Array.from(fresh)) {
+        if (r.width <= 0 || r.height <= 0) continue;
+        items.push({
+          kind: "mask",
+          label: msr.label,
+          ...(msr.placeholder ? { placeholder: msr.placeholder } : {}),
           x: r.x - padding,
           y: r.y - padding,
           width: r.width + padding * 2,
@@ -1160,6 +1199,16 @@ if (g.__gwRedactionContentLoaded !== true) {
     });
   }
 
+  // SPA navigation (back/forward) ends the page the user covered: manual
+  // covers must not drift onto different content. Reload/close destroy
+  // the document outright; nothing about covers was ever stored.
+  window.addEventListener("popstate", () => {
+    if (manualRedaction.getCovers().length > 0 || manualSelectionRanges.length > 0) {
+      manualSelectionRanges = [];
+      manualRedaction.clear();
+    }
+  });
+
   chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
     if (sender && sender.id && sender.id !== chrome.runtime.id) {
       sendResponse({ ok: false, error: "Unauthorized sender" });
@@ -1586,13 +1635,15 @@ if (g.__gwRedactionContentLoaded !== true) {
           }
           case "REMOVE_MASKS": {
             // Allow removing manual masks without an active scan session
-            const hasManualMasks = manualSelectionRanges.length > 0;
+            const hasManualMasks =
+              manualSelectionRanges.length > 0 || manualRedaction.getCovers().length > 0;
             if (msg.sessionId !== sessionId && !hasManualMasks) {
               sendResponse({ ok: false, error: "Stale session" });
               break;
             }
             findings = findings.map((f) => ({ ...f, selected: false }));
             manualSelectionRanges = [];
+            manualRedaction.clear();
             if (overlay) {
               overlay.clear();
               overlay.setRecalculator?.(() => {});
@@ -1677,42 +1728,22 @@ if (g.__gwRedactionContentLoaded !== true) {
             manualSelectionRanges.push({
               range,
               rects,
-              label: "Selected text",
+              label: "Manual cover",
               ...(placeholdersEnabled ? { placeholder: "[REDACTED]" } : {}),
             });
-            const items = manualSelectionRanges.flatMap((msr) =>
-              Array.from(msr.rects).map((r) => ({
-                kind: "mask" as const,
-                label: msr.label,
-                ...(msr.placeholder ? { placeholder: msr.placeholder } : {}),
-                x: r.x - padding,
-                y: r.y - padding,
-                width: r.width + padding * 2,
-                height: r.height + padding * 2,
-              }))
-            );
-            if (overlay) {
-              overlay.render(items);
-              // Set recalculator to update manual masks on scroll/resize
-              const currentOverlay = overlay;
-              currentOverlay.setRecalculator?.(() => {
-                const updated = manualSelectionRanges.flatMap((msr) => {
-                  const freshRects = msr.range.getClientRects();
-                  if (freshRects.length === 0) return [];
-                  return Array.from(freshRects).map((r) => ({
-                    kind: "mask" as const,
-                    label: msr.label,
-                    ...(msr.placeholder ? { placeholder: msr.placeholder } : {}),
-                    x: r.x - padding,
-                    y: r.y - padding,
-                    width: r.width + padding * 2,
-                    height: r.height + padding * 2,
-                  }));
-                });
-                return updated;
-              });
-            }
+            // Render through the shared overlay path so scan masks and
+            // manual covers coexist instead of replacing each other.
+            recomputeOverlay(padding);
             touchSession();
+            sendResponse({ ok: true });
+            break;
+          }
+          case "MANUAL_REDACT_START": {
+            if (!isTopFrame) {
+              sendResponse({ ok: false, error: "Manual redaction runs in the top frame" });
+              break;
+            }
+            manualRedaction.start(msg.labels);
             sendResponse({ ok: true });
             break;
           }
