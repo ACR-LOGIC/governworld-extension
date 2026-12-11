@@ -106,6 +106,7 @@ import {
   type CommunityPackSource,
 } from "../service-worker/communityPackService.js";
 import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
+import { loginModeSessionKey } from "../shared/loginMode.js";
 import { MAX_DOC_PAGES, MAX_DOC_BYTES, MAX_DOC_BYTES_LABEL, MAX_DOCX_CHARS, resolvePageWindow, pageWindowLabel } from "../shared/docLimits.js";
 import type { AccountView } from "../shared/account.js";
 import type {
@@ -8242,6 +8243,33 @@ export async function initPopup(): Promise<void> {
   }
 
   const initialTab = await getActiveWebTab().catch(() => undefined);
+  // B2: plain sign-in banner for this tab, fed by the worker's per-tab
+  // login-mode flag. Read once on open, then follow session-storage changes
+  // so focusing/leaving a login form updates the banner without a reopen.
+  const refreshLoginModeBanner = async (): Promise<void> => {
+    const banner = document.getElementById("login-mode-banner");
+    if (!banner) return;
+    let active = false;
+    try {
+      if (initialTab?.id && typeof chrome !== "undefined" && chrome.storage?.session) {
+        const key = loginModeSessionKey(initialTab.id);
+        const raw = (await chrome.storage.session.get(key)) as Record<string, unknown>;
+        // eslint-disable-next-line security/detect-object-injection
+        active = raw?.[key] === true;
+      }
+    } catch {
+      active = false;
+    }
+    banner.hidden = !active;
+  };
+  void refreshLoginModeBanner();
+  try {
+    chrome.storage?.onChanged?.addListener((_changes, area) => {
+      if (area === "session") void refreshLoginModeBanner();
+    });
+  } catch {
+    // Banner still reflects the state at open.
+  }
   void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId(), ...(initialTab?.id ? { tabId: initialTab.id } : {}) });
   // Listener is registered by now, so this request's broadcast cannot be lost;
   // the direct storage render above already showed any waiting copy.
