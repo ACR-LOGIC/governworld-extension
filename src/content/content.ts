@@ -360,6 +360,15 @@ if (g.__gwRedactionContentLoaded !== true) {
               : match.category !== "possible_name" ||
                 currentSettings?.autoMaskSingleNames === true ||
                 isNameStructured(parsedName),
+          // A3: an unselected finding stays readable on the page, so it must
+          // carry the reason the popup labels it with — never silent.
+          ...(match.reviewOnly === true
+            ? { leftVisibleReason: "review-only" as const }
+            : match.category === "possible_name" &&
+                currentSettings?.autoMaskSingleNames !== true &&
+                !isNameStructured(parsedName)
+              ? { leftVisibleReason: "single-name-review" as const }
+              : {}),
           provenance: {
             scanId: sessionId ?? undefined,
             detectorId,
@@ -853,6 +862,7 @@ if (g.__gwRedactionContentLoaded !== true) {
             rects: [],
             contextPreview: maskContext(captionText.slice(Math.max(0, match.start - 80), Math.min(captionText.length, match.end + 80))),
             selected: false,
+            leftVisibleReason: "no-page-rect" as const,
           } satisfies Finding);
         });
       }
@@ -892,6 +902,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           contextPreview: maskContext(ctxSlice),
           attribute: attributeAt(attrScan!, match.start),
           selected: false,
+          leftVisibleReason: "report-only-attribute" as const,
         } satisfies Finding;
       });
       findings = [...findings, ...attrFindings];
@@ -998,6 +1009,18 @@ if (g.__gwRedactionContentLoaded !== true) {
         ...(b.fixable !== undefined ? { fixable: b.fixable } : {}),
       }));
     const domFramesSeen = iframeResult.frameDocuments.length + inaccessibleFrameBoundaries.length;
+
+    // A2/B7 UX-truth: paint masks for selected findings as part of scan
+    // completion — manual scan, navigation rescan and mutation rescan alike.
+    // Previously handleScan never painted; masks appeared only after the
+    // user found "Apply selected masks" below the findings list, while the
+    // popup already said "Scan Complete / Action: BLOCK" over a fully
+    // readable page. Selected = hidden, immediately, or not claimed.
+    if (findings.some((f) => f.selected)) {
+      recomputeOverlay(4);
+    } else {
+      overlay?.clear();
+    }
 
     await emitScanResult(requestId, {
       ...(imageCandidates ? { imageCandidates } : {}),
