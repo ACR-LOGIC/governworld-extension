@@ -524,6 +524,16 @@
           <button id="doc-resume-delete-btn" class="btn btn--ghost btn--sm" type="button">Delete staged document</button>
         </div>
       </dialog>
+      <dialog id="doc-profile-prompt-dialog" class="doc-profile-prompt-dialog" aria-modal="true" aria-labelledby="doc-profile-prompt-title">
+        <h3 id="doc-profile-prompt-title" data-i18n="doc_profile_prompt_title">Which profile applies to this document?</h3>
+        <p class="footnote" data-i18n="doc_profile_prompt_desc">Pick any saved profile that should also run on this document, or scan with no profile. Profiles set to always run still run either way. Dismissing this scans with your current selection.</p>
+        <div id="doc-profile-prompt-options" class="doc-profile-prompt-options" role="group" aria-label="Profiles for this document"></div>
+        <div class="doc-profile-prompt-dialog__actions">
+          <button id="doc-profile-prompt-use-btn" class="btn btn--primary btn--sm" type="button" data-i18n="doc_profile_prompt_use_btn">Scan with this choice</button>
+          <button id="doc-profile-prompt-none-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="doc_profile_prompt_none_btn">No profile — default scan</button>
+          <button id="doc-profile-prompt-dismiss-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="doc_profile_prompt_dismiss_btn">Dismiss</button>
+        </div>
+      </dialog>
       <div id="doc-workspace" class="doc-workspace" hidden>
         <div class="doc-header">
           <strong id="doc-filename" class="doc-filename"></strong>
