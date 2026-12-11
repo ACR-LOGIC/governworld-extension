@@ -5486,7 +5486,7 @@ export async function initPopup(): Promise<void> {
   async function validateOfficePairingPreconditions(): Promise<{ code: string } | null> {
     if (!isTrustedPolicyPublicKeyConfigured()) {
       if (officeManagerStatus) {
-        officeManagerStatus.textContent = "Managed mode unavailable — trusted policy signing key is not configured.";
+        officeManagerStatus.textContent = t(currentLang, "office_err_managed_not_set_up");
         officeManagerStatus.style.color = "var(--gw-crimson, #ef4444)";
       }
       return null;
@@ -5538,7 +5538,7 @@ export async function initPopup(): Promise<void> {
       }
 
       if (!result.ok) {
-        throw new Error(result.error || "That code could not be accepted");
+        throw new Error(result.error || "That code could not be accepted. Check the code and try again, or ask your administrator for a new one.");
       }
 
       try {
@@ -5555,7 +5555,7 @@ export async function initPopup(): Promise<void> {
       await refreshProtectionStatus();
     } catch (err: unknown) {
       if (officeManagerStatus) {
-        const detail = err instanceof Error ? err.message : "Connection refused";
+        const detail = err instanceof Error ? err.message : "the connection was refused";
         officeManagerStatus.textContent = t(currentLang, "office_err_unreachable", { detail });
         officeManagerStatus.style.color = "var(--gw-crimson, #ef4444)";
       }
