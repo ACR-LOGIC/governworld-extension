@@ -3834,6 +3834,19 @@ html[data-surface="sidepanel"] .doc-thumbs {
   border-color: var(--accent);
 }
 
+.login-mode-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 6px 9px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+}
+
 .selected-profiles-bar {
   display: flex;
   flex-wrap: wrap;
