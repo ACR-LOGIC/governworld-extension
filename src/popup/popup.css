@@ -4077,3 +4077,19 @@ html[data-surface="sidepanel"] .doc-thumbs {
   color: var(--text-muted);
   cursor: pointer;
 }
+
+/* Resume/delete/export popup on return to a staged document (partial #8) */
+.doc-resume-dialog {
+  max-width: 320px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  padding: 16px;
+}
+.doc-resume-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
