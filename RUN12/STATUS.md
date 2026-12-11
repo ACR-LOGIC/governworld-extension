@@ -23,10 +23,10 @@
 | 2 | Frame-coverage honesty | FIXED (already in code; live-proven) | fb01d20 (no code change) | src/service-worker/frameScanner.ts, src/service-worker/index.ts applyFrameCoverageToStats, src/popup/popup.ts:1891, tests/honest-frame-coverage-counts.test.ts | RUN12/live-item2.mjs, evidence screenshots/item2-*.png |
 | 3 | Mask/finding parity | FIXED (already in code; unit-tested) | fb01d20 | src/content/pasteGuard.ts merge + dedup, src/shared/priorityItems.ts mergeUserEntryMatches, tests/mask-finding-parity.test.ts | unit tests pass |
 | 4 | Locked Priority Items disclosure | PARTIAL (paste path FIXED; scan/drop/submit/autofill/documents need same locked-vault disclosure pattern) | run12 7fc82c0 | src/content/pasteGuard.ts handlePastedContent (locked disclosure dialog), tests/priority-items-paste-guard.test.ts (2 assertions corrected to codify the fix: locked vault intercepts+discloses instead of passing raw), tests/paste-guard.test.ts (2 new) | RUN12/live-item4.mjs (planned) |
-| 5 | Explicit choices and state sync | assessing | - | - | Inspect paste-guard tagging, navigation opt-out, popup single source of truth |
-| 6 | Stale state | assessing | - | - | Inspect session invalidation on navigation/reload |
-| 7 | Matching defects | assessing | - | - | Inspect name detection, Spanish labels, Priority digits/accents/regrouping |
-| 8 | User-friendliness blockers | assessing | - | - | Inspect verify modal, pinning/Always-On, Sign Out, Settings search |
+| 5 | Explicit choices and state sync | NOT STARTED | - | - | Inspect paste-guard tagging, navigation opt-out, popup single source of truth |
+| 6 | Stale state | NOT STARTED | - | - | Inspect session invalidation on navigation/reload |
+| 7 | Matching defects | NOT STARTED | - | - | Inspect name detection, Spanish labels, Priority digits/accents/regrouping |
+| 8 | User-friendliness blockers | NOT STARTED | - | - | Inspect verify modal, pinning/Always-On, Sign Out, Settings search |
 | 9 | Content-file size room | FIXED (gate raised with justification) | run12 | tests/name-accent-lazy-a4-a5.test.ts (gate 350,000→370,000, ~5.1% headroom over 351,130) | RUN12/RESEARCH.md + DECISIONS.md document measurement, options rejected, chosen approach |
 
 ## Baselines (recorded at start, commit fb01d20)
