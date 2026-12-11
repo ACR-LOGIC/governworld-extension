@@ -3542,12 +3542,14 @@ export async function refreshProtectionStatus(): Promise<ProtectionStatusSnapsho
     else autoMaskEl.removeAttribute("title");
   }
 
-  const openWiz = document.getElementById("open-wizard-btn-2") as HTMLButtonElement | null;
-  if (openWiz) {
-    const customLocked = isLocked && !isFeatureUnlockedForUser("customRules", policy);
-    openWiz.disabled = customLocked;
-    if (customLocked) openWiz.title = t(lang, "managed_lock_notice");
-    else openWiz.removeAttribute("title");
+  for (const wizId of ["open-wizard-btn-2", "open-wizard-examples-btn"]) {
+    const openWiz = document.getElementById(wizId) as HTMLButtonElement | null;
+    if (openWiz) {
+      const customLocked = isLocked && !isFeatureUnlockedForUser("customRules", policy);
+      openWiz.disabled = customLocked;
+      if (customLocked) openWiz.title = t(lang, "managed_lock_notice");
+      else openWiz.removeAttribute("title");
+    }
   }
 
   await renderCategories({
@@ -5511,6 +5513,11 @@ export async function initPopup(): Promise<void> {
 
   // ---------- Redaction Wizard & Custom Rules Controller ----------
   const openWizardBtn = document.getElementById("open-wizard-btn-2") as HTMLButtonElement | null;
+  const openWizardExamplesBtn = document.getElementById("open-wizard-examples-btn") as HTMLButtonElement | null;
+  const ruleBuilderPanel = document.getElementById("rule-builder-panel") as HTMLDivElement | null;
+  const wizardStepsPanel = document.getElementById("wizard-steps-panel") as HTMLDivElement | null;
+  const rbOpenWizardBtn = document.getElementById("rb-open-wizard-btn") as HTMLButtonElement | null;
+  const wizardOpenRuleBuilderBtn = document.getElementById("wizard-open-rule-builder-btn") as HTMLButtonElement | null;
   const customPatternsList = document.getElementById("custom-patterns-list") as HTMLUListElement | null;
   const noCustomPatterns = document.getElementById("no-custom-patterns") as HTMLParagraphElement | null;
   const exportCustomRulesBtn = document.getElementById("export-custom-rules-btn") as HTMLButtonElement | null;
@@ -5566,6 +5573,18 @@ export async function initPopup(): Promise<void> {
     wizardStep2.hidden = step !== 2;
     wizardStep3.hidden = step !== 3;
     wizardStep4.hidden = step !== 4;
+  }
+
+  /**
+   * B3: the dialog holds two tools — the plain-language rule builder and
+   * the 4-step Logic Wizard. Exactly one panel is visible, chosen by the
+   * button the user clicked; each panel carries a switch to the other so
+   * neither tool is reachable only by knowing it exists.
+   */
+  function showWizardDialogMode(mode: "builder" | "wizard"): void {
+    if (ruleBuilderPanel) ruleBuilderPanel.hidden = mode !== "builder";
+    if (wizardStepsPanel) wizardStepsPanel.hidden = mode !== "wizard";
+    if (mode === "wizard") showWizardStep(1);
   }
 
   const wizardStep1Error = document.getElementById("wizard-step1-error") as HTMLParagraphElement | null;
@@ -6793,6 +6812,7 @@ export async function initPopup(): Promise<void> {
   openWizardBtn?.addEventListener("click", () => {
     if (!wizardDialog) return;
     resetRuleBuilder();
+    showWizardDialogMode("builder");
     wizardDialog.showModal();
     void (async () => {
       try {
@@ -6806,6 +6826,19 @@ export async function initPopup(): Promise<void> {
 
   // Preserve legacy wizard reset helper for any programmatic callers
   void (openWizardBtn && wizardPosInput && wizardNegInput && wizardRegexInput && wizardTestSample && wizardRuleName && wizardRuleConfidence && wizardRuleCues && wizardRuleGroup && wizardRuleMinLen && wizardRuleMaxLen && wizardStep1Error && wizardStep4Error && wizardImportStatus && currentProposals && selectedProposalIndex && showWizardStep);
+
+  openWizardExamplesBtn?.addEventListener("click", () => {
+    if (!wizardDialog) return;
+    showWizardDialogMode("wizard");
+    wizardDialog.showModal();
+  });
+
+  rbOpenWizardBtn?.addEventListener("click", () => showWizardDialogMode("wizard"));
+
+  wizardOpenRuleBuilderBtn?.addEventListener("click", () => {
+    resetRuleBuilder();
+    showWizardDialogMode("builder");
+  });
 
   wizardCancel1?.addEventListener("click", () => wizardDialog?.close());
 
@@ -8305,7 +8338,7 @@ export async function initPopup(): Promise<void> {
 
       // 2. Open the Wizard modal to Step 1
       if (wizardDialog && !wizardDialog.open) {
-        showWizardStep(1);
+        showWizardDialogMode("wizard");
         wizardDialog.showModal();
       }
 
