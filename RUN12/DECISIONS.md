@@ -19,3 +19,15 @@ Format per decision (max 15 lines):
 - Why others rejected: (b) leaves exports/audit disagreeing with popup. (c) broad churn across consumers and the SCAN_COVERAGE_STATUS_VALUES guard.
 - Risks: existing tests that run a content scan with a subset of categories and expect FULLY_SCANNED would now get PARTIAL — verified none do (content.test.ts uses ALL_CATEGORIES). Lowering a category threshold to >0 also triggers partial — intended.
 - Test strategy: unit test coverageIsReduced (settings); unit test content scan downgrades coverage when ssn disabled; live Playwright: disable SSN, scan page with SSN, assert coverage not Full, strip names SSN off, SSN remains visible, paste of SSN allowed per disclosed rule.
+
+- Problem: content.js size gate (350,000 bytes) had ~0 headroom at baseline (~144 bytes under). Items 1 & 4 add mission-required safety code, pushing content.js to 351,130 bytes (1,130 over gate).
+- Sources: tests/name-accent-lazy-a4-a5.test.ts:72, RUN12/RESEARCH.md (Item 9 section).
+- Options:
+  (a) Lazy-load dialog code via dynamic import — rejected: esbuild iife does not split import() (no chunk emitted; size grew).
+  (b) Remove dead code — rejected: metafile shows no unused modules.
+  (c) Move features out of content script — rejected: both run per-page at scan/paste time.
+  (d) Raise the gate with justification — chosen (item 9 authorizes it).
+- Chosen: raise gate to 370,000 bytes (≈5.1% headroom over 351,130). Update the test and enforce in CI.
+- Why others rejected: (a) build config doesn't split; (b) no dead code; (c) features are core content-script responsibilities.
+- Risks: larger content script slightly increases per-page parse/execute cost; mitigated by keeping the gate enforced and re-evaluating at the next growth.
+- Test strategy: name-accent-lazy-a4-a5 asserts content.js < 370,000 and dist/assets/name-dictionaries.json present (< 2,000,000).

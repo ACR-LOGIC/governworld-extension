@@ -198,8 +198,13 @@ describe("paste/submit guard enforcement with Priority Items", () => {
     document.body.appendChild(input2);
     const lockedPaste = makePaste(input2, "Jose");
     input2.dispatchEvent(lockedPaste);
-    expect(lockedPaste.defaultPrevented).toBe(false);
-    expect(dialogShown()).toBe(false);
+    // Locked vault: a Priority value must not pass silently. The guard
+    // intercepts the paste and discloses with an Unlock / proceed-anyway dialog.
+    expect(lockedPaste.defaultPrevented).toBe(true);
+    expect(dialogShown()).toBe(true);
+    teardown();
+    teardown = null;
+    document.body.innerHTML = "";
   });
 
   it("fetches the session from the worker and clears it on a lock ping", async () => {
@@ -244,12 +249,13 @@ describe("paste/submit guard enforcement with Priority Items", () => {
       );
     }
     await vi.waitFor(() => {
-      // A probe that lands before the lock fetch resolves opens the dialog,
-      // which then blocks later probes; clear it between attempts.
+      // After the lock, a Priority paste must be intercepted by the locked
+      // vault disclosure dialog rather than pass through raw.
       document.getElementById("__governworld-paste-guard-host")?.remove();
       const probe = makePaste(input, "Jose");
       input.dispatchEvent(probe);
-      expect(probe.defaultPrevented).toBe(false);
+      expect(probe.defaultPrevented).toBe(true);
+      expect(dialogShown()).toBe(true);
     });
   });
 
