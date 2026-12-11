@@ -140,7 +140,10 @@ describe("no claim outruns the implementation", () => {
     expect(readme).toMatch(/this tab.*default|default.*this tab/i);
     expect(readme).toMatch(/grant site access/i);
     expect(readme).toMatch(/revok/i);
-    expect(readme).toMatch(/no install-time host permissions/i);
+    // The manifest does declare one install-time host permission (the pinned
+    // optional pairing origin), so the honest claim is scoped to websites.
+    expect(readme).toMatch(/no install-time website host permissions/i);
+    expect(readme).toMatch(/pinned optional pairing origin/i);
   });
 
   it("does not call the audit log tamper-evident", () => {

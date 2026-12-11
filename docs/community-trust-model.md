@@ -1,6 +1,14 @@
 # Community rule trust model
 
-**Status: community rules removed November 28, 2026 (sharing lives outside the product); Share Rule gateway submission remains live.**
+**Status: under review (December 11, 2026) — product decision pending.**
+Community rule-pack retrieval was removed November 28, 2026 and sharing was
+moved outside the product; a signed community-pack pipeline was later added
+back in code and is fail-closed today (pinned publisher key deliberately
+`null`, so no pack can verify, and the grant-accept path has never been
+executed live). Whether community packs ship, stay inert, or are removed
+entirely is an open decision; until it is made, treat the retrieval
+sections below as design history, not a shipped feature. Share Rule
+gateway submission remains live.
 
 Community rule **submission** (`POPUP_API_SUBMIT_LOGIC` -> `submitLogic` in `src/api/submissions.ts`) is live for workspaces with the `logic_submission` gateway capability, and runs a fail-closed local detector screen (`screenSubmissionPayload`) across `rule_name`, `pattern`, `cues`, and `description` before any outbound POST. Community rule-pack **retrieval** (`fetchCommunityRules()`) was removed on November 28, 2026, and community rule sharing lives outside the extension (`POPUP_COMMUNITY_FETCH_COMMUNITY_RULES` remains stubbed off with an error in `src/service-worker/index.ts`). Nothing is downloaded from community packs.
 
@@ -118,9 +126,12 @@ and tamper detection rather than a stubbed verifier.
 
 The pinned key being null is the load-bearing property: it means no pack can
 verify, so the network path cannot be enabled by accident. Wiring it up without
-also provisioning and reviewing a key still leaves the path inert. Nothing
-outside the test file imports the module, and both service-worker community
-cases still return an error.
+also provisioning and reviewing a key still leaves the path inert. The service worker and popup now import the pack service
+(`communityPackService.ts`) and schedule its sync alarm, but with the
+pinned key `null` verification fails closed and no pack can be accepted;
+the older `POPUP_COMMUNITY_*` service-worker cases still return an error.
+The grant-accept path has not been proven live (decision pending, see
+status note above).
 
 ## 6. What a signature deliberately does not protect
 
@@ -327,4 +338,4 @@ into a different rule from the one they tested.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026 (status note and implemented-today section; design sections are historical pending the community-rules decision)

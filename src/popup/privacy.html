@@ -481,7 +481,7 @@
         <div class="hero__dates">
           <span class="hero__date-item"><strong>Effective:</strong> December 11, 2026</span>
           <span class="hero__date-item"><strong>Last updated:</strong> December 11, 2026</span>
-          <span class="hero__date-item"><strong>Version:</strong> 2.3.0 (Extension v0.6.0)</span>
+          <span class="hero__date-item"><strong>Version:</strong> 2.4.0 (Extension v0.6.0)</span>
         </div>
       </div>
 
@@ -602,6 +602,7 @@
           <p>The Extension allows you to:</p>
           <ul>
             <li>Apply temporary in-page masks — an on-screen overlay that does not change the website.</li>
+            <li>Draw your own manual cover boxes over anything on a page (custom editing). Manual covers live only in memory for that page — they are never stored, remembered, audited, or transmitted, and reload, navigation, or closing the page removes them.</li>
             <li>Optionally label masks with the category that was covered (e.g. <code>[SSN]</code>).</li>
             <li>Copy a redacted version of the visible text.</li>
             <li>Download a new, flattened copy of a document with sensitive values covered in black.</li>
@@ -629,11 +630,11 @@
         <h2 class="section__title" id="s7-title">Where Your Data Goes</h2>
         <div class="section__body">
           <p><strong>Local first, by default.</strong> All detection, classification, and redaction runs on your device. The extension does not transmit your scanned page text, document contents, or page images anywhere unless you explicitly enable cloud analysis, and cloud analysis is disabled by default.</p>
-            <p><strong>Raw content handling.</strong> The Extension does not persist raw scan text or page snapshots. When you open a document, its bytes are held in memory and in the Extension's private IndexedDB store only while you review or redact it. The bytes are deleted when you clear the document, complete a redaction, clear extension data, or start the browser. They are not deleted merely because the extension&rsquo;s service worker restarts, which happens routinely: an MV3 service worker is suspended when idle and restarted on the next event, and clearing the document on every restart would destroy a file you were still reviewing. Raw document bytes are not sent to logs, telemetry, analytics, or error reporting.</p>
+            <p><strong>Raw content handling.</strong> The Extension does not persist raw scan text or page snapshots. When you open a document, its bytes are held in memory and in the Extension's private IndexedDB store only while you review or redact it. The staged original bytes are deleted when you clear the document, clear extension data, or start the browser. A finished redacted copy is the deliberate exception: it waits in the Extension&rsquo;s private on-device storage, shown behind a waiting banner, until its download is confirmed complete or you discard it. After 7 days it is flagged for your attention; it is never auto-deleted for age. They are not deleted merely because the extension&rsquo;s service worker restarts, which happens routinely: an MV3 service worker is suspended when idle and restarted on the next event, and clearing the document on every restart would destroy a file you were still reviewing. Raw document bytes are not sent to logs, telemetry, analytics, or error reporting.</p>
            <p>The Extension also stores only the following non-content data:</p>
            <ul>
              <li>Settings and preferences you choose (e.g., which categories to detect).</li>
-             <li>Temporary scan session state that is cleared when your browser closes.</li>
+             <li>Temporary scan session state that is cleared when your browser closes, including the origin (only) of tabs where you activated the paste/submit guard, remembered in session storage so the guard can re-arm after reload/navigation.</li>
              <li>Local detection rules, rule metadata, and signed audit material needed for local operation.</li>
            </ul>
           <p><strong>Cloud analysis (future, optional, off by default).</strong> If and when cloud analysis ships, it will be an opt-in, per-operation feature. Before any cloud request you will be shown exactly what is being sent, the gateway organization, the purpose, and any retention. No cloud analysis exists in the current version — no scan content leaves your device today.</p>
@@ -815,7 +816,7 @@
           <p>GovernWorld may offer paid services, organizational deployments, enterprise capabilities, APIs, runtime governance, policy enforcement, audit, integrations, or other connected services. These services may require transmission of information to GovernWorld or its configured coordinator endpoints.</p>
           <p><strong>Enterprise Management Coordination (MANAGE Mode vs. Standalone LOCAL Mode):</strong></p>
           <ul>
-            <li><strong>Standalone LOCAL Mode (Initial State):</strong> Upon installation, the Extension operates in standalone mode. It makes zero network connections, runs zero background alarms, sends zero heartbeats, and operates strictly on-device.</li>
+            <li><strong>Standalone LOCAL Mode (Initial State):</strong> Upon installation, the Extension operates in standalone mode. It makes zero network connections, sends zero heartbeats, and operates strictly on-device. The only standing alarm in LOCAL mode is a daily on-device sweep that reconciles redacted copies waiting for download; it makes no network requests.</li>
             <li><strong>Pairing and Enrollment:</strong> Heartbeats and policy synchronization activate <strong>only</strong> after an employee explicitly pairs the Extension using a valid 8-digit Supabase pairing code or deploys an OS-managed policy via <code>chrome.storage.managed</code>.</li>
             <li><strong>Purpose of Management Communication:</strong> After pairing, the Extension retrieves administrator-approved security policies (mandated detection categories, locked protection modes, confidence thresholds, and restricted domain lists) while leaving personal employee accessibility accommodations unlocked.</li>
             <li><strong>Cryptographic Validation:</strong> All received policies are signed with an Ed25519 private key by the organization administrator and verified locally against a pinned public key before application.</li>
@@ -895,7 +896,7 @@
              <div class="permission"><span class="permission__name">offscreen</span><span>Run document OCR and rendering in a dedicated offscreen document.</span></div>
              <div class="permission"><span class="permission__name">sidePanel</span><span>Show the side panel for scanning, document redaction, notifications, and account management.</span></div>
              <div class="permission"><span class="permission__name">contextMenus</span><span>Provide right-click context menu shortcuts for on-demand scanning and text masking.</span></div>
-             <div class="permission"><span class="permission__name">alarms</span><span>Schedule periodic lightweight compliance status checks and policy synchronization only when paired in MANAGE mode; completely inactive with zero network calls in standalone LOCAL mode.</span></div>
+             <div class="permission"><span class="permission__name">alarms</span><span>Schedule periodic lightweight compliance status checks and policy synchronization when paired in MANAGE mode, plus a daily on-device sweep reconciling redacted copies waiting for download (zero network calls in standalone LOCAL mode).</span></div>
              <div class="permission"><span class="permission__name">host permissions <em style="font-size:11px;color:var(--text-faint)">(optional, runtime)</em></span><span>No install-time website access. The only install-time host permission is the pinned management coordinator origin, unused in standalone LOCAL mode. Runtime-granted http(s) access applies only if you enable Always-on paste protection; optional linked services contact only their configured origins.</span></div>
              <div class="permission"><span class="permission__name">notifications <em style="font-size:11px;color:var(--text-faint)">(optional)</em></span><span>Raise a notification when a scan finds sensitive data — requested at runtime, only after you enable the toggle.</span></div>
           </div>
@@ -908,7 +909,7 @@
         <div class="section__num">§ 25</div>
         <h2 class="section__title" id="s25-title">Data Retention</h2>
         <div class="section__body">
-          <p><strong>Local information:</strong> Information stored locally generally remains on your device until deleted by you, removed through Extension controls, removed when the Extension is uninstalled, or removed through browser storage controls.</p>
+          <p><strong>Local information:</strong> Information stored locally generally remains on your device until deleted by you, removed through Extension controls, removed when the Extension is uninstalled, or removed through browser storage controls. A finished redacted copy waits on-device until its download is confirmed complete or you discard it (flagged after 7 days, never auto-deleted). The signed local audit log can be deleted on an unpaired install; on a paired (MANAGE) install it cannot be deleted locally, and sending it to an administrator downloads the signed export for you to attach to an email — nothing is sent automatically.</p>
           <p><strong>Account information:</strong> Information associated with a GovernWorld account may be retained as reasonably necessary to provide the account and services, maintain contribution history, satisfy legal obligations, resolve disputes, enforce agreements, and maintain security.</p>
           <p><strong>Community contributions:</strong> Rules voluntarily submitted to GovernWorld may be retained according to applicable account, community, operational, and legal requirements.</p>
         </div>
@@ -1086,7 +1087,7 @@
           <a href="https://github.com/sponsors/ACR-LOGIC" target="_blank" rel="noopener noreferrer">Sponsor</a>
           <a href="https://github.com/ACR-LOGIC/governworld-extension/issues" target="_blank" rel="noopener noreferrer">Support</a>
         </div>
-        <p class="footer__copy">© 2026 ACR LOGIC. GovernWorld Chrome Extension — Privacy Policy v2.1.0 · Effective November 19, 2026</p>
+        <p class="footer__copy">© 2026 Andres Chavez Ramirez (ACR LOGIC). GovernWorld Data Authority — Privacy Policy v2.4.0 · Effective December 11, 2026</p>
       </footer>
 
     </main>

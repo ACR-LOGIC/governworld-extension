@@ -361,7 +361,7 @@
         <h1 class="hero__title">Terms &amp; Conditions</h1>
         <div class="hero__dates">
           <span class="hero__date-item"><strong>Effective:</strong> December 11, 2026</span>
-          <span class="hero__date-item"><strong>Version:</strong> 2.1.0</span>
+          <span class="hero__date-item"><strong>Version:</strong> 2.2.0</span>
           <span class="hero__date-item"><strong>Price:</strong> Free tier; paid plans available</span>
         </div>
       </div>
@@ -623,7 +623,7 @@
           <div class="highlight highlight--ok">
             <strong>Detection and redaction happens locally, inside your browser.</strong>
             <span>
-              GovernWorld ships with <strong>no install-time host permissions</strong> and no remote endpoint for
+              GovernWorld ships with <strong>no install-time website host permissions</strong> (only the pinned optional pairing origin, unused in standalone mode) and no remote endpoint for
               content. Optional runtime <code>http://*/*</code> and <code>https://*/*</code> site access applies only if
               you enable Always-on Paste Shield and can be revoked anytime. Your page text, documents, and images are
               processed on your own machine and are not transmitted to us or to any third party. No AI model, and no
@@ -640,8 +640,7 @@
           </p>
           <p>
             <strong>Standalone LOCAL Mode vs. Optional Organizational MANAGE Mode:</strong> Upon installation, the
-            Extension runs in standalone <code>LOCAL</code> mode with zero network requests, zero background alarms,
-            and zero heartbeats. Only if you explicitly pair with an organization using an 8-digit Supabase pairing code (or deploy
+            Extension runs in standalone <code>LOCAL</code> mode with zero network requests and zero heartbeats; its only standing alarm is a daily on-device sweep reconciling redacted copies waiting for download, which makes no network requests. Only if you explicitly pair with an organization using an 8-digit Supabase pairing code (or deploy
             via OS-managed <code>chrome.storage.managed</code>) does the Extension enter <code>MANAGE</code> mode, in
             which it pulls Ed25519-signed policies, locks administrator-mandated security baselines (while keeping
             employee accessibility controls unlocked), and schedules periodic lightweight compliance status checks via
@@ -733,8 +732,13 @@
           </p>
           <p>
             In summary: content is processed locally and is not sent to us; the Extension holds a document only
-            in its own private storage while you review it and deletes it when you clear it; and no raw content
-            is written to logs, telemetry, analytics, or error reporting.
+            in its own private on-device storage while you review it, a finished redacted copy waits
+            there until its download is confirmed complete or you discard it (flagged after 7 days,
+            never auto-deleted), manual cover boxes you draw on a page live only in that page's memory
+            and are never stored, and no raw content is written to logs, telemetry, analytics, or
+            error reporting. On a paired organizational install the signed audit log cannot be deleted
+            locally; sending it to your administrator downloads the signed export for you to attach
+            yourself — nothing is sent automatically.
           </p>
         </div>
       </section>
@@ -802,7 +806,7 @@
           <a href="https://github.com/sponsors/ACR-LOGIC" target="_blank" rel="noopener noreferrer">Sponsor</a>
           <a href="https://github.com/ACR-LOGIC/governworld-extension/issues" target="_blank" rel="noopener noreferrer">Support</a>
         </div>
-        <p class="footer__copy">© 2026 Andres Chavez Ramirez (ACR LOGIC). GovernWorld Data Authority — Terms &amp; Conditions v2.1.0 · Effective December 11, 2026</p>
+        <p class="footer__copy">© 2026 Andres Chavez Ramirez (ACR LOGIC). GovernWorld Data Authority — Terms &amp; Conditions v2.2.0 · Effective December 11, 2026</p>
       </footer>
 
     </main>

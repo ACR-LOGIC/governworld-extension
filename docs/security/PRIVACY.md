@@ -1,6 +1,6 @@
 # GovernWorld Data Authority — Privacy Policy
 
-- **Version:** 2.3.0
+- **Version:** 2.4.0
 - **Applies to Extension Version:** 0.6.0
 - **Effective date:** December 11, 2026
 - **Last updated:** December 11, 2026
@@ -62,6 +62,7 @@ GovernWorld Data Authority scans the visible text on the web pages you choose to
 The Extension allows you to:
 
 - Apply temporary in-page masks (an on-screen overlay that does not change the website).
+- Draw your own manual cover boxes over anything on a page (custom editing). Manual covers live only in memory for that page — they are never stored, remembered, audited, or transmitted, and reload, navigation, or closing the page removes them.
 - Optionally label masks with the category that was covered (e.g. `[SSN]`).
 - Copy a redacted version of the visible text.
 - Download a new, flattened copy of a document with the sensitive values covered in black.
@@ -84,12 +85,12 @@ The specific detection capabilities may change as the Extension is updated.
 
 **Local first, by default.** All detection, classification, and redaction runs on your device. The extension does not transmit your scanned page text, document contents, or page images anywhere unless you explicitly enable cloud analysis, and cloud analysis is disabled by default.
 
-**Raw content handling.** The Extension does not persist raw scan text or page snapshots. When you open a document, its bytes and derived per-page preview/image keys are held in memory and in the Extension's private IndexedDB store only while you review or redact it. Cancelling aborts in-flight rendering/OCR and deletes the source key together with every derived `::page::`, `::preview::`, and `::redacted::` key; **Start Over**, completed redaction, clear extension data, and browser startup remove all derived keys for that document. Active in-session documents are not deleted merely because the Extension's service worker restarts, which happens routinely under MV3, though orphaned staged keys without a live session are purged on service-worker startup. Staged documents that outlive cleanup are bounded by a TTL (`STAGED_DOCUMENT_TTL_MS`, 7 days, with write timestamps in the document store); the TTL sweep runs on service-worker startup and skips documents with live sessions or in-flight jobs. Raw document bytes are not sent to logs, telemetry, analytics, or error reporting.
+**Raw content handling.** The Extension does not persist raw scan text or page snapshots. When you open a document, its bytes and derived per-page preview/image keys are held in memory and in the Extension's private IndexedDB store only while you review or redact it. Cancelling aborts in-flight rendering/OCR and deletes the source key together with every derived `::page::`, `::preview::`, and `::redacted::` key; **Start Over**, clear extension data, and browser startup remove the staged original and its derived keys. A finished redacted copy is the deliberate exception: it waits in the Extension's private on-device storage, shown behind a waiting banner, until its download is confirmed complete or you discard it. After 7 days it is flagged for your attention; it is never auto-deleted for age. Active in-session documents are not deleted merely because the Extension's service worker restarts, which happens routinely under MV3, though orphaned staged keys without a live session are purged on service-worker startup. Staged documents that outlive cleanup are bounded by a TTL (`STAGED_DOCUMENT_TTL_MS`, 7 days, with write timestamps in the document store); the TTL sweep runs on service-worker startup and skips documents with live sessions or in-flight jobs. Raw document bytes are not sent to logs, telemetry, analytics, or error reporting.
 
 The Extension also stores only the following non-content data:
 
 - Settings and preferences you choose (e.g. which categories to detect).
-- Temporary scan session state that is cleared when your browser closes.
+- Temporary scan session state that is cleared when your browser closes, including the origin (only) of tabs where you activated the paste/submit guard, remembered in session storage so the guard can re-arm after reload/navigation.
 - Local detection rules, rule metadata, and signed audit material needed for local operation.
 - If you expressly choose to contribute a rule, the rule name, category, pattern, flags, capture setting, confidence, context cues, and length bounds may be sent to the GovernWorld community service for review. Original examples, documents, and page content are not included in that request.
 
@@ -209,7 +210,7 @@ GovernWorld may offer paid services, organizational deployments, enterprise capa
 
 ### Enterprise Management Coordination (MANAGE Mode vs. Standalone LOCAL Mode)
 
-- **Standalone LOCAL Mode (Initial State):** Upon installation, the Extension operates in standalone mode. It makes **zero network connections, runs zero background alarms, sends zero heartbeats, and operates on-device**.
+- **Standalone LOCAL Mode (Initial State):** Upon installation, the Extension operates in standalone mode. It makes **zero network connections, sends zero heartbeats, and operates on-device**. The only standing alarm in LOCAL mode is a daily on-device sweep that reconciles redacted copies waiting for download; it makes no network requests.
 - **Pairing and Enrollment:** Heartbeats and policy synchronization activate **only** after an employee explicitly pairs the Extension using a valid 8-digit Supabase pairing code from their organization or deploys OS-managed policy via `chrome.storage.managed`.
 - **Purpose of Management Communication:** After pairing, the Extension retrieves administrator-approved security policies (mandated detection categories, locked protection modes, confidence thresholds, and restricted domain lists), while keeping employee accessibility accommodations (font sizing, high contrast, dyslexia spacing, reduced motion, speech announcements, mask colors, UI language) unlocked.
 - **Cryptographic Validation:** All received policies are signed with an Ed25519 private key by the organization administrator and validated locally against a pinned public key before application.
@@ -284,8 +285,8 @@ The Extension asks for the minimum permissions needed for its function:
 - `offscreen` — run document OCR and rendering in a dedicated offscreen document.
 - `sidePanel` — show the side panel (`Alt+Shift+P`) for scanning, document redaction, notifications, and settings/account surfaces.
 - `contextMenus` — provide right-click context menu shortcuts for on-demand scanning and text masking.
-- `alarms` — schedule periodic lightweight compliance status checks and policy synchronization strictly when paired in MANAGE mode; completely inactive with zero network calls in standalone LOCAL mode.
-- `http://*/*`, `https://*/*` (optional host access, requested at runtime) - only for the Always-on paste-protection mode when you explicitly grant it. The default install declares no install-time host permissions. Optional account-linking and community features, when explicitly used, contact only their configured/approved GovernWorld service origins and never transmit scan content, document bytes, or masked values.
+- `alarms` — schedule periodic lightweight compliance status checks and policy synchronization when paired in MANAGE mode, plus a daily on-device sweep reconciling redacted copies waiting for download (zero network calls in standalone LOCAL mode).
+- `http://*/*`, `https://*/*` (optional host access, requested at runtime) - only for the Always-on paste-protection mode when you explicitly grant it. The default install declares no install-time website host permissions; the only install-time host permission is the pinned optional pairing origin, unused in standalone LOCAL mode. Optional account-linking and community features, when explicitly used, contact only their configured/approved GovernWorld service origins and never transmit scan content, document bytes, or masked values.
 - `notifications` (optional, requested at runtime) - raise a notification when a scan finds sensitive data, only after you enable the toggle.
 
 The extension does not request the `tabs`, `history`, `bookmarks`, `cookies`, or `webRequest` permissions, and it does not request arbitrary `*://*` host access. See `PERMISSIONS.md` for the full justification.
@@ -294,7 +295,7 @@ The extension does not request the `tabs`, `history`, `bookmarks`, `cookies`, or
 
 Retention depends on the type of information involved.
 
-**Local information:** Information stored locally generally remains on your device until deleted by you, removed through Extension controls, removed when the Extension is uninstalled, removed through browser storage controls, or otherwise overwritten or deleted. Document bytes staged for review are removed by document clear, completed redaction, clear-data, browser startup, and Extension install or update. They are **not** removed by a service-worker restart, because an MV3 service worker is suspended when idle and restarted on the next event; purging on every restart would delete a document the user was still reviewing.
+**Local information:** Information stored locally generally remains on your device until deleted by you, removed through Extension controls, removed when the Extension is uninstalled, removed through browser storage controls, or otherwise overwritten or deleted. Document bytes staged for review are removed by document clear, clear-data, browser startup, and Extension install or update; a finished redacted copy waits on-device until its download is confirmed complete or you discard it (flagged after 7 days, never auto-deleted). The signed local audit log can be deleted on an unpaired install; on a paired (MANAGE) install it cannot be deleted locally, and sending it to an administrator downloads the signed export for you to attach to an email — nothing is sent automatically. They are **not** removed by a service-worker restart, because an MV3 service worker is suspended when idle and restarted on the next event; purging on every restart would delete a document the user was still reviewing.
 
 **Account information:** Information associated with a GovernWorld account may be retained as reasonably necessary to provide the account and services, maintain contribution history, satisfy legal obligations, resolve disputes, enforce agreements, and maintain security.
 

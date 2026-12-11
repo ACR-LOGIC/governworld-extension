@@ -22,6 +22,9 @@ you cover them up:
   forms, and message composers: **Off**, **This tab** (tabs you explicitly authorize —
   the default, needs no site access), or **Always on** (every site you visit,
   only after you grant site access at runtime; revoking access stops it).
+  In this-tab mode the guard re-arms after page reload/navigation, and
+  sign-in pages say plainly that your email is allowed there while other
+  sensitive data is still blocked.
 - **Local only — enforced.** Scanning, detection, OCR, and redaction all run
   on your device in standalone `LOCAL` mode with zero network connections. Your
   page text and documents never leave your device, and the local pipeline has no
@@ -32,9 +35,16 @@ you cover them up:
   employee accessibility settings unlocked — never transmitting scan content.
 - **Review, then act.** Findings are listed with masked previews (for example,
   `phone: ***-***-1234`). Choose what to cover.
-- **Temporary page masks.** Masks are an on-screen overlay only. They do not
-  change or store anything on the website you are viewing. Optionally, masks
-  can show the category they covered (e.g. `[SSN]`, `[API KEY]`).
+- **Temporary page masks.** Masks paint when a scan completes and are an
+  on-screen overlay only. They do not change or store anything on the
+  website you are viewing, anything left visible for review is labelled
+  with the reason, and slow or hanging iframes end in honestly reported
+  partial coverage. Optionally, masks can show the category they covered
+  (e.g. `[SSN]`, `[API KEY]`).
+- **Custom editing: cover anything.** Draw cover boxes over anything on the
+  page — a picture, a name, a chart — then Apply. Covers follow the page
+  while you view it and live only in memory for that page: nothing is
+  saved or remembered, and reload or close removes them.
 - **Copy redacted text.** Get a copy of the page text with sensitive values
   replaced by solid blocks, after your explicit confirmation.
 - **Preset policies.** Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS,
@@ -48,16 +58,20 @@ you cover them up:
   `aria-label`, `alt`, `placeholder`, and `title` attributes — places screen
   readers read but you may not see. Findings there are reported with a masked
   preview only; the extension never changes a page's attributes.
-- **Redact documents locally.** Open a PDF, image, or Word document, review the
-  detected values on each page, and download a **new flattened copy** with the
-  values covered in black. The original file is never modified or uploaded.
+- **Redact documents locally.** Open a PDF, image, or Word document, choose
+  which client profile applies when prompted, review the detected values on
+  each page, and download a **new flattened copy** (`…-redacted.pdf`) with
+  the values covered in black. The original file is never modified or
+  uploaded. If a download is interrupted, the finished copy waits on your
+  device behind a waiting banner until the download completes or you
+  discard it.
 - **Print or save to PDF.** After a redaction, open a print-ready view of the
   redacted pages and print them, or choose "Save as PDF" in Chrome's own print
   dialog. The view shows the pages exactly as they were verified on this device,
   at the original page size, and it cannot redact anything itself — a box that
   failed to be applied can never print as a clean page.
 - **Signed audit log & compliance certificate.** Every scan, mask, document, and preset change is
-  recorded as metadata-only audit entries, and exported logs are ECDSA-signed so an edit to an export is detectable.
+  recorded as metadata-only audit entries, and exported logs are ECDSA-signed so an edit to an export is detectable. On a paired organizational install the log cannot be deleted locally and can be sent to your administrator as a signed export you attach yourself — nothing is sent automatically.
   Generates an exportable, printable HTML Compliance Certificate for compliance recordkeeping.
 - **Custom rule migration.** Export and import user-authored detection patterns directly in the Logic tab as offline JSON files, with built-in schema validation and ReDoS protection.
 - **Policy Studio DLP governance.** Create and enforce site-specific rules (e.g. chatgpt.com, slack.com) with allow, allow-with-rules, allow-with-strict-conditions-or-redaction, or block outcomes for sensitive data categories like PHI, PCI, or API keys before submission.
@@ -80,8 +94,11 @@ you cover them up:
   always-on paste mode) — each mapped to a specific, user-triggered feature.
   Always-on page access is granted only if you switch the mode on and approve
   the browser prompt, and it can be revoked at any time.
-- No raw scanned text, document bytes, or page images are stored, logged, or
-  transmitted. Temporary state is cleared when your browser restarts.
+- No raw scanned text or page images are stored, logged, or transmitted.
+  Document bytes are staged only in the extension's private on-device
+  storage while you review them; a finished redacted copy waits there
+  until its download is confirmed complete or you discard it. Temporary
+  scan state is cleared when your browser restarts.
 - Optional account linking (a gateway origin + API key you paste) is used only
   for profile display and extension add-on checkout — never for scan content.
 - Privacy policy:
@@ -122,8 +139,9 @@ scan. The extension does not change behavior based on which website is open.
   menu, so you can open the panel or run on-demand actions directly. Page and
   selection actions run only when you click them and can be switched off in settings.
 - `alarms` — schedule periodic lightweight compliance status checks and policy
-  synchronization strictly when paired in MANAGE mode. Completely inactive with
-  zero network calls in standalone LOCAL mode.
+  synchronization when paired in MANAGE mode, plus a daily on-device sweep
+  reconciling redacted copies waiting for download (zero network calls in
+  standalone LOCAL mode).
 - `notifications` (optional, requested at runtime) — scan-findings notice only
   after you enable it.
 - `http://*/*`, `https://*/*` (optional host access, requested at runtime) —

@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to GovernWorld Data Authority! We welcome community contributions, bug reports, feature enhancements, and community sponsorship.
 
+**Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-operations)
+
 ---
 
 ## 💛 Free for Non-Commercial Use, Local-First & Community Supported
@@ -39,7 +41,7 @@ If GovernWorld helps protect your privacy or workflow, you can support ongoing m
 
 ### Prerequisites
 - Node.js 22.13+
-- npm 10+
+- npm 11+ (current npm; older npm refuses `npm ci` on this lockfile)
 - Google Chrome (or Chromium-based browser)
 
 ### Setup & Local Development
@@ -50,7 +52,7 @@ If GovernWorld helps protect your privacy or workflow, you can support ongoing m
    ```
 2. Install dependencies:
    ```bash
-   npm install
+   npm ci
    ```
 3. Build the extension:
    ```bash
@@ -80,7 +82,7 @@ If GovernWorld helps protect your privacy or workflow, you can support ongoing m
 ## Architecture & Privacy Invariants
 
 - **Local-First Invariant:** No feature may send raw page text, document bytes, or unmasked sensitive values across the network. All detection and redaction must execute on-device.
-- **Zero Host Permissions:** Do not add broad host permissions (`*://*` or domain-specific wildcards). All tab interactions must occur through explicit user action (`activeTab`).
+- **No Broad Host Permissions:** Do not add broad host permissions (`*://*` or domain-specific wildcards); the only install-time host permission is the pinned optional pairing origin, unused in LOCAL mode. All tab interactions must occur through explicit user action (`activeTab`), and website access for always-on mode stays optional, runtime-granted, and revocable.
 - **Fail-Closed Audit:** Any operation affecting redaction policies or document outputs must generate an immutable, ECDSA-signed audit record.
 - **Clean Code & Testing:** Every new detection pattern or feature must include unit tests under `tests/` and maintain 100% test pass rates.
 

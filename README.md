@@ -74,7 +74,7 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
 
 3. **Interactive Document Redaction Studio (PDF / DOCX / images):**
    - Drag-and-drop/select PDF, DOCX, and image files. Long documents are disclosed before scanning and processed by user-chosen page windows (partial passes are clearly labeled and named, e.g. `*-redacted-p21-40.pdf`).
-   - Uses native text layers where available (digitally-born PDFs/DOCX layout text) and bundled offline OCR only for pages with no text of their own (this build bundles English; unbundled OCR languages fail closed).
+   - Uses native text layers where available (digitally-born PDFs/DOCX layout text) and bundled offline OCR only for pages with no text of their own (this build bundles English and Spanish traineddata; unbundled OCR languages fail closed).
    - Interactive review: toggle detected boxes, draw custom boxes, choose **Blackout / Whiteout / Text Stamp**, full-screen review with zoom, then produce flattened, verified redacted output and print/PDF view. Staged document bytes stay local and are cleaned up by lifecycle/clear flows.
 
 4. **Detection, Presets & Structured Intelligence:**
@@ -111,10 +111,11 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
 11. **Priority Items, Client Profiles & Guided Verification:**
    - **My Priority Items:** an optional local watchlist of values you choose (names, account numbers, other personal data), stored on-device in an encrypted vault (AES-256-GCM, PBKDF2 key derivation) protected by a password, passphrase, or passcode you set. Priority matches run on top of regular detection, including the first scan. Vault contents never leave the device and are never visible to administrators.
    - **Custom client profiles:** named local profiles (for example one client's names and values) with run modes and schedules; only the selected profile runs, on top of the regular custom-logic baseline. Profiles are stored locally in browser extension storage and never transmitted.
-   - **Scan for Names** (pages and documents) and **Scan for Medical Terms** (documents) run a focused second pass when the first scan may have missed names or clinical terms. Settings can always scan documents for names and medical terms on upload.
+   - **Scan for Names** and **Scan for Medical Terms** (both pages and documents) run a focused second pass when the first scan may have missed names or clinical terms; promoted **Add & Mask** results persist in the session and are counted. Labelled full names (for example `Patient Name: Carlos Torres`) are detected as full names. Settings can always scan documents for names and medical terms on upload, and opening a document prompts for which client profile to apply.
    - **Long documents** are processed in page-window cycles (20 pages by default; 40/60/80 configurable) on a local copy; the original file is never modified.
    - **Pre-export verification:** before every download, share, print, or copy, a verification step asks you to review the result and confirm with **"I understand"** — detection is deterministic, not AI, and the person handling the sensitive file stays accountable. Anything missed can be covered with manual boxes.
-   - **Live scan masks** appear as findings are found; deselecting a finding in the sidebar immediately removes its mask. Returning to a page never shows a stale coverage number.
+   - **Live scan masks** appear as findings are found and paint when a scan completes; deselecting a finding in the sidebar immediately removes its mask. Anything left visible for review is labelled with the reason, counts reset per page/scan, slow or hanging iframes end in honestly reported partial coverage, and returning to a page never shows a stale coverage number.
+   - **Custom editing (manual live redaction):** draw cover boxes over anything on the page — a picture, a name, a chart — then Apply. Covers follow the page while you view it, are labelled as manual covers (never findings), and live only in memory for that page: nothing is saved, remembered, or audited, and reload/navigation/close removes them.
 
 ---
 
@@ -151,11 +152,11 @@ For other Chromium browsers, or to verify a release package yourself:
 Verify the download before installing (Windows PowerShell: `Get-FileHash governworld-<version>.crx -Algorithm SHA256`; Mac Terminal: `shasum -a 256 governworld-<version>.crx`) and compare it with the matching line in `SHA256SUMS.txt`.
 
 ### Build the Package First
-Before loading into any browser, build the production bundle. Requires **Node.js 22.13+** and npm 10+:
+Before loading into any browser, build the production bundle. Requires **Node.js 22.13+** and npm 11+:
 ```bash
 git clone https://github.com/ACR-LOGIC/governworld-extension.git
 cd governworld-extension
-npm install
+npm ci
 npm run build
 ```
 This outputs the packaged extension into the `dist/` directory.
@@ -269,9 +270,9 @@ GovernWorld Data Authority v0.6.0 supports two user-facing operating modes:
 |                                  OPERATING MODES                                  |
 +-----------------------------------------------------------------------------------+
 |  1. LOCAL (Default on Install)                    2. MANAGE (Enterprise Paired)   |
-|  - Standalone, on-device processing                 - Paired via 6-digit code/GPO |
+|  - Standalone, on-device processing                 - Paired via 8-digit code/GPO |
 |  - Zero network calls, zero heartbeats              - Signed policy pull & lock   |
-|  - Zero background alarms or coordination           - Accessibility stays unlocked|
+|  - No network alarms or coordination                - Accessibility stays unlocked|
 |  - User controls rules, presets, and thresholds     - 15-min lightweight heartbeat|
 |  - Local ECDSA P-256 signed audit trails            - Offline continuity enforced |
 |  - Offline OCR & local document flattening          - Zero browsing surveillance  |
@@ -281,7 +282,7 @@ GovernWorld Data Authority v0.6.0 supports two user-facing operating modes:
 ### 1. LOCAL Mode (Standalone Operation — Default on Install)
 
 In **LOCAL mode**, the extension starts and runs as an autonomous, self-contained on-device privacy tool:
-- **Zero Connections on Install:** Makes zero network attempts, runs zero background alarms, and emits zero heartbeats.
+- **Zero Connections on Install:** Makes zero network attempts and emits zero heartbeats. The only standing alarm in LOCAL mode is a daily on-device sweep that reconciles redacted copies waiting for download; it makes no network requests.
 - **No Mandatory Account or Subscription:** Core PII/PHI detection, page masking, and document redaction work immediately without registration or sign-in.
 - **User Autonomy:** You control detection categories, presets, confidence thresholds, custom regex rules, and visual/accessibility preferences.
 - **Local Cryptographic Audit:** Security events are stored locally in `chrome.storage.local` with detached ECDSA P-256 signatures and SHA-256 hash chaining.
@@ -339,10 +340,11 @@ GovernWorld Extension is engineered for high-assurance data privacy, but users m
 
 ## Troubleshooting & Diagnostics
 
-- **Operating Mode Badge Displays "LOCAL":** The extension is in standalone mode with zero coordinator connections. To enroll in enterprise management, enter your organization's 6-digit pairing code or enrollment credentials in **Settings → Profile & Account**.
+- **Operating Mode Badge Displays "LOCAL":** The extension is in standalone mode with zero coordinator connections. To enroll in enterprise management, enter your organization's 8-digit pairing code or enrollment credentials in **Settings → Profile & Account**.
 - **Operating Mode Badge Displays "MANAGE":** The extension is actively paired or OS-managed. Administrator-mandated modes, categories, thresholds, and rule wizards are locked while accessibility settings stay editable.
 - **Document Studio Reports "No Text Layer Found":** Scanned PDFs or photos without embedded text automatically invoke the bundled offline Tesseract OCR engine. Ensure the document is right-side up and legible.
 - **Diagnostic Export:** Download the signed audit ledger via **Profile menu → Settings → Advanced** (**Export signed audit log**).
+- **"Redacted copy waiting" banner:** a finished redacted file is saved on this device and waiting for you to download it (real `…-redacted.pdf` filename). Download, resume/retry, or discard it from the banner; it is kept until the download is confirmed complete or you discard it, and is only flagged — never auto-deleted — after 7 days.
 
 ---
 
@@ -373,7 +375,7 @@ flowchart TD
 
 - **Zero Cloud Transmission:** No document contents, raw page text, or extracted sensitive values are ever sent over the network.
 - **Zero Remote Code Execution:** Strict Manifest V3 Content Security Policy (`script-src 'self' 'wasm-unsafe-eval'`). All scripts, WebAssembly binaries, and OCR models are bundled locally.
-- **Zero Automatic Host Access:** Declares **zero `host_permissions`**. The extension cannot automatically observe or access network traffic or website origins.
+- **Zero Automatic Website Access:** Install-time `host_permissions` is pinned to the single optional pairing origin (`https://lkgcehdwasewwoieyoip.supabase.co/*`), unused in LOCAL mode. The extension declares no install-time website host permissions and cannot automatically observe or access network traffic or website origins.
 
 ### Provable Local Processing: Wire-Level Network Inspection
 
@@ -398,7 +400,7 @@ npm run test:network-inspection
 | **User Settings & Active Preset** | `chrome.storage.local` | Retained locally until cleared by user. |
 | **Custom Redaction Rules** | `chrome.storage.local` | Retained locally; managed via Redaction Wizard. |
 | **Transient Scan Findings** | `chrome.storage.session` | Ephemeral; purged when browser closes. |
-| **Document File Buffers** | Extension IndexedDB (`governworld-redaction`) | Transient; automatically deleted after redaction download or session reset. |
+| **Document File Buffers** | Extension IndexedDB (`governworld-redaction`) | Staged originals are transient; a finished redacted copy waits on-device (waiting banner) until its download is confirmed complete or you discard it — flagged after 7 days, never auto-deleted. |
 | **Audit Log Entries** | `chrome.storage.local` | Metadata-only (timestamps, category counts, ECDSA signatures); zero raw values stored. |
 
 ---
@@ -449,7 +451,7 @@ The extension provides interface translation across 7 languages with instant swi
 
 ## Interactive Redaction Studio & Custom Styles
 
-- **Supported inputs:** PDF, DOCX, and images (`.png`, `.jpg`, `.webp`). Digitally-born PDFs/DOCX use native text where available; OCR is used only for pages with no text of their own (English bundled; unbundled languages fail closed).
+- **Supported inputs:** PDF, DOCX, and images (`.png`, `.jpg`, `.webp`). Digitally-born PDFs/DOCX use native text where available; OCR is used only for pages with no text of their own (English and Spanish bundled; unbundled languages fail closed).
 - **Page windows:** documents longer than one pass are disclosed and scanned by user-chosen windows (e.g. pages 21–40 of 45), with persistent partial-scan warnings and windowed artifact naming.
 - **Interactive review:** toggle detected boxes, draw custom redaction boxes, choose **Blackout / Whiteout / Text Stamp**, and use full-screen review/zoom before producing output.
 - **Flattening & verification:** redactions are applied to output artifacts (not at print time), with verified/confirmed coverage stages surfaced in the workflow; print/PDF view renders the verified redacted pages.
@@ -474,6 +476,13 @@ covered exactly like a known one:
 - Actions: **Sanitize & Send / Sanitize & Paste** (replaces secrets with `[REDACTED]`), **Send Unchanged / Paste Unchanged**, or **Cancel** (<kbd>Esc</kbd>).
 - Interception happens synchronously before insertion or submission: a blocked or sanitized
   submission never reaches the destination. A dialog fault transmits nothing.
+- In this-tab mode the guard **re-arms after page reload/navigation** on tabs
+  you activated (remembered by origin only in session storage); if it cannot
+  be restored, the badge warns persistently rather than protection dropping
+  silently.
+- On sign-in pages the badge, popup banner, and page pill say plainly:
+  "Sign-in page — your email is allowed here. Other sensitive data is still
+  blocked." 
 
 ### Protection modes — what is active, and when
 
@@ -492,10 +501,11 @@ The practical consequence, stated plainly:
 | This-tab mode, you open a chat site in a new tab and paste without touching GovernWorld first | **No** |
 | Always-on mode with site access granted, any site, new tabs and restarts included | Yes |
 | Always-on selected but site access denied or revoked | **No** — the UI says it is waiting for access, never that it is active |
-| You close or reload a tab (this-tab mode) and paste again | **No**, until you activate GovernWorld on that tab again |
+| You reload or navigate a tab where you activated the guard (this-tab mode) | Yes — the guard re-arms on the reloaded page; if it cannot be restored, the badge warns instead of dropping silently |
 
 This-tab is the default because the extension installs with no install-time
-host permissions: it has no presence in a tab until the user acts on it. The
+website host permissions (only the pinned optional pairing origin): it has no
+presence in a tab until the user acts on it. The
 content script is injected on demand (via an `activeTab` grant from the
 toolbar action, the context menu, or the keyboard shortcut). Always-on is the
 explicit opt-in for standing access — requested at runtime as optional
@@ -521,7 +531,7 @@ content are recorded in the local audit trail.
 
 ## Interactive Redaction Wizard
 
-The **Redaction Wizard** enables users to construct custom detection logic locally:
+The **Logic Wizard** has a visible entry point in the Logic tab, with help text matching the real buttons, and the in-extension instruction accordions include flow diagrams with arrows. The **Redaction Wizard** enables users to construct custom detection logic locally:
 1. **Examples:** Provide positive match examples and negative exclusion examples.
 2. **Analysis:** Generates candidate regex patterns locally using sample text.
 3. **Sandbox Test:** Test candidate patterns against interactive sample text in real time.
@@ -573,7 +583,7 @@ sequenceDiagram
 ## Cloud & API Status (Locked/Gated by Default)
 
 The extension is **fully functional in standalone local mode**.
-- **Local-first by default:** detection, OCR, and redaction run on-device. Default install declares **no install-time host permissions** (optional `http://*/*` + `https://*/*` exists only for user-approved Always-on paste protection).
+- **Local-first by default:** detection, OCR, and redaction run on-device. Default install declares **no install-time website host permissions** — only the pinned optional pairing origin, unused in LOCAL mode (optional `http://*/*` + `https://*/*` exists only for user-approved Always-on paste protection).
 - **Gated/disabled integrations:** cloud scanning is disabled (`CLOUD_NOT_ALLOWED`). Community rule **submission** (`Share Rule` -> `/api/v1/extension/submissions`) is live only when explicitly triggered by the user and authorized by the workspace `logic_submission` gateway capability; all submission fields (`rule_name`, `pattern`, `cues`, `description`) are screened locally before transmission and fail closed if sensitive content is detected. Community rule **retrieval** remains stubbed/offline in this build. Local scanning and masking never transmit page/document/scan content.
 - **API-ready architecture:** interfaces/hooks exist for future optional integrations, but core functionality does not depend on them.
 
@@ -590,9 +600,9 @@ The extension is **fully functional in standalone local mode**.
 | `offscreen` | Hosts PDF rendering and WebAssembly OCR execution without stalling the browser UI. |
 | `sidePanel` | Provides a persistent side panel (`Alt+Shift+P`) for protection, document review, logic, and settings. |
 | `contextMenus` | Adds right-click actions: **Scan page for sensitive data** and, when text is selected, **Redact selection to clipboard** and **Mask selected text**. |
-| `alarms` | Schedules periodic lightweight status checks and policy synchronization strictly when paired in MANAGE mode. Completely inactive with zero network calls in standalone LOCAL mode. |
+| `alarms` | Schedules periodic lightweight status checks and policy synchronization when paired in MANAGE mode, plus a daily on-device sweep reconciling redacted copies waiting for download. The LOCAL-mode sweep makes zero network calls. |
 | `notifications` *(optional, runtime)* | Requested only if you enable scan/findings notifications. |
-| `http://*/*`, `https://*/*` *(optional host access, runtime)* | Requested only for **Always on** paste protection so pages can be guarded on visited sites. Default install declares no host permissions; revoking the grant stops always-on coverage. |
+| `http://*/*`, `https://*/*` *(optional host access, runtime)* | Requested only for **Always on** paste protection so pages can be guarded on visited sites. Default install declares no website host permissions; revoking the grant stops always-on coverage. |
 
 ---
 
@@ -600,7 +610,7 @@ The extension is **fully functional in standalone local mode**.
 
 ### Prerequisites
 - Node.js 22.13+ (per `package.json` engines)
-- npm 10+
+- npm 11+ (current npm; older npm misreads the lockfile's optional peer entries and refuses `npm ci`)
 
 ### Build Commands
 ```bash
@@ -608,8 +618,8 @@ The extension is **fully functional in standalone local mode**.
 git clone https://github.com/ACR-LOGIC/governworld-extension.git
 cd governworld-extension
 
-# Install dependencies
-npm install
+# Install dependencies (exact lockfile install; CI uses the same command)
+npm ci
 
 # Typecheck TypeScript sources
 npm run typecheck
@@ -641,7 +651,7 @@ The codebase includes an extensive automated test suite covering all detection a
 
 ## Security & Tamper Resistance
 
-- **Signed Audit Trail:** Every scan, mask application, document export, and policy change generates an ECDSA P-256 signed audit record stored locally.
+- **Signed Audit Trail:** Every scan, mask application, document export, and policy change generates an ECDSA P-256 signed audit record stored locally. On a paired (MANAGE) install the audit log cannot be deleted locally; **Send audit log to administrator** downloads the signed export for you to attach to an email (nothing is sent automatically). Unpaired installs can delete it.
 - **Verifiable Compliance Certificate:** Alongside cryptographic JSONL audit logs, GovernWorld exports self-contained, printable HTML Compliance Certificates (`governworld-compliance-certificate-*.html`) attesting to verified local execution, action counts, and cryptographic public key fingerprints.
 - **Integrity Invariants:** Unit tests verify that audit logs fail closed if file downloads or delivery pipelines are intercepted.
 - For vulnerability reports or security inquiries, please see [SECURITY.md](SECURITY.md).
