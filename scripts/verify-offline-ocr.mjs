@@ -161,8 +161,11 @@ try {
   }
   console.log("Offline OCR smoke test passed for eng (no network, block traversal verified).");
 
-  // Lazy-load Spanish (spa) and bilingual (eng+spa) from the local bundle via reinitialize()
-  for (const lang of ["spa", "eng+spa"]) {
+  // Lazy-load Spanish (spa) and bilingual Spanish-first (spa+eng) from the
+  // local bundle via reinitialize(). Spanish-first is the shipped bilingual
+  // order: eng+spa dropped diacritics on a Spanish page, spa alone mangled
+  // "@", spa+eng read Spanish and English pages both exactly.
+  for (const lang of ["spa", "spa+eng"]) {
     await worker.reinitialize(lang, 1);
     const { data: langData } = await worker.recognize(pngPath, undefined, { blocks: true, text: true });
     const langText = (langData.text || "").toUpperCase().replace(/\s+/g, " ").trim();
@@ -171,7 +174,34 @@ try {
       throw new Error(`Offline OCR failed for bundled language "${lang}": ${JSON.stringify(langText)}`);
     }
   }
-  console.log("Offline OCR smoke test passed for eng, spa, and eng+spa (zero network).");
+  console.log("Offline OCR smoke test passed for eng, spa, and spa+eng (zero network).");
+
+  // Spanish intake fixture (tests/fixtures/photo-spanish.png, synthetic
+  // values only): spa+eng must read the accented labels, the name with
+  // diacritics, and the email "@" exactly at native size. The document
+  // pipeline additionally upscales narrow pages 2x before recognition
+  // (ocrUpscaleFactor); that path is unit-tested, not simulated here.
+  const spanishFixture = join(pkgRoot, "tests", "fixtures", "photo-spanish.png");
+  if (!existsSync(spanishFixture)) {
+    throw new Error("Missing tests/fixtures/photo-spanish.png (see scripts/make-photo-fixtures.mjs).");
+  }
+  await worker.reinitialize("spa+eng", 1);
+  const { data: esData } = await worker.recognize(spanishFixture, undefined, { blocks: true, text: true });
+  const esText = (esData.text || "").replace(/\s+/g, " ").trim();
+  console.log(`OCR (spa+eng, Spanish fixture) output: ${JSON.stringify(esText)}`);
+  for (const expected of [
+    "Nombre del paciente: José Hernández",
+    "Fecha de nacimiento: 14/03/1975",
+    "jose.hernandez@example.test",
+    "Número de miembro: 4471-8820-33",
+    "Diagnóstico: diabetes tipo 2",
+    "Dirección: 123 Calle Principal, San Antonio",
+  ]) {
+    if (!esText.includes(expected)) {
+      throw new Error(`Spanish OCR fixture missing ${JSON.stringify(expected)} in ${JSON.stringify(esText)}`);
+    }
+  }
+  console.log("Offline Spanish OCR fixture passed for spa+eng (diacritics and @ exact, zero network).");
 } finally {
   await worker.terminate();
 }

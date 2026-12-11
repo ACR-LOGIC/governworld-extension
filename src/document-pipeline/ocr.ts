@@ -44,6 +44,7 @@ export {
 import {
   BUNDLED_OCR_CODES,
   BUNDLED_OCR_LANGUAGES,
+  normalizeOcrLanguageSelection,
   parseOcrLanguageComponents,
   traineddataFile,
 } from "../shared/ocrLanguages.js";
@@ -84,7 +85,7 @@ function assetUrl(name: string): string {
 
 export async function langDataPresent(lang: string): Promise<boolean> {
   // Traineddata is vendored into dist/assets/tessdata at build time. Every
-  // component language (e.g. both "eng" and "spa" for "eng+spa") must be
+  // component language (e.g. both "spa" and "eng" for "spa+eng") must be
   // present locally; if any is absent, fail closed rather than downloading
   // from a CDN or silently falling back to English.
   try {
@@ -159,7 +160,7 @@ export function buildOcrWorkerOptions(): {
 }
 
 export async function getWorker(requestedLang = "eng"): Promise<Worker> {
-  // Only bundled languages (and "+" combinations such as "eng+spa") are
+  // Only bundled languages (and "+" combinations such as "spa+eng") are
   // accepted. Falling back silently to English when an unbundled language is
   // requested would produce wrong-language OCR that looks complete, so reject
   // fail-closed.
@@ -167,10 +168,12 @@ export async function getWorker(requestedLang = "eng"): Promise<Worker> {
   if (!components) {
     throw new Error(
       `OCR language "${requestedLang}" is not bundled in this build. ` +
-        `Available offline: ${BUNDLED_OCR_CODES.join(", ")} (or combined, e.g. eng+spa).`
+        `Available offline: ${BUNDLED_OCR_CODES.join(", ")} (or combined, e.g. spa+eng).`
     );
   }
-  const activeLang = components.join("+");
+  // Bilingual always runs Spanish-first (spa+eng), even for a legacy stored
+  // "eng+spa": first language drives Tesseract's dictionary (see ocrLanguages).
+  const activeLang = normalizeOcrLanguageSelection(requestedLang) ?? components.join("+");
 
   // Verify every required traineddata file is present in the bundle before
   // initializing Tesseract. Never fall back silently to English if Spanish (or
@@ -188,7 +191,7 @@ export async function getWorker(requestedLang = "eng"): Promise<Worker> {
 
   // Lazy-load on first selection: reuse an existing worker when the language
   // matches, or reinitialize/recreate it only when the user picks a different
-  // language (e.g. switching from "eng" to "spa" or "eng+spa").
+  // language (e.g. switching from "eng" to "spa" or "spa+eng").
   if (workerPromise && currentWorkerLang !== activeLang) {
     try {
       const existing = await workerPromise;
@@ -233,6 +236,46 @@ export async function resetOcr(): Promise<void> {
   }
 }
 
+/**
+ * Upscale factor applied before recognition.
+ *
+ * Tesseract is tuned for ~300dpi; document pages here render at 150dpi
+ * (1275px letter) and phone photos/screenshots can be far smaller, where
+ * diacritics and "@" are a few pixels and get lost. Measured on a synthetic
+ * Spanish intake page: at 434px wide spa+eng mangled the email and SSN
+ * digits, at 620px it lost "@", and a 2x upscale read both exactly; the
+ * 1240px page stayed exact at 2x, as did the English page. 3x was worse
+ * than 2x, so the factor is capped at 2, pages already >=2000px wide are
+ * left alone, and the scaled bitmap is capped at 16MP. Token boxes are
+ * divided back by the factor, so coordinates stay in original page pixels.
+ */
+export function ocrUpscaleFactor(widthPx: number, heightPx: number): number {
+  if (!(widthPx > 0) || !(heightPx > 0) || widthPx >= 2000) return 1;
+  const pixelCap = Math.sqrt(16_000_000 / (widthPx * heightPx));
+  return Math.max(1, Math.min(2, pixelCap));
+}
+
+function upscaleCanvas(
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+  factor: number
+): HTMLCanvasElement | OffscreenCanvas {
+  const width = Math.round(canvas.width * factor);
+  const height = Math.round(canvas.height * factor);
+  const scaled: HTMLCanvasElement | OffscreenCanvas =
+    typeof OffscreenCanvas !== "undefined" && canvas instanceof OffscreenCanvas
+      ? new OffscreenCanvas(width, height)
+      : Object.assign(document.createElement("canvas"), { width, height });
+  const ctx = scaled.getContext("2d") as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null;
+  if (!ctx) return canvas;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(canvas, 0, 0, width, height);
+  return scaled;
+}
+
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not read canvas"))), "image/png");
@@ -253,7 +296,13 @@ export async function ocrCanvas(
   try {
     const worker = await getWorker(lang);
     if (signal?.aborted) throw new DocumentCancelledError();
-    const source = canvas instanceof OffscreenCanvas ? await canvas.convertToBlob() : await canvasToBlob(canvas);
+    const wanted = ocrUpscaleFactor(canvas.width, canvas.height);
+    const prepared = wanted > 1 ? upscaleCanvas(canvas, wanted) : canvas;
+    // If the upscale could not be drawn, prepared is the original canvas and
+    // boxes must not be rescaled.
+    const factor = prepared === canvas ? 1 : wanted;
+    const source =
+      prepared instanceof OffscreenCanvas ? await prepared.convertToBlob() : await canvasToBlob(prepared);
     if (signal?.aborted) throw new DocumentCancelledError();
     // tesseract.js 7 restructured the result tree to
     // page -> blocks -> paragraphs -> lines -> words, and `blocks` is NOT part of
@@ -275,11 +324,12 @@ export async function ocrCanvas(
               text: w.text,
               confidence: w.confidence,
               lineIndex,
+              // Back to original page pixels (see ocrUpscaleFactor).
               bbox: {
-                x: w.bbox.x0,
-                y: w.bbox.y0,
-                width: w.bbox.x1 - w.bbox.x0,
-                height: w.bbox.y1 - w.bbox.y0,
+                x: w.bbox.x0 / factor,
+                y: w.bbox.y0 / factor,
+                width: (w.bbox.x1 - w.bbox.x0) / factor,
+                height: (w.bbox.y1 - w.bbox.y0) / factor,
               },
             });
           }

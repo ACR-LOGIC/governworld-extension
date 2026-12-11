@@ -434,7 +434,7 @@ describe("Cold Reality Review — Regression Verification", () => {
     expect((await loadSettings()).ocrLanguage).toBe("eng");
 
     localStore.settings = { ocrLanguage: "eng+spa" };
-    expect((await loadSettings()).ocrLanguage).toBe("eng+spa");
+    expect((await loadSettings()).ocrLanguage).toBe("spa+eng"); // legacy order normalized Spanish-first
 
     localStore.settings = { ocrLanguage: "spa" };
     expect((await loadSettings()).ocrLanguage).toBe("spa");

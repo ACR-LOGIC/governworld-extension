@@ -19,7 +19,7 @@ export interface BundledOcrLanguage {
 }
 
 export interface OcrLanguageOption {
-  /** Single ISO 639-3 code (e.g. "eng", "spa") or combined pass (e.g. "eng+spa"). */
+  /** Single ISO 639-3 code (e.g. "eng", "spa") or combined pass (e.g. "spa+eng"). */
   code: string;
   label: string;
   /** Component ISO 639-3 codes whose bundled traineddata files are required. */
@@ -43,8 +43,13 @@ export const BUNDLED_OCR_CODES: readonly string[] = BUNDLED_OCR_LANGUAGES.map((l
 
 /**
  * Picker options derived from BUNDLED_OCR_LANGUAGES.
- * Offers single-language passes plus bilingual English + Spanish (`eng+spa`)
- * in one OCR pass backed by the two bundled traineddata files.
+ * Offers single-language passes plus bilingual Spanish + English (`spa+eng`)
+ * in one OCR pass backed by the two bundled traineddata files. Spanish is
+ * first on purpose: Tesseract's first language drives its dictionary, and
+ * measured on a Spanish intake page `eng+spa` dropped diacritics
+ * ("Hernandez", "electrénico") while `spa+eng` read the Spanish page and an
+ * English page both exactly (and `spa` alone mangled "@"). Stored legacy
+ * `eng+spa` selections are normalized to `spa+eng` (see below).
  */
 export const OCR_LANGUAGE_OPTIONS: readonly OcrLanguageOption[] = [
   ...BUNDLED_OCR_LANGUAGES.map((lang) => ({
@@ -55,9 +60,9 @@ export const OCR_LANGUAGE_OPTIONS: readonly OcrLanguageOption[] = [
   ...(BUNDLED_OCR_CODES.includes("eng") && BUNDLED_OCR_CODES.includes("spa")
     ? [
         {
-          code: "eng+spa",
-          label: "English + Spanish (eng+spa)",
-          components: ["eng", "spa"] as readonly string[],
+          code: "spa+eng",
+          label: "Spanish + English (spa+eng)",
+          components: ["spa", "eng"] as readonly string[],
         },
       ]
     : []),
@@ -102,4 +107,15 @@ export function traineddataFilesForSelection(code: string): string[] | null {
     files.push(file);
   }
   return files;
+}
+
+/**
+ * Canonical form of a supported selection, or null if unsupported. The
+ * bilingual pass is always Spanish-first (`spa+eng`) whatever order was
+ * stored/requested, for the dictionary reason above.
+ */
+export function normalizeOcrLanguageSelection(code: string): string | null {
+  const parts = parseOcrLanguageComponents(code);
+  if (!parts) return null;
+  return parts.length > 1 ? "spa+eng" : parts[0];
 }
