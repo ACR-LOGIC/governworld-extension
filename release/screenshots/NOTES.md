@@ -13,3 +13,9 @@ no browser chrome, and no real user data appear in these images.
 3. **03-page-masks-applied.png** (1280x800) — 11 overlay masks drawn on the page (closed shadow DOM; source page unmodified)
 4. **04-document-studio.png** (1280x800) — Full-screen Document Review: local OCR (7 detected) on a synthetic medical image
 5. **05-settings-about.png** (1280x800) — Settings / About: diagnostics, legal links, BSL 1.1 credits & sponsorship support
+
+Note (December 11, 2026): these five screenshots predate the December UI
+(priority items, Scan for Names / Scan for Medical Terms, custom editing,
+waiting-download banner). Recapture with `npm run capture:store` and update
+this inventory before the v0.6.0 store upload; do not upload the current
+set as v0.6.0 screenshots.

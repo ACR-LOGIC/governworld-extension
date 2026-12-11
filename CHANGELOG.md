@@ -4,7 +4,62 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
+Merged to `main` after the v0.6.0 release-preparation pass below and not yet
+published (no GitHub release or Chrome Web Store upload yet):
+
+- **Input guard re-arms after reload/navigation:** a tab where you activated
+  the paste/submit guard stays guarded after the page reloads or navigates.
+  Armed tabs are remembered by origin only in session storage; if protection
+  cannot be restored (for example site access was revoked), the tab is
+  disarmed and the badge warns instead of protection dropping silently.
+- **Scan for Names results persist:** names you promote with **Add & Mask**
+  stay in the session, are counted, and survive popup reopen and rescan,
+  including names split across table-cell elements. Labelled full names
+  (for example `Patient Name: Carlos Torres`) and bare names in documents
+  are detected, and single-name auto-mask now applies in documents too.
+- **Priority Items and medical terms work in documents:** document scans
+  honor your priority items, the priority toggle, and medical terms;
+  **Scan for Medical Terms** is now also available for pages. The page
+  window you preview (20/40/60/80 pages) is the window that is redacted
+  and named in the output file, and a configured vault passcode can unlock
+  the vault after a lock or fresh open.
+- **Redacted download flow tells the truth:** downloads use a real
+  `…-redacted.pdf` filename, a waiting banner shows copies saved on this
+  device until you download them, and a copy is kept until its download is
+  confirmed complete or you discard it — after 7 days it is flagged for
+  your attention, never auto-deleted. Returning to a staged document asks
+  Resume / Delete / Export first, with the workspace locked until Resume.
+- **Iframe scans finish honestly:** slow or hanging subframes are bounded
+  by timeouts, so a scan completes with the findings already collected and
+  reports partial coverage instead of stalling or claiming a clean result.
+- **Mask state you can trust:** masks paint when a scan completes, anything
+  left visible for review is labelled with the reason, finding counts reset
+  per page/scan so stale numbers never sit beside a clean result, and
+  same-document (hash/back) navigation rescans land instead of showing
+  zero masks until a manual rescan.
 - **Manual live redaction (custom editing):** a named "Custom editing: cover anything" control in the popup and side panel opens an in-page editor — drag to draw cover boxes over anything (a picture, a name, a chart), cover the current text selection, remove individual covers, then Apply or Cancel (Escape cancels). Applied covers follow the page through scroll, resize, and layout shifts, coexist with scan masks labelled as manual covers (never findings), and live only in memory for the current page: nothing is saved, remembered, audited, or shown to an administrator, and reload/navigation/close removes them.
+- **Document profile prompt, sign-in indicator, Logic Wizard entry:**
+  opening a document asks which client profile to apply; sign-in pages say
+  plainly "Sign-in page — your email is allowed here. Other sensitive data
+  is still blocked." in the badge title, popup banner, and page pill; and
+  the Logic Wizard has a visible entry point whose help matches the real
+  buttons.
+- **Instructions with flow diagrams:** the in-extension how-to accordions
+  include inline diagrams with arrows. Medical findings are labelled by
+  entity type and merged without duplicates on pages and in frames, and
+  password-manager-style autofill timing is covered by simulated tests
+  (a real password-manager binary has not been measured yet).
+- **Paired audit log protection:** on a paired (MANAGE) install the signed
+  audit log cannot be deleted locally; **Send audit log to administrator**
+  downloads the signed export for you to attach to an email — nothing is
+  sent automatically. Unpaired installs can delete the log, and
+  send-to-admin stays greyed out. Managed-mode status and error messages
+  are now plain language with a next step; managed mode itself remains
+  fail-closed until a signing key is configured.
+- **Tests and CI:** behavior tests now cover the always-scan-on-upload
+  settings and the pre-export "I understand" verification gate on every
+  output path, and CI installs with plain `npm ci` so lockfile drift fails
+  loudly instead of being masked by a fallback install.
 
 ## [0.6.0] - 2026-12-11
 

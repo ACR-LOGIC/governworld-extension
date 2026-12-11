@@ -73,9 +73,25 @@ note governs — the older "Done" is scoped to its own block, named explicitly.
 
 ## Release artifact
 
+### v0.6.0 (in preparation on `main`, not yet published)
+
+Publishing is on hold: no GitHub release and no Chrome Web Store upload
+yet; the live store build remains v0.5.1. The December behavior merges
+(guard re-arm after reload, Scan for Names persistence, document
+priority/medical, redacted-download waiting flow, iframe scan barrier,
+mask-state truth, manual live redaction, document profile prompt and
+sign-in indicator, instruction diagrams, paired audit delete-lock) are
+merged to `main` with CI green per merge. No artifact checksums or
+sign-off are recorded for v0.6.0 here in advance: at publish time, record
+the exact release SHA, artifact SHA-256 values from the built packages,
+screenshot digests after recapture, and the fresh security sign-off for
+that SHA in this block. Evidence blocks for v0.5.0 and v0.5.1 are likewise
+still to be recorded from their actual artifacts.
+
+
 ### Release v0.4.0 (2026-11-19)
 
-Historical release target (`v0.4.0`). Multi-browser release ZIPs and `SHA256SUMS.txt` are built, verified, and attached to the GitHub Release by `.github/workflows/release.yml` when a release tag is pushed. Current live store version: v0.5.1 on the Chrome Web Store (2026-11-30); v0.6.0 prepared 2026-12-11, GitHub release and store upload pending merge. Latest GitHub release v0.5.0. Evidence blocks for v0.5.0/v0.5.1/v0.6.0 still need to be recorded here.
+Historical release target (`v0.4.0`). Multi-browser release ZIPs and `SHA256SUMS.txt` are built, verified, and attached to the GitHub Release by `.github/workflows/release.yml` when a release tag is pushed. Current live store version: v0.5.1 on the Chrome Web Store (2026-11-30); v0.6.0 prepared 2026-12-11 on `main`, GitHub release and store upload on hold pending final release checks. Latest GitHub release v0.5.0. Evidence blocks for v0.5.0/v0.5.1/v0.6.0 still need to be recorded here from the actual artifacts.
 
 | Field | Value |
 |---|---|

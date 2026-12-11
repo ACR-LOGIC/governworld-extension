@@ -1,7 +1,9 @@
 # GovernWorld Data Authority — Chrome Web Store Readiness
 
 Status of the store-submission materials for the local-first redaction
-extension. All user-facing copy uses **synthetic examples only**; no real
+extension. The listing is live at v0.5.1; v0.6.0 is prepared on `main`
+with GitHub release and store upload on hold pending final release checks
+(see the v0.6.0 pre-upload items at the end of the checklist). All user-facing copy uses **synthetic examples only**; no real
 PII/PHI appears in screenshots, listing copy, or disclosures.
 
 **Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.**
@@ -30,8 +32,10 @@ PII/PHI appears in screenshots, listing copy, or disclosures.
 3. In-page masks are temporary overlays that do not change the source website.
 4. Document redaction downloads a new flattened file; the original is never
    modified or uploaded.
-5. The extension stores no raw content and requests no `*://*` host
-   permissions.
+5. The extension stores no raw scan content and requests no `*://*` host
+   permissions; the only install-time host permission is the pinned
+   optional pairing origin, unused in standalone LOCAL mode, and website
+   access for always-on paste protection is optional and runtime-granted.
 6. Using the extension does not by itself make a user or organization HIPAA
    compliant.
 
@@ -76,8 +80,8 @@ text, exactly 1280x800 PNG (`npm run capture:store` validates PNG IHDR).
       `contextMenus`, `alarms`; no `<all_urls>`, no `tabs`). Every declared permission
       is justified in `PERMISSIONS.md` and named in `STORE_DESCRIPTION.md`.
 - [x] Single-purpose description aligned with actual behavior.
-- [x] Privacy policy updated (`PRIVACY.md` & `privacy.html`, versioned v2.1.0)
-      alongside `legal.html` Terms & Conditions (v2.0.0) reflecting standalone
+- [x] Privacy policy updated (`PRIVACY.md` & `privacy.html`, versioned v2.4.0)
+      alongside `legal.html` Terms & Conditions (v2.2.0) reflecting standalone
       local operation and BSL 1.1 source-available licensing, with support
       contact and published at the canonical URL.
 - [x] Permission justification drafted (`PERMISSIONS.md`).
@@ -148,6 +152,23 @@ text, exactly 1280x800 PNG (`npm run capture:store` validates PNG IHDR).
       mask blocks show a short white label (e.g. `[SSN]`, `[DOB]`,
       `[API KEY]`) identifying what was covered. Off by default.
 - [x] **Release v0.4.0 packaging & CI pipeline:** Automated via `.github/workflows/release.yml` on tag `v0.4.0` (verified locally via `npm run build:all` and `node scripts/verify-release-zip.mjs <zip> --check-only`; historical `2597aec` v0.2.0 submission record preserved in `RELEASE_EVIDENCE.md`).
+- [ ] **v0.6.0 pre-upload (publishing on hold):** recapture the five store
+      screenshots against the current UI (priority items, focused scans,
+      custom editing, waiting-download banner) via `npm run capture:store`
+      and update the screenshot inventory above and
+      `release/screenshots/NOTES.md`; the committed screenshots predate the
+      December UI.
+- [ ] **v0.6.0 pre-upload:** record the v0.5.0/v0.5.1/v0.6.0 evidence blocks
+      (exact SHA, artifact checksums, sign-off) in `RELEASE_EVIDENCE.md`
+      from the actual release artifacts — no checksums are recorded here in
+      advance.
+- [ ] **v0.6.0 pre-upload:** final legal-wording review of `privacy.html`
+      (v2.4.0) and `legal.html` (v2.2.0), and confirm the hosted privacy
+      notice matches the packaged pages before upload.
+- [ ] **v0.6.0 pre-upload:** live-browser spot checks on the release build
+      (guard re-arm after reload, waiting banner and `…-redacted.pdf`
+      filename, same-document navigation rescan, manual cover over a
+      picture) before the store upload.
 
 ## Deployment note (gateway adapter, spec step 8)
 
@@ -170,4 +191,4 @@ submission targets standalone local-only operation.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026

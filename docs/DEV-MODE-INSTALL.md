@@ -21,7 +21,7 @@ browsers — the button below is the only dev-mode path.
 Undo: return to the extensions page → Remove. Dev-mode copies update when you
 rebuild; click the reload icon on the extension card after `npm run build`.
 
-## Firefox 109+ (temporary add-on)
+## Firefox 115+ (temporary add-on)
 
 1. Unzip `GovernWorld-Firefox-v<V>-<sha>.zip` (or point at `dist-firefox/`).
    Do NOT load the Chromium zip in Firefox.
@@ -63,7 +63,17 @@ not iMessage, native apps, or iOS. Never describe it otherwise.
 4. Always-on: Protection settings → check the always-on box → approve the
    browser's site-access prompt. The banner must read active only after the
    grant; revoke the grant and it must fall back to "waiting for access".
+5. This-tab guard: activate GovernWorld on a page, reload the page, and paste
+   the synthetic SSN again — the guard must re-arm and show the dialog. If it
+   cannot be restored, the badge must warn rather than drop silently.
+6. Custom editing: open **Custom editing: cover anything**, draw a cover over
+   part of the page, Apply, then reload — the cover must be gone (covers are
+   page-lifetime only and nothing is stored).
+
+Building from source uses the exact lockfile install: `npm ci` (current
+npm 11+), then `npm run build`. The live Chrome Web Store build is v0.5.1;
+v0.6.0 is in release preparation on `main`.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026
