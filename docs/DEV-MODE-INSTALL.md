@@ -70,8 +70,8 @@ not iMessage, native apps, or iOS. Never describe it otherwise.
    part of the page, Apply, then reload — the cover must be gone (covers are
    page-lifetime only and nothing is stored).
 
-Building from source uses the exact lockfile install: `npm ci` (current
-npm 11+), then `npm run build`. The live Chrome Web Store build is v0.5.1;
+Building from source uses the exact lockfile install: `npm ci` (npm 10+),
+then `npm run build`. The live Chrome Web Store build is v0.5.1;
 v0.6.0 is in release preparation on `main`.
 
 ---

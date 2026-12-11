@@ -6,7 +6,8 @@
   "author": "Andres Chavez Ramirez",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.13",
+    "npm": ">=10"
   },
   "repository": {
     "type": "git",
@@ -83,6 +84,7 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "minimatch": "^11.0.5"
+    "minimatch": "^11.0.5",
+    "@typescript/native": "$@typescript/native"
   }
 }
