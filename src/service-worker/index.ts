@@ -2417,6 +2417,7 @@ async function handleContentScanResultSerialized(
       updateBadgeForTab(tabId, navFindings.length);
       return;
     }
+    if (!existing) return; // navigation-with-no-session handled above
     const reassembled = reassembleScanResult(message, tabId);
     const settings = await loadSettings();
     const topFindings = reassembled.findings.filter((f) => meetsThreshold(settings, f.category, f.confidence));
