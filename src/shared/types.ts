@@ -333,7 +333,8 @@ export type PopupMessage =
   | { type: "POPUP_PENDING_DOWNLOAD_RETRY"; requestId: string; copyId: string }
   | { type: "POPUP_PENDING_DOWNLOAD_CANCEL"; requestId: string; copyId: string }
   | { type: "POPUP_PENDING_DOWNLOAD_DISCARD"; requestId: string; copyId: string }
-  | { type: "POPUP_CONFIRM_FALLBACK_DOWNLOAD"; requestId: string; copyId: string }
+  | { type: "POPUP_CONFIRM_FALLBACK_DOWNLOAD"; requestId: string; copyId: string; downloadId?: number }
+  | { type: "POPUP_DOC_RESUME"; requestId: string; docId: string }
   /**
    * Opens the read-only print/PDF view for an already-redacted document. The
    * fileKey names a manifest in the shared store; the page loads the page
@@ -967,6 +968,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_PENDING_DOWNLOAD_CANCEL",
   "POPUP_PENDING_DOWNLOAD_DISCARD",
   "POPUP_CONFIRM_FALLBACK_DOWNLOAD",
+  "POPUP_DOC_RESUME",
   "POPUP_PENDING_DOWNLOADS_STATE",
 ]);
 

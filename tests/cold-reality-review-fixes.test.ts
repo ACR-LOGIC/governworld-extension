@@ -410,8 +410,20 @@ describe("Cold Reality Review — Regression Verification", () => {
     expect(idb.has(rec.redactedKey)).toBe(true);
     expect(idb.has("doc_orig")).toBe(true);
 
-    // 3) Fallback download confirmation clears ONLY redactedKey + pending record, preserving original doc_orig
-    await confirmFallbackRedactedDownload(rec.copyId, { deleteBytes: async (k) => void idb.delete(k) });
+    // 3) An unverified fallback claim deletes nothing (A5 existence check)
+    const unverified = await confirmFallbackRedactedDownload(rec.copyId, {
+      deleteBytes: async (k) => void idb.delete(k),
+    });
+    expect(unverified).toBe(false);
+    expect(idb.has(rec.redactedKey)).toBe(true);
+
+    // 4) Verified fallback completion clears ONLY redactedKey + pending record, preserving original doc_orig
+    const verified = await confirmFallbackRedactedDownload(rec.copyId, {
+      deleteBytes: async (k) => void idb.delete(k),
+      downloadId: 4242,
+      search: async () => [{ id: 4242, state: "complete", exists: true, bytesReceived: 4, totalBytes: 4 }],
+    });
+    expect(verified).toBe(true);
     expect(idb.has(rec.redactedKey)).toBe(false);
     expect(idb.has("doc_orig")).toBe(true);
     expect(await loadPendingRedactedDownloads()).toHaveLength(0);

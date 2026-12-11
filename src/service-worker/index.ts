@@ -23,6 +23,8 @@ import {
   deleteFile,
   hasStagedDocument,
   sha256Hex,
+  unlockSession as unlockDocSession,
+  lockAllSessions as lockAllDocSessions,
 } from "./documents.js";
 import { DocumentCancelledError } from "../document-pipeline/contract.js";
 import { analyzeExamples, testPattern } from "../shared/wizardAnalyzer.js";
@@ -100,7 +102,6 @@ import {
 } from "./communityPackService.js";
 import {
   ALARM_NAME_PENDING_DOWNLOADS_SWEEP,
-  OFFSCREEN_BLOB_THRESHOLD_BYTES,
   cancelPendingRedactedDownload,
   confirmFallbackRedactedDownload,
   discardPendingRedactedDownload,
@@ -110,6 +111,8 @@ import {
   retryPendingRedactedDownload,
   schedulePendingDownloadsRetentionAlarm,
   stageRedactedCopyForDownload,
+  sanitizeRedactedFilename,
+  suggestedFilenameForDownload,
   updatePendingRedactedDownload,
   type DownloadUrlProvider,
 } from "./redactedDownloads.js";
@@ -1785,9 +1788,12 @@ async function createRedactedDownloadUrl(
   bytes: Uint8Array,
   mimeType: string
 ): Promise<{ url: string; blobUrl?: string }> {
-  // Small files use a data: URL directly from the SW; files above 2 MB wake
-  // the offscreen document and mint a Blob URL to avoid 33% base64 memory inflation.
-  if (bytes.byteLength > OFFSCREEN_BLOB_THRESHOLD_BYTES && typeof chrome.offscreen?.createDocument === "function") {
+  // Always mint a Blob URL in the offscreen document, at any size (A5):
+  // Chrome does not reliably honour the suggested filename for data: URL
+  // downloads, which is how the file landed as a bare UUID with no ".pdf".
+  // The data: URL below is only a last resort when offscreen is unavailable,
+  // and onDeterminingFilename still suggests the real name for it.
+  if (typeof chrome.offscreen?.createDocument === "function") {
     try {
       await ensureOffscreenDocument();
       const resp = (await chrome.runtime.sendMessage({
@@ -1849,6 +1855,27 @@ if (typeof chrome !== "undefined" && chrome.downloads?.onChanged) {
         await broadcastPendingDownloads();
       }
     })();
+  });
+}
+
+// Top-level synchronous registration: force the real "…-redacted.pdf" name
+// even when Chrome would otherwise derive one from the blob:/data: URL (A5).
+if (typeof chrome !== "undefined" && chrome.downloads?.onDeterminingFilename) {
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    void (async () => {
+      try {
+        const records = await loadPendingRedactedDownloads();
+        const filename = suggestedFilenameForDownload(item, records);
+        if (filename) {
+          suggest({ filename, conflictAction: "uniquify" });
+          return;
+        }
+      } catch {
+        // Fall through to Chrome's own naming for non-redacted downloads.
+      }
+      suggest();
+    })();
+    return true;
   });
 }
 
@@ -1945,7 +1972,7 @@ async function handlePopupDocRedact(
     try {
       const { url, blobUrl } = await createRedactedDownloadUrl(pendingRedactedKey, outputBytes, outputMimeType);
       activeBlobUrl = blobUrl;
-      const dlId = await chrome.downloads.download({ url, filename: outputName, saveAs: true });
+      const dlId = await chrome.downloads.download({ url, filename: sanitizeRedactedFilename(outputName, outputMimeType), saveAs: true });
       startedDownloadId = typeof dlId === "number" ? dlId : null;
       downloadOk = true;
       if (pendingCopyId) {
@@ -2987,7 +3014,8 @@ async function enableCategoryForPattern(category: FindingCategory): Promise<void
 function purgeStagedFilesOnLifecycle(reason: string): void {
   startupPurge = (async () => {
     try {
-      if (await hasStagedDocument()) {
+      const pendingCopies = await loadPendingRedactedDownloads().catch(() => []);
+      if (pendingCopies.length > 0 || (await hasStagedDocument())) {
         await purgeOrphanedStagedKeys();
         console.warn(`[governworld] active staged document preserved on ${reason}; orphaned keys purged.`);
         startupCleanupError = undefined;
@@ -3048,6 +3076,9 @@ chrome.runtime.onInstalled?.addListener(() => {
 });
 
 chrome.runtime.onSuspend?.addListener(() => {
+  // Worker timeout/suspend locks the staged sandbox (partial #8); the next
+  // restore stays locked until the user resumes it explicitly.
+  lockAllDocSessions();
   void recordCleanShutdown();
 });
 
@@ -4376,7 +4407,13 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         await confirmFallbackRedactedDownload(msg.copyId, {
           deleteBytes: docDeleteFile,
           revokeUrl: revokeOffscreenBlobUrl,
+          ...(typeof msg.downloadId === "number" ? { downloadId: msg.downloadId } : {}),
         });
+        await broadcastPendingDownloads(msg.requestId);
+        break;
+      }
+      case "POPUP_DOC_RESUME": {
+        unlockDocSession(msg.docId);
         await broadcastPendingDownloads(msg.requestId);
         break;
       }

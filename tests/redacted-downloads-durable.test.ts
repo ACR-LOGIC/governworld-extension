@@ -129,7 +129,9 @@ describe("Item 1: Durable redacted copy & MV3 download lifecycle", () => {
     expect(inProg.matched).toBe(false);
     expect(idbFiles.has(staged.redactedKey)).toBe(true);
 
-    // On confirmed complete: ONLY the redacted copy is deleted; original stays for undo; blob URL revoked
+    // On confirmed complete (verified present on disk): ONLY the redacted copy
+    // is deleted; original stays for undo; blob URL revoked
+    searchItems[77] = { id: 77, state: "complete", exists: true, bytesReceived: 4, totalBytes: 4, filename: "/dl/report-redacted.pdf" };
     const done = await handleRedactedDownloadChanged(
       { id: 77, state: { current: "complete" } },
       { deleteBytes: deleteMock, revokeUrl: revokeMock }
@@ -202,7 +204,7 @@ describe("Item 1: Durable redacted copy & MV3 download lifecycle", () => {
       createdAt: Date.now() - PENDING_RETENTION_TTL_MS - 1000,
     });
 
-    searchItems[201] = { id: 201, state: "complete" };
+    searchItems[201] = { id: 201, state: "complete", exists: true, bytesReceived: 1, totalBytes: 1 };
     // 202 missing from Chrome history; 203 interrupted
     searchItems[203] = { id: 203, state: "interrupted", error: "NETWORK_FAILED", canResume: true };
 

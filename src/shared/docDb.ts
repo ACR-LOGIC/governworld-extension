@@ -392,7 +392,9 @@ export async function docDeleteByPrefix(
         const key = String(rawKey);
         if (
           options?.keepRedacted &&
-          (key.startsWith(`${prefix}::redacted::`) || key === `${prefix}::redacted-manifest`)
+          (key.startsWith(`${prefix}::redacted::`) ||
+            key.startsWith(`${prefix}::redacted-copy::`) ||
+            key === `${prefix}::redacted-manifest`)
         ) {
           continue;
         }

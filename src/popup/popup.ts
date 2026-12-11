@@ -324,7 +324,9 @@ async function storeFile(fileKey: string, bytes: ArrayBuffer): Promise<void> {
 }
 
 async function deleteFile(fileKey: string, options?: { keepRedacted?: boolean }): Promise<void> {
-  await docDeleteByPrefix(fileKey, options);
+  // Default keepRedacted: clearing/replacing the staged original must never
+  // retire a waiting redacted copy before its download is confirmed (A5).
+  await docDeleteByPrefix(fileKey, { keepRedacted: options?.keepRedacted !== false });
   void refreshStagedStorageAudit();
   void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
 }
@@ -461,6 +463,13 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
   }
 
   banner.hidden = false;
+  const titleEl = document.getElementById("pending-downloads-title");
+  if (titleEl) {
+    titleEl.textContent =
+      downloads.length === 1
+        ? "Redacted copy waiting — download it when you are ready"
+        : `${downloads.length} redacted copies waiting — download them when you are ready`;
+  }
   list.replaceChildren();
 
   // Show local storage usage (Item 1: chrome.storage.local.getBytesInUse + navigator.storage.estimate)
@@ -505,7 +514,9 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     const statusLabel =
       dl.state === "interrupted"
         ? `Interrupted (${dl.error ?? "recoverable"} — copy preserved)`
-        : "Waiting for download to finish";
+        : dl.downloadId === null
+          ? "Saved on this device, waiting for you to download it"
+          : "Waiting for download to finish";
     meta.textContent = ` · ${formatStagedByteSize(dl.bytes)} · ${statusLabel}`;
     const progress = document.createElement("span");
     progress.className = "footnote";
@@ -514,7 +525,7 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     if (dl.needsRetentionConfirm) {
       const warn = document.createElement("p");
       warn.className = "footnote";
-      warn.textContent = "Older than 7 days — confirm Discard to free storage or Retry to save.";
+      warn.textContent = "Waiting more than 7 days. It stays saved here until you download it or choose Discard.";
       info.appendChild(warn);
     }
 
@@ -524,7 +535,8 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     const retryBtn = document.createElement("button");
     retryBtn.type = "button";
     retryBtn.className = "btn btn--primary btn--sm";
-    retryBtn.textContent = dl.canResume ? "Resume" : "Retry";
+    retryBtn.textContent = dl.canResume ? "Resume download" : dl.downloadId === null ? "Download" : "Retry download";
+    retryBtn.setAttribute("data-pending-export", dl.copyId);
     retryBtn.addEventListener("click", () => {
       void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_RETRY", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
     });
@@ -542,6 +554,7 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     discardBtn.type = "button";
     discardBtn.className = "btn btn--ghost btn--sm";
     discardBtn.textContent = "Discard";
+    discardBtn.setAttribute("data-pending-discard", dl.copyId);
     discardBtn.addEventListener("click", () => {
       void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_DISCARD", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
     });
@@ -558,6 +571,108 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
   } else if (!hasActivePending) {
     stopPendingDownloadPolling();
   }
+}
+
+/**
+ * Render the waiting banner straight from durable storage (A5). The worker
+ * broadcast alone was unreliable: the popup requested pending downloads
+ * mid-init, thousands of lines before its runtime.onMessage listener was
+ * registered, so the reply arrived with no listener and the banner never
+ * appeared — even with a copy seeded in storage. Reading
+ * chrome.storage.local directly (same origin, survives worker shutdown)
+ * makes the indicator render whenever a copy is staged.
+ */
+async function renderPendingDownloadsFromStorage(): Promise<PendingDownloadView[]> {
+  try {
+    const raw = await chrome.storage.local.get("pendingRedactedDownloads");
+    const arr = raw.pendingRedactedDownloads;
+    const downloads = Array.isArray(arr)
+      ? (arr.filter(
+          (d): d is PendingDownloadView =>
+            typeof d === "object" &&
+            d !== null &&
+            typeof (d as PendingDownloadView).copyId === "string" &&
+            typeof (d as PendingDownloadView).filename === "string"
+        ) as PendingDownloadView[])
+      : [];
+    renderPendingDownloads(
+      downloads.map((d) => ({
+        ...d,
+        needsRetentionConfirm: Date.now() - d.createdAt > 7 * 24 * 60 * 60 * 1000,
+      }))
+    );
+    return downloads;
+  } catch {
+    return lastPendingDownloads;
+  }
+}
+
+let pendingStorageListenerWired = false;
+function wirePendingDownloadsStorageListener(): void {
+  if (pendingStorageListenerWired) return;
+  pendingStorageListenerWired = true;
+  try {
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area === "local" && changes.pendingRedactedDownloads) {
+        void renderPendingDownloadsFromStorage();
+      }
+    });
+  } catch {
+    // Storage events are a refresh hint; direct renders still cover open.
+  }
+}
+
+/**
+ * Resume/delete/export popup on return to a staged document (partial #8).
+ * The workspace stays hidden behind it until Resume, which also unlocks the
+ * worker-side sandbox lock set when the worker timed out.
+ */
+function showDocResumeDialog(doc: { docId: string; fileKey: string; name: string }): void {
+  const dialog = document.getElementById("doc-resume-dialog") as HTMLDialogElement | null;
+  if (!dialog || dialog.open) return;
+  const nameEl = document.getElementById("doc-resume-name");
+  if (nameEl) nameEl.textContent = doc.name;
+  const workspace = document.getElementById("doc-workspace") as HTMLElement | null;
+  if (workspace) workspace.hidden = true;
+  const resumeBtn = document.getElementById("doc-resume-btn") as HTMLButtonElement | null;
+  const deleteBtn = document.getElementById("doc-resume-delete-btn") as HTMLButtonElement | null;
+  const exportBtn = document.getElementById("doc-resume-export-btn") as HTMLButtonElement | null;
+  const pending = lastPendingDownloads.find((d) => d.fileKey === doc.fileKey);
+  if (exportBtn) {
+    exportBtn.disabled = !pending;
+    exportBtn.title = pending ? `Download ${pending.filename}` : "Redact the document first to export a copy";
+    exportBtn.onclick = () => {
+      if (!pending) return;
+      void chrome.runtime.sendMessage({
+        type: "POPUP_PENDING_DOWNLOAD_RETRY",
+        requestId: requestId(),
+        copyId: pending.copyId,
+      }).catch(() => undefined);
+    };
+  }
+  if (resumeBtn) {
+    resumeBtn.onclick = () => {
+      void chrome.runtime.sendMessage({ type: "POPUP_DOC_RESUME", requestId: requestId(), docId: doc.docId }).catch(() => undefined);
+      dialog.close();
+      if (workspace) workspace.hidden = false;
+    };
+  }
+  if (deleteBtn) {
+    deleteBtn.onclick = () => {
+      void chrome.runtime.sendMessage({
+        type: "POPUP_DOC_CLEAR",
+        requestId: requestId(),
+        docId: doc.docId,
+        fileKey: doc.fileKey,
+      }).catch(() => undefined);
+      dialog.close();
+      // Keeps any waiting redacted copy; Discard on its banner deletes that.
+      clearDocUi({ keepRedacted: true });
+      void renderPendingDownloadsFromStorage();
+    };
+  }
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
 }
 
 async function refreshStagedStorageAudit(): Promise<void> {
@@ -4126,6 +4241,8 @@ export async function initPopup(): Promise<void> {
   });
 
   void refreshStagedStorageAudit();
+  wirePendingDownloadsStorageListener();
+  void renderPendingDownloadsFromStorage();
   void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
 
   // ── Page-window chooser (documents longer than one pass) ────────────────
@@ -7619,6 +7736,14 @@ export async function initPopup(): Promise<void> {
       // would leave the restored studio hidden inside the hidden Document
       // panel; land on Document so the redaction controls are reachable.
       if (isFreshRestore) switchTab("document");
+      if (isFreshRestore) {
+        // Return to a staged document: resume/delete/export first, with the
+        // workspace (and worker sandbox) locked until Resume (partial #8).
+        void (async () => {
+          await renderPendingDownloadsFromStorage();
+          showDocResumeDialog({ docId: doc.docId, fileKey: doc.fileKey, name: doc.name });
+        })();
+      }
       void refreshStagedStorageAudit();
       void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
       const found = message.pages.reduce((n, p) => n + p.findings.length, 0);
@@ -7695,9 +7820,11 @@ export async function initPopup(): Promise<void> {
           const blob = new Blob([bytes], { type: mime });
           const url = URL.createObjectURL(blob);
 
+          let fallbackDownloadId: number | null = null;
           const deliverViaDownloads = async (): Promise<boolean> => {
             try {
-              await chrome.downloads.download({ url, filename: message.outputName, saveAs: true });
+              const id = await chrome.downloads.download({ url, filename: message.outputName, saveAs: true });
+              fallbackDownloadId = typeof id === "number" ? id : null;
               return true;
             } catch {
               return false;
@@ -7721,17 +7848,24 @@ export async function initPopup(): Promise<void> {
             const finalOutcome = delivered ? true : await deliverViaAnchor();
             setTimeout(() => URL.revokeObjectURL(url), 60_000);
             reportDelivery(finalOutcome);
-            if (finalOutcome && message.pendingCopyId) {
+            // Only a tracked downloads-API download may retire the durable
+            // copy, and only after the worker verifies it complete on disk.
+            // An anchor click proves nothing, so it confirms nothing (A5).
+            if (finalOutcome && message.pendingCopyId && fallbackDownloadId !== null) {
               void sendMessage({
                 type: "POPUP_CONFIRM_FALLBACK_DOWNLOAD",
                 requestId: requestId(),
                 copyId: message.pendingCopyId,
+                downloadId: fallbackDownloadId,
               });
             }
+            void renderPendingDownloadsFromStorage();
           })();
 
-          const current = await loadSettings();
-          finishWith(t(current.language, "doc_downloaded", { name: message.outputName }), false);
+          finishWith(
+            `Redacted copy ready: ${message.outputName}. It stays saved on this device until the download finishes.`,
+            false
+          );
         } catch {
           reportDelivery(false);
           const current = await loadSettings();
@@ -7743,7 +7877,10 @@ export async function initPopup(): Promise<void> {
         // whose boxes were measured as uncovered was safely redacted. The failure
         // is the more important message, so it wins.
         if (!docVerificationProblem) {
-          finishWith(`Saved ${message.outputName}. The original file was not changed.`, false);
+          finishWith(
+            `Redacted copy ready: ${message.outputName}. It stays saved on this device until the download finishes. The original file was not changed.`,
+            false
+          );
         }
       }
 
@@ -7763,6 +7900,7 @@ export async function initPopup(): Promise<void> {
       // users can undo, toggle boxes, or re-redact even while saveAs is open
       // (only "Start Over" / Cancel / Discard tears down the workspace).
       void refreshStagedStorageAudit();
+      void renderPendingDownloadsFromStorage();
       void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
       return;
     }
@@ -7983,6 +8121,11 @@ export async function initPopup(): Promise<void> {
 
   const initialTab = await getActiveWebTab().catch(() => undefined);
   void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId(), ...(initialTab?.id ? { tabId: initialTab.id } : {}) });
+  // Listener is registered by now, so this request's broadcast cannot be lost;
+  // the direct storage render above already showed any waiting copy.
+  wirePendingDownloadsStorageListener();
+  void renderPendingDownloadsFromStorage();
+  void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
   const initialPatterns = await loadCustomPatterns().catch(() => null);
   if (initialPatterns) renderCustomPatterns(initialPatterns);
   void sendMessage({ type: "POPUP_CUSTOM_PATTERNS_GET", requestId: requestId() }).catch(() => {});
