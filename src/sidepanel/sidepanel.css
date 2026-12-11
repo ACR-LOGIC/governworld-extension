@@ -2491,6 +2491,11 @@ body[data-reduced-motion="true"] *::after {
   border: 1px solid var(--border-subtle);
 }
 
+#wizard-steps-panel[hidden],
+#rule-builder-panel[hidden] {
+  display: none;
+}
+
 .wizard-steps {
   display: flex;
   align-items: center;
