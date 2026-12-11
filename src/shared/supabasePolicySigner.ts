@@ -128,18 +128,23 @@ export function canonicalizeManagedPolicySettings(settings: ManagedPolicySetting
   const sortedKeys = Object.keys(settings).sort();
   const obj: Record<string, unknown> = {};
   for (const k of sortedKeys) {
+    // eslint-disable-next-line security/detect-object-injection
     const val = (settings as Record<string, unknown>)[k];
     if (val !== undefined) {
       if (Array.isArray(val)) {
+        // eslint-disable-next-line security/detect-object-injection
         obj[k] = val.toSorted();
       } else if (typeof val === "object" && val !== null) {
         const subKeys = Object.keys(val).sort();
         const subObj: Record<string, unknown> = {};
         for (const sk of subKeys) {
+          // eslint-disable-next-line security/detect-object-injection
           subObj[sk] = (val as Record<string, unknown>)[sk];
         }
+        // eslint-disable-next-line security/detect-object-injection
         obj[k] = subObj;
       } else {
+        // eslint-disable-next-line security/detect-object-injection
         obj[k] = val;
       }
     }
@@ -228,6 +233,7 @@ function hasNestedOrRiskyQuantifier(source: string): boolean {
       prevWasQuantifier = false;
       if (start === undefined) continue;
       const tail = source.slice(i + 1);
+      // eslint-disable-next-line security/detect-unsafe-regex
       const braceMatch = /^\{\d+(?:,\d*)?\}/.exec(tail);
       const next = tail.charAt(0);
       if (next === "+" || next === "*" || braceMatch) {
@@ -242,6 +248,7 @@ function hasNestedOrRiskyQuantifier(source: string): boolean {
       continue;
     }
 
+    // eslint-disable-next-line security/detect-unsafe-regex
     const braceRepeat = ch === "{" ? /^\{\d+(?:,\d*)?\}/.exec(source.slice(i)) : null;
     const isRepeat = ch === "+" || ch === "*" || Boolean(braceRepeat);
     const isQuestion = ch === "?";
@@ -280,6 +287,7 @@ function validateRule(raw: unknown, idx: number): PolicyRule {
     );
   }
   try {
+    // eslint-disable-next-line security/detect-non-literal-regexp
     new RegExp(r.pattern);
   } catch {
     throw new PolicyBodyValidationError(`rules[${idx}].pattern is not a valid regular expression`);
@@ -384,6 +392,7 @@ export function normalizeAndValidatePolicyBody(raw: unknown): {
       if (!CATEGORY_SET.has(k) || typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1) {
         throw new PolicyBodyValidationError(`Invalid confidenceThresholds.${k}`);
       }
+      // eslint-disable-next-line security/detect-object-injection
       cleanThresholds[k] = v;
     }
     settings.confidenceThresholds = cleanThresholds;

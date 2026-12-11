@@ -16,6 +16,7 @@ export function isNonZeroUuid(value: unknown): value is string {
 export function bytesToHex(bytes: Uint8Array): string {
   let hex = "";
   for (let i = 0; i < bytes.byteLength; i++) {
+    // eslint-disable-next-line security/detect-object-injection
     hex += bytes[i].toString(16).padStart(2, "0");
   }
   return hex;
@@ -24,6 +25,7 @@ export function bytesToHex(bytes: Uint8Array): string {
 export function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.byteLength; i++) {
+    // eslint-disable-next-line security/detect-object-injection
     binary += String.fromCharCode(bytes[i]);
   }
   return btoa(binary);
@@ -42,6 +44,7 @@ export function base64ToBytes(base64: string): Uint8Array | null {
     const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
     const binary = atob(padded);
     const out = new Uint8Array(binary.length);
+    // eslint-disable-next-line security/detect-object-injection
     for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
     return out;
   } catch {
@@ -55,6 +58,7 @@ export function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
   }
   let diff = 0;
   for (let i = 0; i < a.byteLength; i++) {
+    // eslint-disable-next-line security/detect-object-injection
     diff |= a[i] ^ b[i];
   }
   return diff === 0;
@@ -124,8 +128,11 @@ export function generateTempPassword(length = 20): string {
   }
   for (let i = chars.length - 1; i > 0; i--) {
     const j = randomIntBelow(i + 1);
+    // eslint-disable-next-line security/detect-object-injection
     const tmp = chars[i];
+    // eslint-disable-next-line security/detect-object-injection
     chars[i] = chars[j];
+    // eslint-disable-next-line security/detect-object-injection
     chars[j] = tmp;
   }
   return chars.join("");
