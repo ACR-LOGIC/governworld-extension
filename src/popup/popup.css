@@ -4087,6 +4087,26 @@ html[data-surface="sidepanel"] .doc-thumbs {
   color: var(--text);
   padding: 16px;
 }
+.doc-profile-prompt-dialog {
+  max-width: 340px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  padding: 16px;
+}
+.doc-profile-prompt-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.doc-profile-prompt-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
 .doc-resume-dialog__actions {
   display: flex;
   flex-wrap: wrap;
