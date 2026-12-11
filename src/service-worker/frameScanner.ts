@@ -10,12 +10,64 @@
 // - Frame maps live in chrome.storage.session so SW termination does not lose them.
 // - Coverage reporting counts framesFound, framesScanned, and framesSkipped with
 //   explicit reasons (cross-origin — no host permission for <origin>, sandboxed
-//   without allow-same-origin, about:blank/srcdoc). Never claims complete when any
-//   frame was skipped.
+//   without allow-same-origin, about:blank/srcdoc, frame scan timeout). Never
+//   claims complete when any frame was skipped.
+// - A7: every frame operation is bounded. A slow frame gets the full barrier
+//   window to become reachable and answer; a hanging frame can only consume
+//   that window, after which the scan finalizes partial with whatever frames
+//   (always including the top frame) already answered. No frame operation may
+//   stall a scan until the 60s whole-scan timeout discards every finding.
 
 import type { FrameSkipReason } from "../content/normalization/types.js";
 
 const FRAME_MAP_PREFIX = "frames:";
+
+/** Bound on one all-frames injection attempt (a hanging frame must not stall it). */
+export const FRAME_INJECT_TIMEOUT_MS = 4_000;
+/** Bound on one frame PING probe; probes run in parallel, so this is per frame. */
+export const FRAME_PROBE_TIMEOUT_MS = 2_000;
+/**
+ * Total completion-barrier window after the top frame reports inaccessible
+ * iframes: discovery (inject + probe) and child scans retry inside this
+ * window, then the scan finalizes — complete only if every needed child
+ * answered, otherwise honestly partial with the findings already collected.
+ */
+export const FRAME_SCAN_BARRIER_TIMEOUT_MS = 6_000;
+/** Pause between barrier discovery retries while a frame is still loading. */
+export const FRAME_BARRIER_RETRY_MS = 500;
+
+export class FrameTimeoutError extends Error {
+  constructor(label: string, timeoutMs: number) {
+    super(`${label} timed out after ${timeoutMs}ms`);
+    this.name = "FrameTimeoutError";
+  }
+}
+
+/**
+ * Race a frame operation against a hard bound. The underlying Chrome call is
+ * not cancellable, but its late settlement is observed by the race handlers,
+ * so it can neither stall the caller nor surface as an unhandled rejection.
+ */
+export async function withFrameTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new FrameTimeoutError(label, Math.max(0, timeoutMs));
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new FrameTimeoutError(label, timeoutMs)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 export interface TrackedFrame {
   frameId: number;
@@ -25,6 +77,10 @@ export interface TrackedFrame {
   href?: string;
   tiny?: boolean;
   scanned?: boolean;
+  /** Probe/dispatch could not reach the frame (still loading, navigated, or hung). */
+  unreachable?: boolean;
+  /** The frame was expected to answer a scan but the barrier window expired first. */
+  timedOut?: boolean;
 }
 
 export interface SkippedFrameEntry {
@@ -78,9 +134,13 @@ export async function loadTabFrameMap(tabId: number): Promise<TrackedFrame[]> {
 export async function sendToFrame<T = unknown>(
   tabId: number,
   frameId: number,
-  message: unknown
+  message: unknown,
+  timeoutMs?: number
 ): Promise<T> {
-  return (await chrome.tabs.sendMessage(tabId, message, { frameId })) as T;
+  const operation = chrome.tabs.sendMessage(tabId, message, { frameId }) as Promise<T>;
+  return timeoutMs === undefined
+    ? await operation
+    : await withFrameTimeout(operation, timeoutMs, `Message to frame ${frameId}`);
 }
 
 /**
@@ -88,27 +148,40 @@ export async function sendToFrame<T = unknown>(
  * falling back to top-frame injection if `allFrames` is unsupported in a minimal host.
  * Returns the list of frames where injection succeeded (with frameId + documentId).
  */
-export async function injectContentScriptAllFrames(tabId: number): Promise<TrackedFrame[]> {
+export async function injectContentScriptAllFrames(
+  tabId: number,
+  timeoutMs: number = FRAME_INJECT_TIMEOUT_MS
+): Promise<TrackedFrame[]> {
   let results: Array<{ frameId?: number; documentId?: string }> | undefined;
   try {
-    const raw = await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      files: ["content.js"],
-    });
+    const raw = await withFrameTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        files: ["content.js"],
+      }),
+      timeoutMs,
+      "All-frames content-script injection"
+    );
     if (Array.isArray(raw)) {
       results = raw as Array<{ frameId?: number; documentId?: string }>;
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    // Only retry without allFrames if the host rejected the allFrames parameter itself;
-    // permission/scheme errors (e.g. file:// access denied) must fail fast without a duplicate call.
-    if (!/allFrames|invalid.*target/i.test(msg)) {
+    // Retry top-frame-only when the host rejected allFrames itself, or when a
+    // hanging subframe consumed the injection bound: the top frame must still
+    // become scannable so its findings are never held hostage by one frame.
+    // Permission/scheme errors (e.g. file:// access denied) fail fast.
+    if (!(err instanceof FrameTimeoutError) && !/allFrames|invalid.*target/i.test(msg)) {
       throw err;
     }
-    const raw = await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["content.js"],
-    });
+    const raw = await withFrameTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["content.js"],
+      }),
+      timeoutMs,
+      "Top-frame content-script injection"
+    );
     if (Array.isArray(raw)) {
       results = raw as Array<{ frameId?: number; documentId?: string }>;
     }
@@ -141,34 +214,197 @@ export async function injectContentScriptAllFrames(tabId: number): Promise<Track
  */
 export async function probeInjectedFrames(
   tabId: number,
-  frames: TrackedFrame[]
+  frames: TrackedFrame[],
+  timeoutMs: number = FRAME_PROBE_TIMEOUT_MS
 ): Promise<TrackedFrame[]> {
-  const probed: TrackedFrame[] = [];
-  for (const frame of frames) {
-    try {
-      const resp = (await sendToFrame<{
-        ok?: boolean;
-        isTopFrame?: boolean;
-        href?: string;
-        origin?: string;
-        tiny?: boolean;
-      }>(tabId, frame.frameId, { type: "PING" })) ?? {};
-      if (resp.ok) {
-        probed.push({
+  // Parallel and individually bounded: sequential unbounded PINGs let one
+  // hanging frame stall the whole scan, and silently dropping a frame that
+  // had not finished loading made the scan finalize "complete" without it.
+  // Unreachable frames are retained (scanned: false) so the barrier can retry
+  // them and coverage can report them instead of forgetting they exist.
+  const probed = await Promise.all(
+    frames.map(async (frame): Promise<TrackedFrame> => {
+      try {
+        const resp = (await sendToFrame<{
+          ok?: boolean;
+          isTopFrame?: boolean;
+          href?: string;
+          origin?: string;
+          tiny?: boolean;
+        }>(tabId, frame.frameId, { type: "PING" }, timeoutMs)) ?? {};
+        if (!resp.ok) {
+          return { ...frame, scanned: false, unreachable: true };
+        }
+        return {
           ...frame,
           isTopFrame: resp.isTopFrame ?? frame.frameId === 0,
           ...(typeof resp.href === "string" ? { href: resp.href } : {}),
           ...(typeof resp.origin === "string" ? { origin: resp.origin } : {}),
           tiny: resp.tiny === true,
           scanned: false,
-        });
+          unreachable: false,
+        };
+      } catch (err) {
+        return {
+          ...frame,
+          scanned: false,
+          unreachable: true,
+          ...(err instanceof FrameTimeoutError ? { timedOut: true } : {}),
+        };
       }
-    } catch {
-      // Frame navigated away or became unreachable
-    }
-  }
+    })
+  );
   await saveTabFrameMap(tabId, probed);
   return probed;
+}
+
+export interface FrameScanBarrierOptions {
+  /** Child-frame results required before the scan may call itself complete. */
+  neededChildResults: number;
+  timeoutMs?: number;
+  retryMs?: number;
+  /**
+   * One discovery attempt (inject + probe), returning candidate child frames.
+   * Called again while needed frames are undiscovered or a dispatch failed —
+   * a slow frame that was absent/unreachable on the first attempt gets the
+   * whole barrier window to appear. Receives the remaining barrier budget.
+   */
+  discover: (remainingMs: number) => Promise<TrackedFrame[]>;
+  /**
+   * Start one child scan. The promise settles when the child acknowledges
+   * (for SCAN_PAGE that is after it scans); the barrier never awaits it
+   * inline, it only watches for rejection so a failed dispatch is retried.
+   */
+  dispatch: (frame: TrackedFrame, remainingMs: number) => Promise<unknown>;
+  /** Frame ids whose SCAN_RESULT has been received so far (live view). */
+  receivedFrameIds: () => ReadonlySet<number>;
+  /** Abort the barrier early (e.g. a newer scan superseded this session). */
+  shouldStop?: () => boolean;
+  onDiscovered?: (frames: TrackedFrame[]) => void;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface FrameScanBarrierResult {
+  /** True only when every needed child answered inside the window. */
+  complete: boolean;
+  timedOut: boolean;
+  neededChildResults: number;
+  receivedChildResults: number;
+  dispatchedFrameIds: number[];
+  discoveredFrameIds: number[];
+  elapsedMs: number;
+}
+
+/**
+ * Completion barrier for cross-origin subframe scans (A7).
+ *
+ * Before this, completion was decided by whichever frames happened to be
+ * reachable on the first inject/probe attempt: a slow frame was dropped and
+ * the scan finalized without it (~543ms "complete", finding lost), while a
+ * hanging frame blocked the unbounded probe so nothing finalized until the
+ * 60s whole-scan timeout discarded even the top frame's findings.
+ *
+ * The barrier instead waits a bounded window, retrying discovery/dispatch
+ * for frames that are still loading, and always returns by the deadline so
+ * the caller can finalize with whatever answered — partial, never zero
+ * because one frame hung.
+ */
+export async function runFrameScanBarrier(
+  options: FrameScanBarrierOptions
+): Promise<FrameScanBarrierResult> {
+  const timeoutMs = options.timeoutMs ?? FRAME_SCAN_BARRIER_TIMEOUT_MS;
+  const retryMs = options.retryMs ?? FRAME_BARRIER_RETRY_MS;
+  const now = options.now ?? (() => Date.now());
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const startedAt = now();
+  const deadline = startedAt + timeoutMs;
+  const needed = Math.max(0, options.neededChildResults);
+  const dispatched = new Map<number, "pending" | "failed" | "done">();
+  const discovered = new Set<number>();
+
+  const receivedChildResults = (): number =>
+    [...options.receivedFrameIds()].filter((fid) => fid > 0).length;
+  const isSatisfied = (): boolean => {
+    if (receivedChildResults() < needed) return false;
+    // Every frame we actually dispatched to must also have answered; an
+    // extra discovered frame may hold findings the boundary count missed.
+    const received = options.receivedFrameIds();
+    return [...dispatched.keys()].every((fid) => received.has(fid));
+  };
+  const result = (complete: boolean): FrameScanBarrierResult => ({
+    complete,
+    timedOut: !complete,
+    neededChildResults: needed,
+    receivedChildResults: receivedChildResults(),
+    dispatchedFrameIds: [...dispatched.keys()],
+    discoveredFrameIds: [...discovered],
+    elapsedMs: Math.max(0, now() - startedAt),
+  });
+
+  if (needed === 0) return result(true);
+
+  while (now() < deadline && !(options.shouldStop?.() ?? false)) {
+    if (isSatisfied()) return result(true);
+
+    const received = options.receivedFrameIds();
+    const pendingCount = [...dispatched.entries()].filter(
+      ([fid, state]) => state === "pending" && !received.has(fid)
+    ).length;
+    const hasFailedDispatch = [...dispatched.entries()].some(
+      ([fid, state]) => state === "failed" && !received.has(fid)
+    );
+    // Rediscover only when more frames are needed than are already in
+    // flight, or a dispatch failed (frame was still loading): re-injecting
+    // on every poll while scans run would churn the page for nothing.
+    const needsDiscovery =
+      hasFailedDispatch || receivedChildResults() + pendingCount < needed;
+
+    if (needsDiscovery) {
+      const remainingMs = Math.max(0, deadline - now());
+      let frames: TrackedFrame[] = [];
+      try {
+        frames = await withFrameTimeout(
+          options.discover(remainingMs),
+          remainingMs,
+          "Frame discovery"
+        );
+      } catch {
+        frames = [];
+      }
+      if (options.shouldStop?.() ?? false) break;
+      options.onDiscovered?.(frames);
+      for (const frame of frames) {
+        if (frame.frameId <= 0 || frame.isTopFrame || frame.tiny) continue;
+        discovered.add(frame.frameId);
+        if (received.has(frame.frameId)) continue;
+        const state = dispatched.get(frame.frameId);
+        if (state === "pending" || state === "done") continue;
+        dispatched.set(frame.frameId, "pending");
+        const dispatchRemainingMs = Math.max(0, deadline - now());
+        void options
+          .dispatch(frame, dispatchRemainingMs)
+          .then(() => {
+            if (dispatched.get(frame.frameId) === "pending") {
+              dispatched.set(frame.frameId, "done");
+            }
+          })
+          .catch(() => {
+            if (dispatched.get(frame.frameId) === "pending") {
+              dispatched.set(frame.frameId, "failed");
+            }
+          });
+      }
+      if (isSatisfied()) return result(true);
+    }
+
+    const remainingMs = deadline - now();
+    if (remainingMs <= 0) break;
+    await sleep(Math.min(retryMs, remainingMs));
+  }
+
+  return result(isSatisfied());
 }
 
 export function describeSkipReason(reason: FrameSkipReason, origin?: string): { label: string; fixable: boolean } {
@@ -188,6 +424,13 @@ export function describeSkipReason(reason: FrameSkipReason, origin?: string): { 
     case "about-blank-or-srcdoc":
       return {
         label: "Unnavigated about:blank or srcdoc iframe — requires match_origin_as_fallback",
+        fixable: true,
+      };
+    case "frame-scan-timeout":
+      return {
+        label: origin
+          ? `Frame (${origin}) did not finish scanning in time — coverage is partial, scan again`
+          : "Frame did not finish scanning in time — coverage is partial, scan again",
         fixable: true,
       };
   }
@@ -216,16 +459,26 @@ export function computeFrameCoverageReport(input: {
       .filter((f) => !f.isTopFrame && !f.tiny && f.scanned === true && typeof f.origin === "string")
       .map((f) => f.origin!)
   );
+  // Frames the barrier gave up on: their boundary is a timeout, not a
+  // permission problem, and must be labelled as such (partial, retryable).
+  const timedOutOrigins = new Set(
+    input.injectedSubframesScanned
+      .filter((f) => !f.isTopFrame && f.timedOut === true && f.scanned !== true && typeof f.origin === "string")
+      .map((f) => f.origin!)
+  );
 
   // Count how many inaccessible cross-origin boundaries were actually covered by SW frame injection
   let coveredByInjection = 0;
   const framesSkipped: SkippedFrameEntry[] = [];
 
   for (const boundary of input.inaccessibleBoundaries) {
-    const reason: FrameSkipReason = boundary.skipReason ?? "cross-origin-no-permission";
+    let reason: FrameSkipReason = boundary.skipReason ?? "cross-origin-no-permission";
     if (reason === "cross-origin-no-permission" && boundary.origin && scannedOrigins.has(boundary.origin)) {
       coveredByInjection += 1;
       continue;
+    }
+    if (boundary.origin && timedOutOrigins.has(boundary.origin)) {
+      reason = "frame-scan-timeout";
     }
     const desc = describeSkipReason(reason, boundary.origin);
     framesSkipped.push({
