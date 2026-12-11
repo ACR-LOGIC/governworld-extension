@@ -18,6 +18,8 @@ import type { RawMatch } from "../detect.js";
 export const AUTOFILL_ANIMATION_NAME = "gwAutofillStart";
 export const AUTOFILL_STYLE_ID = "gw-autofill-detect-style";
 export const LOGIN_INDICATOR_HOST_ID = "gw-login-mode-indicator";
+export { LOGIN_MODE_INDICATOR_TEXT } from "../../shared/loginMode.js";
+import { LOGIN_MODE_INDICATOR_TEXT } from "../../shared/loginMode.js";
 export const LOGIN_ALLOWANCE_STORAGE_KEY = "loginModeAllowances";
 
 export interface LoginFormClassification {
@@ -296,6 +298,10 @@ export function showLoginModeIndicator(doc: Document): void {
     const host = doc.createElement("div");
     host.id = LOGIN_INDICATOR_HOST_ID;
     host.setAttribute("data-governworld-ui", "login-mode-indicator");
+    // The pill lives in a closed shadow root; the host carries the same
+    // plain sentence for assistive tech and for tests.
+    host.setAttribute("role", "status");
+    host.setAttribute("aria-label", LOGIN_MODE_INDICATOR_TEXT);
     const shadow = host.attachShadow ? host.attachShadow({ mode: "closed" }) : host;
 
     const style = doc.createElement("style");
@@ -317,12 +323,12 @@ export function showLoginModeIndicator(doc: Document): void {
     dot.setAttribute("aria-hidden", "true");
 
     const text = doc.createElement("span");
-    text.textContent = "Login mode — email allowed here";
+    text.textContent = LOGIN_MODE_INDICATOR_TEXT;
 
     const dismiss = doc.createElement("button");
     dismiss.type = "button";
     dismiss.className = "gw-login-dismiss";
-    dismiss.setAttribute("aria-label", "Dismiss login mode indicator");
+    dismiss.setAttribute("aria-label", "Dismiss sign-in page notice");
     dismiss.textContent = "×";
     dismiss.addEventListener("click", () => host.remove());
 
