@@ -205,8 +205,10 @@ describe("B8: medical merge + toggle on pages", () => {
 
   it("iframe text merge and entityType preservation are wired in content", () => {
     const content = read("src/content/content.ts");
-    // Frame merge gated on the same toggle as the top document.
-    expect(content).toContain("const frameMed = detectMedicalDictionaryTerms(frameCombined, mode)");
+    // Frame text runs the same layered merge as the top document (medical
+    // dictionary gated on the same toggle inside the shared helper).
+    expect(content).toContain("layerNameAndUserMatches(\n        frameCombined,");
+    expect(content).toContain("detectMedicalDictionaryTerms(text, mode)");
     // SVG / caption / attribute findings keep their entity type for labelling.
     expect(content.match(/entityType: match\.entityType,/g)?.length).toBeGreaterThanOrEqual(3);
   });

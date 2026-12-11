@@ -8,7 +8,6 @@ import { detect, detectWithCoverage, maskValue, maskContext, placeholderLabelFor
 import { parseName, enrichAndBoostNames, isNameStructured } from "./detectors/nameParser.js";
 import {
   awaitNameDictionariesReady,
-  ensureNameDictionariesLoaded,
   isNameDictionariesLoaded,
 } from "./detectors/nameDictionaries.js";
 import {
@@ -37,7 +36,7 @@ import { isMedicalEntityType, type Finding, type FindingCategory, type Incomplet
 import { ALL_CATEGORIES } from "../shared/settings.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
-import { detectPriorityItems } from "../shared/priorityItems.js";
+import { detectPriorityItems, mergeUserEntryMatches } from "../shared/priorityItems.js";
 import { buildCanonicalDocumentWindows } from "./normalization/canonical.js";
 import {
   observeMutations,
@@ -331,6 +330,63 @@ if (g.__gwRedactionContentLoaded !== true) {
 
   function findingRects(start: number, end: number): Rect[] {
     return findingRectsFromRanges(mapRange(segments, segmentStarts, combined.length, start, end));
+  }
+
+  /**
+   * Layer bare names, custom profiles/watchlists, Priority Items and medical
+   * terms over the base detector matches for one text slice (page window,
+   * same-origin frame text, or a mutation-rescan delta), in slice-local
+   * coordinates. Mask/finding parity: user-entry hits merge by union span
+   * instead of stacking a second finding/mask over a span already covered,
+   * so one occurrence yields exactly one reviewable finding and deselecting
+   * it removes the mask over that occurrence. Previously Priority Items
+   * pushed unmerged (a priority name that was also a detected name painted
+   * two stacked masks and counted twice; deselecting either left the other
+   * mask in place) and profile hits were only checked against base matches,
+   * duplicating bare-name findings the same way.
+   */
+  async function layerNameAndUserMatches(
+    text: string,
+    baseMatches: RawMatch[],
+    settings: ScanSettings,
+    activeProfiles: CustomNameProfile[]
+  ): Promise<RawMatch[]> {
+    let matches: RawMatch[] = [...baseMatches];
+    if (settings.enabledCategories.includes("possible_name")) {
+      // Tier 1 & Tier 2 bare-name detection (dictionary awaited at the gate).
+      const bareMatches = detectTieredBareNames(text, {
+        strictMode: false,
+        existingSpans: baseMatches,
+      });
+      matches.push(...bareMatches);
+      matches = enrichAndBoostNames(matches);
+    }
+    if (activeProfiles.length > 0) {
+      const profileHits = detectCustomProfileEntries(text, activeProfiles).map((m) => ({
+        ...m,
+        action: m.entryAction,
+        reviewOnly: m.entryAction === "review",
+      }));
+      matches = mergeUserEntryMatches(text, matches, profileHits);
+    }
+    if (settings.priorityItemsEnabled === true && settings.priorityItems && settings.priorityItems.length > 0) {
+      const priorityHits = detectPriorityItems(text, settings.priorityItems).map((m) => ({
+        ...m,
+        action: m.priorityAction,
+        reviewOnly: m.priorityAction === "review",
+      }));
+      matches = mergeUserEntryMatches(text, matches, priorityHits);
+    }
+    if (settings.medicalDictionaryEnabled === true) {
+      const mode = settings.clinicMode ?? "general";
+      await ensureMedicalDictionaryLoaded(mode);
+      const medMatches = detectMedicalDictionaryTerms(text, mode)
+        // Merge, don't duplicate: a span already found (e.g. a labelled
+        // diagnosis) must not reappear as a second medical finding (B8).
+        .filter((m) => !matches.some((b) => m.start < b.end && m.end > b.start));
+      matches.push(...medMatches);
+    }
+    return matches;
   }
 
   /** Findings travel via chunkFindingsByByteBudget so all findings survive Chrome IPC. */
@@ -720,60 +776,19 @@ if (g.__gwRedactionContentLoaded !== true) {
       try {
         const winDetected = detectWithCoverage(slice.combined, settings.enabledCategories, customPatterns);
         if (winDetected.partiallyScanned) customPatternsPartiallyScanned = true;
-        let winMatches = winDetected.matches.map((m) => ({
-          ...m,
-          start: slice.globalStartOffset + m.start,
-          end: slice.globalStartOffset + m.end,
-        }));
-        if (settings.enabledCategories.includes("possible_name")) {
-          // Tier 1 & Tier 2 bare-name detection (dictionary already awaited at gate above)
-          const bareMatches = detectTieredBareNames(slice.combined, {
-            strictMode: false,
-            existingSpans: winDetected.matches,
-          }).map((m) => ({
+        const winMatches = await layerNameAndUserMatches(
+          slice.combined,
+          winDetected.matches,
+          settings,
+          nameGate.activeProfiles
+        );
+        rawMatches.push(
+          ...winMatches.map((m) => ({
             ...m,
             start: slice.globalStartOffset + m.start,
             end: slice.globalStartOffset + m.end,
-          }));
-          winMatches.push(...bareMatches);
-          winMatches = enrichAndBoostNames(winMatches);
-        }
-        // Custom name profiles / watchlists run on first pass
-        if (nameGate.activeProfiles.length > 0) {
-          const customProfileHits = detectCustomProfileEntries(slice.combined, nameGate.activeProfiles)
-            .filter((h) => !winDetected.matches.some((b) => h.start < b.end && h.end > b.start))
-            .map((m) => ({
-              ...m,
-              start: slice.globalStartOffset + m.start,
-              end: slice.globalStartOffset + m.end,
-              reviewOnly: m.entryAction === "review",
-            }));
-          winMatches.push(...customProfileHits);
-        }
-        if (settings.priorityItemsEnabled === true && settings.priorityItems && settings.priorityItems.length > 0) {
-          const priorityMatches = detectPriorityItems(slice.combined, settings.priorityItems).map((m) => ({
-            ...m,
-            start: slice.globalStartOffset + m.start,
-            end: slice.globalStartOffset + m.end,
-            reviewOnly: m.priorityAction === "review",
-          }));
-          winMatches.push(...priorityMatches);
-        }
-        if (settings.medicalDictionaryEnabled === true) {
-          const mode = settings.clinicMode ?? "general";
-          await ensureMedicalDictionaryLoaded(mode);
-          const medMatches = detectMedicalDictionaryTerms(slice.combined, mode)
-            .map((m) => ({
-              ...m,
-              start: slice.globalStartOffset + m.start,
-              end: slice.globalStartOffset + m.end,
-            }))
-            // Merge, don't duplicate: a span already found (e.g. a labelled
-            // diagnosis) must not reappear as a second medical finding (B8).
-            .filter((m) => !winMatches.some((b) => m.start < b.end && m.end > b.start));
-          winMatches.push(...medMatches);
-        }
-        rawMatches.push(...winMatches);
+          }))
+        );
         windowsScanned += 1;
       } catch (err) {
         incompleteWindows.push({
@@ -855,30 +870,23 @@ if (g.__gwRedactionContentLoaded !== true) {
       const frameCombined = frameTextParts.join("\n");
       const frameDetected = detectWithCoverage(frameCombined, settings.enabledCategories, customPatterns);
       if (frameDetected.partiallyScanned) customPatternsPartiallyScanned = true;
-      let frameMatches = frameDetected.matches.map((m) => ({
-        ...m,
-        start: frameGlobalStart + m.start,
-        end: frameGlobalStart + m.end,
-      }));
-      if (settings.enabledCategories.includes("possible_name")) {
-        if (!isNameDictionariesLoaded() && frameMatches.some((m) => m.category === "possible_name")) {
-          await ensureNameDictionariesLoaded();
-        }
-        frameMatches = enrichAndBoostNames(frameMatches);
-      }
-      if (settings.medicalDictionaryEnabled === true) {
-        const mode = settings.clinicMode ?? "general";
-        await ensureMedicalDictionaryLoaded(mode);
-        const frameMed = detectMedicalDictionaryTerms(frameCombined, mode)
-          .map((m) => ({
-            ...m,
-            start: frameGlobalStart + m.start,
-            end: frameGlobalStart + m.end,
-          }))
-          .filter((m) => !frameMatches.some((b) => m.start < b.end && m.end > b.start));
-        frameMatches.push(...frameMed);
-      }
-      rawMatches.push(...frameMatches);
+      // Same layers as the top document: a bare/priority/profile name inside
+      // a same-origin frame gets exactly one finding and one mask here (the
+      // child frame is not rescanned, so nothing duplicates it), instead of
+      // being missed because only the base detectors ran on frame text.
+      const frameMatches = await layerNameAndUserMatches(
+        frameCombined,
+        frameDetected.matches,
+        settings,
+        nameGate.activeProfiles
+      );
+      rawMatches.push(
+        ...frameMatches.map((m) => ({
+          ...m,
+          start: frameGlobalStart + m.start,
+          end: frameGlobalStart + m.end,
+        }))
+      );
     }
 
     const effectiveTruncated =
@@ -2026,32 +2034,15 @@ if (g.__gwRedactionContentLoaded !== true) {
     if (settings.enabledCategories.includes("possible_name") && !isNameDictionariesLoaded()) {
       await awaitNameDictionariesReady(5000);
     }
-    let deltaMatches = detect(newBuilt.combined, settings.enabledCategories, currentCustomPatterns);
-    if (settings.enabledCategories.includes("possible_name")) {
-      const bareDelta = detectTieredBareNames(newBuilt.combined, {
-        strictMode: false,
-        existingSpans: deltaMatches,
-      });
-      deltaMatches.push(...bareDelta);
-      deltaMatches = enrichAndBoostNames(deltaMatches);
-    }
-    if (activeCustomProfiles.length > 0) {
-      const profileDelta = detectCustomProfileEntries(newBuilt.combined, activeCustomProfiles).filter(
-        (h) => !deltaMatches.some((b) => h.start < b.end && h.end > b.start)
-      );
-      deltaMatches.push(...profileDelta);
-    }
-    if (settings.medicalDictionaryEnabled === true) {
-      const mode = settings.clinicMode ?? "general";
-      if (!isMedicalDictionaryLoaded(mode)) {
-        await ensureMedicalDictionaryLoaded(mode);
-      }
-      deltaMatches.push(
-        ...detectMedicalDictionaryTerms(newBuilt.combined, mode).filter(
-          (m) => !deltaMatches.some((b) => m.start < b.end && m.end > b.start)
-        )
-      );
-    }
+    // Same layers as the first pass, Priority Items included: a name that
+    // appears after a mutation gets exactly one finding/mask, and a priority
+    // name introduced by the mutation is not left unmasked until a rescan.
+    let deltaMatches = await layerNameAndUserMatches(
+      newBuilt.combined,
+      detect(newBuilt.combined, settings.enabledCategories, currentCustomPatterns),
+      settings,
+      activeCustomProfiles
+    );
     deltaMatches = deltaMatches.filter((m) => m.confidence >= threshold(m.category));
     if (deltaMatches.length === 0) return;
 
