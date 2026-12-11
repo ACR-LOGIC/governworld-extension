@@ -58,7 +58,8 @@ import {
   loadCommunityAccount,
   unlinkCommunityAccount,
 } from "../shared/customPatterns.js";
-import { syncSiteProtection } from "./siteProtection.js";
+import { rearmGuardOnNavigation, syncSiteProtection } from "./siteProtection.js";
+import { clearGuardArmed, markGuardArmed } from "../shared/guardArmedTabs.js";
 import { loadEnterprisePolicy, resolveEffectiveProtection } from "../shared/enterprisePolicy.js";
 import { MAX_DOC_BYTES } from "../shared/docLimits.js";
 import { evaluateDestinationPolicy, fetchWithPolicy, readBoundedArrayBuffer } from "../shared/networkGuard.js";
@@ -996,11 +997,26 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** Best-effort tab URL for the armed-guard registry (origin only is stored). */
+async function tabUrlForArming(tabId: number): Promise<string | undefined> {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return tab?.url;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function ensureContentScriptReady(tabId: number): Promise<boolean> {
   // Step 1: PING top frame first — the content script may already be loaded.
   try {
     const response = (await sendToFrame<{ ok?: boolean }>(tabId, 0, { type: "PING" })) as { ok?: boolean } | undefined;
-    if (response?.ok) return true;
+    if (response?.ok) {
+      // Guard is live in this tab: remember it so a reload/navigation
+      // re-arms instead of silently dropping protection (fix A1).
+      void markGuardArmed(tabId, await tabUrlForArming(tabId));
+      return true;
+    }
   } catch {
     // No content script responding — fall through to multi-frame injection.
   }
@@ -1023,6 +1039,7 @@ export async function ensureContentScriptReady(tabId: number): Promise<boolean> 
         if (injectedFrames.length > 1) {
           void probeInjectedFrames(tabId, injectedFrames);
         }
+        void markGuardArmed(tabId, await tabUrlForArming(tabId));
         return true;
       }
     } catch {
@@ -3051,6 +3068,12 @@ chrome.windows?.onRemoved?.addListener(() => {
 // extract the authorization code and state, then close the tab.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "loading") clearBadgeForTab(tabId);
+  // Fix A1: a reload/navigation destroys the injected input guard. If the
+  // user armed this tab, re-inject at loading and again at complete so
+  // paste/submit protection re-arms instead of dropping silently.
+  if (changeInfo.status === "loading" || changeInfo.status === "complete") {
+    void rearmGuardOnNavigation(tabId, changeInfo, tab.url);
+  }
   if (changeInfo.url || changeInfo.title || changeInfo.status === "complete") {
     void (async () => {
       const stored = await readPinnedTarget();
@@ -4430,6 +4453,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
 
 // Clean up stale sessions for closed tabs and update pinned target state (Task A2 / Decision D2).
 chrome.tabs.onRemoved.addListener((tabId) => {
+  void clearGuardArmed(tabId);
   clearPendingScan(tabId);
   clearPendingChunksForTab(tabId);
   void chrome.storage.session.remove(sessionKey(tabId));

@@ -7,6 +7,13 @@ import {
   queryAlwaysOnCapability,
   shouldRegisterAlwaysOn,
 } from "../shared/siteAccess.js";
+import {
+  clearGuardArmed,
+  decideGuardRearm,
+  markGuardArmed,
+  readGuardArmed,
+} from "../shared/guardArmedTabs.js";
+import { injectContentScriptAllFrames } from "./frameScanner.js";
 
 /**
  * Always-on distribution, owned by the service worker.
@@ -79,6 +86,11 @@ export async function syncSiteProtection(): Promise<void> {
     const s = scripting();
     if (!s) return;
     if (shouldRegisterAlwaysOn(effective.mode, capability)) {
+      // Already registered (the common case on every worker wake): registering
+      // the same id again throws a duplicate-id error. The persisted
+      // registration is what re-arms the guard on reload in always-on mode,
+      // so leave a healthy one untouched instead of churning it.
+      if (await isRegistered()) return;
       try {
         await s.registerContentScripts?.([{
           id: ALWAYS_ON_SCRIPT_ID,
@@ -107,5 +119,115 @@ export async function syncSiteProtection(): Promise<void> {
     }
   } catch {
     // Housekeeping must never break the worker.
+  }
+}
+
+export type GuardRearmOutcome =
+  | "rearmed"
+  | "retry-pending"
+  | "failed"
+  | "not-armed"
+  | "mode-off"
+  | "not-guardable"
+  | "not-a-navigation";
+
+export interface GuardRearmDeps {
+  inject?: (tabId: number) => Promise<unknown>;
+  warnUnprotected?: (tabId: number) => void;
+}
+
+/**
+ * Fail-visible, never fail-silent: if an armed tab navigates somewhere the
+ * guard cannot follow (activeTab grant revoked by a cross-origin navigation,
+ * no host permission held), the badge says so persistently instead of the
+ * page quietly becoming unprotected. Cleared by the next navigation/scan
+ * badge update.
+ */
+function warnGuardUnprotected(tabId: number): void {
+  try {
+    if (chrome.action?.setBadgeText) {
+      void chrome.action.setBadgeText({ tabId, text: "!" }).catch(() => undefined);
+      void chrome.action
+        .setBadgeBackgroundColor?.({ tabId, color: "#E53E3E" })
+        .catch(() => undefined);
+    }
+  } catch {
+    // Best-effort badge update
+  }
+}
+
+// Serialize re-arm attempts per tab: "loading" and "complete" both fire for
+// one navigation, and the complete attempt must run after (not instead of)
+// the loading attempt, because they may target different documents.
+const rearmChains = new Map<number, Promise<GuardRearmOutcome>>();
+
+/**
+ * Re-arm the input guard in a tab the user explicitly armed, after a reload
+ * or navigation destroyed the injected content script (fix A1).
+ *
+ * Attempted at "loading" (earliest chance to cover the new document, before
+ * the user can paste) and again at "complete" (the loading attempt may have
+ * landed in the outgoing document or failed while the new one was not ready;
+ * re-injection into the same document is a no-op via the content script's
+ * loaded flag). A failure at "loading" keeps the armed record for the
+ * "complete" retry; a failure at "complete" disarms and warns on the badge —
+ * protection that cannot be restored must not keep claiming to exist.
+ * Never throws.
+ */
+export function rearmGuardOnNavigation(
+  tabId: number,
+  changeInfo: { status?: string; url?: string },
+  tabUrl: string | undefined,
+  deps: GuardRearmDeps = {}
+): Promise<GuardRearmOutcome> {
+  const prior = rearmChains.get(tabId) ?? Promise.resolve<GuardRearmOutcome>("not-armed");
+  const run = prior.then(() => rearmOnce(tabId, changeInfo, tabUrl, deps));
+  rearmChains.set(tabId, run);
+  void run.finally(() => {
+    if (rearmChains.get(tabId) === run) rearmChains.delete(tabId);
+  });
+  return run;
+}
+
+async function rearmOnce(
+  tabId: number,
+  changeInfo: { status?: string; url?: string },
+  tabUrl: string | undefined,
+  deps: GuardRearmDeps
+): Promise<GuardRearmOutcome> {
+  try {
+    const url = changeInfo.url ?? tabUrl;
+    const armed = await readGuardArmed(tabId);
+    if (!armed) return "not-armed";
+    const [settings, policy] = await Promise.all([loadSettings(), loadEnterprisePolicy()]);
+    const effective = resolveEffectiveProtection(settings, policy);
+    const decision = decideGuardRearm({
+      armed,
+      mode: effective.mode,
+      status: changeInfo.status,
+      url,
+    });
+    if (decision === "mode-off") {
+      await clearGuardArmed(tabId);
+      return "mode-off";
+    }
+    if (decision !== "rearm") return decision;
+    const inject = deps.inject ?? injectContentScriptAllFrames;
+    try {
+      await inject(tabId);
+    } catch {
+      if (changeInfo.status === "complete") {
+        await clearGuardArmed(tabId);
+        (deps.warnUnprotected ?? warnGuardUnprotected)(tabId);
+        return "failed";
+      }
+      return "retry-pending";
+    }
+    await markGuardArmed(tabId, url);
+    return "rearmed";
+  } catch {
+    // Housekeeping must never break the worker; the armed record survives a
+    // transient fault so the next navigation retries.
+    return "retry-pending";
   }
 }
