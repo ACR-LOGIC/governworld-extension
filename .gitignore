@@ -59,3 +59,32 @@ repomix/output/
 .vercel
 .env*
 supabase/.temp
+
+# Internal agent / security docs — local only, never public.
+# Exceptions: files the build, tests, or store package read. They stay tracked.
+# docs/security/PRIVACY.md and PERMISSIONS.md ship inside the extension
+# package; CHROMEWEBSTORE.md and docs/publishing/STORE_DESCRIPTION.md are
+# the public store copy; STORE_READINESS.md, RELEASE_NOTES_TEMPLATE.md, and
+# docs/community-trust-model.md are pinned by tests; ci-baselines.json feeds
+# the hard CI gates and RELEASE_EVIDENCE.md is verified by verify:digests.
+# DEV-MODE-INSTALL.md ships as INSTALL.txt in the Safari package.
+AGENTS.md
+GEMINI.md
+docs/*
+!docs/security
+docs/security/*
+!docs/security/PRIVACY.md
+!docs/security/PERMISSIONS.md
+!docs/publishing
+docs/publishing/*
+!docs/publishing/STORE_DESCRIPTION.md
+!docs/publishing/STORE_READINESS.md
+!docs/publishing/RELEASE_NOTES_TEMPLATE.md
+!docs/community-trust-model.md
+!docs/benchmarks
+docs/benchmarks/*
+!docs/benchmarks/ci-baselines.json
+!docs/releases
+docs/releases/*
+!docs/releases/RELEASE_EVIDENCE.md
+!docs/DEV-MODE-INSTALL.md
