@@ -107,6 +107,14 @@ export interface OffscreenRedactRequest {
   name: string;
   mimeType: string;
   boxes: { pageIndex: number; rects: Rect[] }[];
+  /**
+   * Page budget of the window the findings came from (20/40/60/80 or the
+   * full count). Must match the preview's maxPages: redaction re-renders
+   * from the original bytes, so a smaller budget here silently drops the
+   * pages past it from the output while the filename still claims them
+   * (A8). Optional only so an older caller gets the historical 20.
+   */
+  maxPages?: number;
   padding: number;
   options?: RedactionOptions;
   /**

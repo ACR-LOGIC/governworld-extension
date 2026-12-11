@@ -92,3 +92,24 @@ export function pageWindowLabel(window: PageWindow): string | null {
   if (!window.windowed) return null;
   return `p${window.from}-${window.to}`;
 }
+
+/**
+ * Insert the page window into a redacted output filename, when the pass is
+ * partial. "report-redacted.pdf" becomes "report-redacted-p21-40.pdf". A
+ * full pass keeps the plain name: "-p1-20" on a 20-page document would be
+ * noise. The label is derived from the same window arithmetic the preview
+ * and the redaction both consume, so the name can only claim pages the
+ * output actually contains (A8).
+ */
+export function windowedOutputName(
+  outputName: string,
+  pageOffset: number,
+  totalPages: number,
+  maxPages: number
+): string {
+  const label = pageWindowLabel(resolvePageWindow(totalPages, pageOffset + 1, maxPages));
+  if (!label) return outputName;
+  const dot = outputName.lastIndexOf(".");
+  if (dot <= 0) return `${outputName}-${label}`;
+  return `${outputName.slice(0, dot)}-${label}${outputName.slice(dot)}`;
+}

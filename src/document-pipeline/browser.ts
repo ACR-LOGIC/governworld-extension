@@ -309,6 +309,9 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         name: input.name,
         mimeType: input.mimeType,
         boxes,
+        // Same window the preview scanned (A8): without this the offscreen
+        // document fell back to 20 pages for 40/60/80-page previews.
+        maxPages: input.maxPages,
         padding: effectiveOptions?.padding ?? input.padding,
         options: effectiveOptions,
         pageOffset: input.pageOffset,

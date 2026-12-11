@@ -42,6 +42,24 @@ export type FindingCategory =
   | "bank_account"
   | "financial";
 
+/**
+ * Entity types the medical dictionary detector emits. They all share the
+ * medical_record_number category, so category alone cannot tell a drug or
+ * condition from an MRN; consumers that merge/filter medical findings must
+ * match the whole set, not just "medical_term" — matching only that one
+ * silently dropped conditions, medications and abbreviations (A8/B8).
+ */
+export function isMedicalEntityType(entityType: string | undefined): boolean {
+  return (
+    entityType === "medical_term" ||
+    entityType === "medical_condition" ||
+    entityType === "medication" ||
+    entityType === "prescription" ||
+    (typeof entityType === "string" &&
+      (entityType.startsWith("medication:") || entityType.startsWith("medical_abbrev:")))
+  );
+}
+
 export type FindingSource = "local-rules" | "local-model" | "gateway" | "attr" | "custom-pattern" | "selection";
 
 /** Provenance carried by the unified local scan contract. */

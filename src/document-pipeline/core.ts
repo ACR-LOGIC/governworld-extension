@@ -8,6 +8,7 @@ import { maskContext, maskValue, type RawMatch } from "../content/detect.js";
 import { detect } from "../content/detect.js";
 import { detectMedicalDictionaryTerms } from "../content/detectors/medicalDictionary.js";
 import { detectPriorityItems } from "../shared/priorityItems.js";
+import { isMedicalEntityType } from "../shared/types.js";
 import type { PriorityItem } from "../shared/priorityItems.js";
 import { enrichAndBoostNames, isNameStructured, parseName } from "../content/detectors/nameParser.js";
 import {
@@ -224,7 +225,7 @@ export function findingsFromOcrPages(
       const detectorId =
         match.priorityItemId
           ? "priority-items"
-          : match.entityType === "medical_term"
+          : isMedicalEntityType(match.entityType)
           ? "medical-terms"
           : match.category === "possible_name"
             ? "names"
