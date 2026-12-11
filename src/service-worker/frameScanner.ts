@@ -383,18 +383,18 @@ export async function runFrameScanBarrier(
         if (state === "pending" || state === "done") continue;
         dispatched.set(frame.frameId, "pending");
         const dispatchRemainingMs = Math.max(0, deadline - now());
-        void options
-          .dispatch(frame, dispatchRemainingMs)
-          .then(() => {
+        void (async () => {
+          try {
+            await options.dispatch(frame, dispatchRemainingMs);
             if (dispatched.get(frame.frameId) === "pending") {
               dispatched.set(frame.frameId, "done");
             }
-          })
-          .catch(() => {
+          } catch {
             if (dispatched.get(frame.frameId) === "pending") {
               dispatched.set(frame.frameId, "failed");
             }
-          });
+          }
+        })();
       }
       if (isSatisfied()) return result(true);
     }
