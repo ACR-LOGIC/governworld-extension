@@ -79,7 +79,7 @@ const SENTENCE_INITIAL_BLOCKLIST = new Set<string>([
 ]);
 
 const TIER2_PRECEDING_CUE_RE =
-  /(?:^|[\s([{"'])(?:dr|mr|mrs|ms|mx|prof|sr|sra|srta|rev|hon|by|from|to|with|contact|signed|signed by|attn|dear|hi|hello|patient|author|provider|doctor|physician|clinician|client|customer|employee|member|guardian|representative|(?:full\s+)?name|patient name|client name|contact name)\.?\s*[:,-]?\s*$/i;
+  /(?:^|[\s([{"'])(?:dr|mr|mrs|ms|mx|prof|sr|sra|srta|rev|hon|by|from|to|with|contact|signed|signed by|attn|dear|hi|hello|patient|author|provider|doctor|physician|clinician|client|customer|employee|member|guardian|representative|full name|name|patient name|client name|contact name)\.?\s*[:,-]?\s*$/i;
 
 const NEARBY_PII_RE = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b)/i;
 
