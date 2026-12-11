@@ -27,8 +27,8 @@ const TEMPLATED_SUMS_URL =
 
 describe("/download self-contained release page template", () => {
   it("sets exact page title, heading, and embedded PNG logo", () => {
-    expect(html).toContain("<title>Download GovernWorld Extension</title>");
-    expect(html).toContain("<h1>Download GovernWorld Extension</h1>");
+    expect(html).toContain("<title>Download GovernWorld Data Authority</title>");
+    expect(html).toContain("<h1>Download GovernWorld Data Authority</h1>");
     expect(html).toMatch(/<img[^>]+src="data:image\/png;base64,/);
   });
 
@@ -44,7 +44,7 @@ describe("/download self-contained release page template", () => {
   });
 
   it("places the full transparency notice strictly before the download buttons", () => {
-    const noticeIdx = html.indexOf("This extension is side loaded and is not from the Chrome Web Store.");
+    const noticeIdx = html.indexOf("GovernWorld Data Authority is live on the Chrome Web Store.");
     const codeIdx = html.indexOf("You get 100 percent of the code as promised.");
     const localIdx = html.indexOf("This is local first. Nothing leaves the device until you choose to link it with a pairing code.");
     const firstDownloadIdx = html.indexOf('id="download-chrome-btn"');

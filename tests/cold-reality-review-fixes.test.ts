@@ -72,7 +72,7 @@ describe("Cold Reality Review — Regression Verification", () => {
     resetNameDictionariesForTests(true);
     vi.stubGlobal("chrome", {
       runtime: {
-        getManifest: () => ({ version: "0.5.1" }),
+        getManifest: () => ({ version: "0.6.0" }),
         sendMessage: vi.fn(async () => ({ ok: true })),
       },
       storage: {

@@ -1,23 +1,23 @@
-# GovernWorld Chrome Extension — Privacy Policy
+# GovernWorld Data Authority — Privacy Policy
 
-- **Version:** 2.2.0
-- **Applies to Extension Version:** 0.5.0
-- **Effective date:** November 28, 2026
-- **Last updated:** November 28, 2026
-- **Product:** GovernWorld Chrome Extension
-- **Developer:** ACR LOGIC
+- **Version:** 2.3.0
+- **Applies to Extension Version:** 0.6.0
+- **Effective date:** December 11, 2026
+- **Last updated:** December 11, 2026
+- **Product:** GovernWorld Data Authority (browser extension)
+- **Developer:** Andres Chavez Ramirez (ACR LOGIC)
 - **Website:** governworld.acrlogic.com
 - **Privacy contact:** privacy@acrlogic.com
 - **Canonical URL:** `https://governworld.acrlogic.com/chrome-extension-privacy`
 - **Support:** `https://github.com/ACR-LOGIC/governworld-extension/issues`
 
-> **Policy notice:** This Privacy Policy describes the data handling of the shipped GovernWorld Chrome Extension (`v0.5.0`) across standalone `LOCAL` zero-egress mode and optional organizational `MANAGE` pairing, matching its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside [`src/popup/legal.html`](../../src/popup/legal.html) and [`LICENSE`](../../LICENSE) (BSL 1.1).
+> **Policy notice:** This Privacy Policy describes the data handling of the GovernWorld Data Authority extension (`v0.6.0`) across standalone `LOCAL` zero-egress mode and optional organizational `MANAGE` pairing, matching its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside [`src/popup/legal.html`](../../src/popup/legal.html) and [`LICENSE`](../../LICENSE) (BSL 1.1).
 
 ---
 
 ## 1. Introduction
 
-ACR LOGIC ("ACR LOGIC," "GovernWorld," "we," "us," or "our") respects the privacy of individuals who use the GovernWorld Chrome Extension (the "Extension").
+ACR LOGIC ("ACR LOGIC," "GovernWorld," "we," "us," or "our") respects the privacy of individuals who use the GovernWorld Data Authority browser extension (the "Extension").
 
 This Privacy Policy describes how the Extension handles information when you install or use it, including information processed locally on your device, information you voluntarily provide when using an optional GovernWorld account, information you voluntarily submit as a community contribution, and information associated with optional GovernWorld services.
 
@@ -25,7 +25,7 @@ GovernWorld is designed around a principle of **local processing whenever local 
 
 ## 2. Scope
 
-This Privacy Policy applies specifically to the GovernWorld Chrome Extension and describes the Extension's handling of information.
+This Privacy Policy applies specifically to the GovernWorld Data Authority browser extension and describes the Extension's handling of information.
 
 Additional GovernWorld websites, applications, services, organizational deployments, subscriptions, APIs, and other products may be governed by separate privacy notices, terms, contracts, or data-processing agreements.
 
@@ -106,6 +106,8 @@ Certain Extension functionality may require information to be stored locally on 
 Depending on the functionality you use, locally stored information may include Extension configuration, user preferences, locally created detection rules, rule specifications, rule test results, local rule metadata, update preferences, local copies of approved detection logic, and other information necessary to operate the Extension locally. If you open a document, its bytes are temporarily staged in private browser storage for review and are removed by the cleanup paths described above.
 
 Locally stored logic is not automatically transmitted to GovernWorld merely because it exists on your device.
+
+**Priority items and custom client profiles.** If you enable priority scanning, the values you choose to watch for (for example names, account numbers, or other personal data) are stored only on your device in an encrypted local vault (AES-256-GCM, key derived with PBKDF2) protected by a password, passphrase, or passcode you set. The vault contents are never transmitted to GovernWorld or to an administrator. Custom client profiles you create (for example a named set of values for one client) are also stored only on your device, in the browser's local extension storage (`chrome.storage.local`); profile values are not encrypted by the vault and are never transmitted to GovernWorld or to an administrator. Administrators cannot see your priority items or client profiles: management visibility is limited to install, pairing, health, and policy status.
 
 Information stored locally may be lost if the Extension's local storage is cleared, the Extension is removed, browser data is deleted, or the device is replaced.
 
@@ -203,7 +205,7 @@ This statement does not prohibit collection that is independently initiated by y
 
 ## 18. Paid Services and Organizational Deployments (MANAGE Mode)
 
-GovernWorld may offer paid services, organizational deployments, enterprise capabilities, APIs, runtime governance, policy enforcement, monitoring, audit, integrations, or other connected services. These services may require transmission of information to GovernWorld or its service providers.
+GovernWorld may offer paid services, organizational deployments, enterprise capabilities, APIs, runtime governance, policy enforcement, audit, integrations, or other connected services. These services may require transmission of information to GovernWorld or its service providers.
 
 ### Enterprise Management Coordination (MANAGE Mode vs. Standalone LOCAL Mode)
 
@@ -227,13 +229,13 @@ GovernWorld may offer paid services, organizational deployments, enterprise capa
   - Personal files, credentials, passwords, or tokens.
   - Extracted OCR text or detected sensitive values.
   - Remote control commands or screen surveillance.
-- **Offline Enforcement & Safe Unpairing:** If communication with the management infrastructure is interrupted, the Extension continues to enforce the last valid administrator policy locally without failing open. Unpairing immediately deletes enrollment credentials and stored policy overrides, cancels the heartbeat alarm, and restores standalone `LOCAL` mode with zero network egress.
+- **Offline Enforcement & Administrator-Controlled Unpairing:** If communication with the management infrastructure is interrupted, the Extension continues to enforce the last valid administrator policy locally without failing open. Pairing is administrator-locked and non-reversible by the user: once paired, you cannot unpair the Extension yourself, and local unenroll requests are refused. Unpairing can only be performed or approved by your administrator (administrator-side revocation, or a confirmed duplicate-browser replacement); when an administrator revokes the seat, enrollment credentials and stored policy overrides are deleted, the heartbeat alarm is cancelled, and the Extension returns to standalone `LOCAL` mode with zero network egress.
 
-The information processed by connected services depends on the specific product, configuration, permissions, organization policies, and services enabled. An Organization may configure GovernWorld to provide governance or monitoring capabilities that involve metadata transmission to GovernWorld systems.
+The information processed by connected services depends on the specific product, configuration, permissions, organization policies, and services enabled. An Organization may configure GovernWorld to provide governance capabilities that involve the metadata transmission described in this section. Administrators see only install, pairing, health, and policy status — never browsing history, page content, or your local priority items and profiles.
 
 **The privacy characteristics of an organizational deployment are therefore not necessarily identical to those of the standalone free local Extension.**
 
-If you use GovernWorld through an Organization, consult your Organization administrator regarding what information is monitored, collected, transmitted, retained, applicable organizational policies, retention periods, and available controls.
+If you use GovernWorld through an Organization, consult your Organization administrator regarding what information is collected, transmitted, retained, applicable organizational policies, retention periods, and available controls.
 
 ## 19. Data Sharing and Disclosure
 
@@ -399,16 +401,21 @@ GovernWorld's objective is to provide the community with a useful additional lay
 
 ## 36. Contact
 
-**ACR LOGIC**
+**Andres Chavez Ramirez (ACR LOGIC)**
 Privacy contact: privacy@acrlogic.com
-Website: governworld.acrlogic.com
+Business phone: (210) 588-0891
+ACR LOGIC: https://acrlogic.com
+GovernWorld: https://governworld.acrlogic.com
+Chrome Web Store listing: https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan
 Privacy Policy: https://governworld.acrlogic.com/chrome-extension-privacy
 Support: https://github.com/ACR-LOGIC/governworld-extension/issues
+GitHub: https://github.com/ACR-LOGIC
+LinkedIn: https://www.linkedin.com/in/andres-chavez-operations
 
 ## Supabase pairing (MANAGE mode only)
 
-In LOCAL mode the extension makes no network requests. If an organisation pairs a seat via the single-entry **Office Manager Coordination** section (after user confirmation of the administrator-control and non-reversible unpair notice), the extension contacts only the pinned GovernWorld Supabase project (`https://lkgcehdwasewwoieyoip.supabase.co/*`) to redeem the email-bound pairing token under the 1-user = 1-seat multi-browser model, fetch signed policies, register `runtime.setUninstallURL` uninstall checks, and send a 15-minute closed-schema metadata heartbeat from an isolated telemetry sandbox (`telemetry-worker.js`) containing fixed status enums, UTC timestamps, `browser_family`, and policy/extension versions/hashes only. Unpairing requires administrator revocation or confirmed duplicate-browser replacement. It never sends browsing history, URLs, page text, form data, keystrokes or credentials. See [`docs/security/SUPABASE_PUBLIC_ARCHITECTURE.md`](SUPABASE_PUBLIC_ARCHITECTURE.md).
+In LOCAL mode the extension makes no network requests. If an organisation pairs a seat via the single-entry **Office Manager Coordination** section (after user confirmation of the administrator-control and non-reversible unpair notice), the extension contacts only the pinned GovernWorld Supabase project (`https://lkgcehdwasewwoieyoip.supabase.co/*`) to redeem the email-bound pairing token under the 1-user = 1-seat multi-browser model, fetch signed policies, register `runtime.setUninstallURL` uninstall checks, and send a 15-minute closed-schema metadata heartbeat from an isolated telemetry sandbox (`telemetry-worker.js`) containing fixed status enums, UTC timestamps, `browser_family`, and policy/extension versions/hashes only. Unpairing requires administrator revocation or confirmed duplicate-browser replacement. It never sends browsing history, URLs, page text, form data, keystrokes or credentials.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026

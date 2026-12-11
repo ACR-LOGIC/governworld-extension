@@ -476,18 +476,18 @@
 
       <!-- Hero -->
       <div class="hero">
-        <div class="hero__eyebrow">ACR LOGIC · GovernWorld Chrome Extension</div>
+        <div class="hero__eyebrow">ACR LOGIC · GovernWorld Data Authority</div>
         <h1 class="hero__title">Privacy Policy</h1>
         <div class="hero__dates">
-          <span class="hero__date-item"><strong>Effective:</strong> November 19, 2026</span>
-          <span class="hero__date-item"><strong>Last updated:</strong> November 19, 2026</span>
-          <span class="hero__date-item"><strong>Version:</strong> 2.1.0 (Extension v0.5.1)</span>
+          <span class="hero__date-item"><strong>Effective:</strong> December 11, 2026</span>
+          <span class="hero__date-item"><strong>Last updated:</strong> December 11, 2026</span>
+          <span class="hero__date-item"><strong>Version:</strong> 2.3.0 (Extension v0.6.0)</span>
         </div>
       </div>
 
       <!-- Policy notice -->
       <div class="notice" role="note">
-        <strong>Policy Notice:</strong> This Privacy Policy describes how the shipped GovernWorld Chrome Extension (<code>v0.5.1</code>) handles information in both its standalone <code>LOCAL</code> zero-egress default mode and optional organizational <code>MANAGE</code> mode, aligned with its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside our <a href="legal.html" style="color:var(--accent)">Terms &amp; Conditions</a> and <code>LICENSE</code> (BSL 1.1).
+        <strong>Policy Notice:</strong> This Privacy Policy describes how the shipped GovernWorld Data Authority extension (<code>v0.6.0</code>) handles information in both its standalone <code>LOCAL</code> zero-egress default mode and optional organizational <code>MANAGE</code> mode, aligned with its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside our <a href="legal.html" style="color:var(--accent)">Terms &amp; Conditions</a> and <code>LICENSE</code> (BSL 1.1).
       </div>
 
       <!-- Table of contents -->
@@ -649,6 +649,7 @@
         <div class="section__body">
            <p>Certain Extension functionality may require information to be stored locally on your device. Locally stored information may include Extension configuration, user preferences, locally created detection rules, rule specifications, rule test results, local rule metadata, update preferences, local copies of approved detection logic, and other information necessary to operate the Extension locally. If you open a document, its bytes are temporarily staged in private browser storage for review and are removed by the cleanup paths described above.</p>
           <p>Locally stored logic is not automatically transmitted to GovernWorld merely because it exists on your device.</p>
+          <p><strong>Priority items and custom client profiles.</strong> If you enable priority scanning, the values you choose to watch for (for example names, account numbers, or other personal data) are stored only on your device in an encrypted local vault (AES-256-GCM, key derived with PBKDF2) protected by a password, passphrase, or passcode you set. The vault contents are never transmitted to GovernWorld or to an administrator. Custom client profiles you create (for example a named set of values for one client) are also stored only on your device, in the browser's local extension storage (<code>chrome.storage.local</code>); profile values are not encrypted by the vault and are never transmitted to GovernWorld or to an administrator. Administrators cannot see your priority items or client profiles: management visibility is limited to install, pairing, health, and policy status.</p>
           <p>Information stored locally may be lost if the Extension's local storage is cleared, the Extension is removed, browser data is deleted, or the device is replaced.</p>
         </div>
       </section>
@@ -811,7 +812,7 @@
         <div class="section__num">§ 18</div>
         <h2 class="section__title" id="s18-title">Paid Services and Organizational Deployments (MANAGE Mode)</h2>
         <div class="section__body">
-          <p>GovernWorld may offer paid services, organizational deployments, enterprise capabilities, APIs, runtime governance, policy enforcement, monitoring, audit, integrations, or other connected services. These services may require transmission of information to GovernWorld or its configured coordinator endpoints.</p>
+          <p>GovernWorld may offer paid services, organizational deployments, enterprise capabilities, APIs, runtime governance, policy enforcement, audit, integrations, or other connected services. These services may require transmission of information to GovernWorld or its configured coordinator endpoints.</p>
           <p><strong>Enterprise Management Coordination (MANAGE Mode vs. Standalone LOCAL Mode):</strong></p>
           <ul>
             <li><strong>Standalone LOCAL Mode (Initial State):</strong> Upon installation, the Extension operates in standalone mode. It makes zero network connections, runs zero background alarms, sends zero heartbeats, and operates strictly on-device.</li>
@@ -819,7 +820,7 @@
             <li><strong>Purpose of Management Communication:</strong> After pairing, the Extension retrieves administrator-approved security policies (mandated detection categories, locked protection modes, confidence thresholds, and restricted domain lists) while leaving personal employee accessibility accommodations unlocked.</li>
             <li><strong>Cryptographic Validation:</strong> All received policies are signed with an Ed25519 private key by the organization administrator and verified locally against a pinned public key before application.</li>
             <li><strong>Periodic Lightweight Status Checks (Heartbeats):</strong> Once paired in <code>MANAGE</code> mode, the Extension uses <code>chrome.alarms</code> (every 15 minutes) to send lightweight health metadata only: device installation UUID (<code>device_id</code>), <code>organization_id</code>, <code>employee_id</code>, browser metadata (<code>browser_info</code>), <code>extension_version</code>, <code>policy_version</code>, <code>policy_status</code>, <code>timestamp</code>, and health <code>status</code>.</li>
-            <li><strong>Offline Continuity &amp; Safe Unpairing:</strong> If communication with the management coordinator is interrupted, the Extension continues enforcing the last valid policy locally without failing open. Unpairing clears enrollment credentials, cancels the heartbeat alarm, and returns immediately to standalone <code>LOCAL</code> mode.</li>
+            <li><strong>Offline Continuity &amp; Administrator-Controlled Unpairing:</strong> If communication with the management coordinator is interrupted, the Extension continues enforcing the last valid policy locally without failing open. Pairing is administrator-locked and non-reversible by the user: once paired, you cannot unpair the Extension yourself, and local unenroll requests are refused. Unpairing can only be performed or approved by your administrator (administrator-side revocation, or a confirmed duplicate-browser replacement); when an administrator revokes the seat, enrollment credentials are cleared, the heartbeat alarm is cancelled, and the Extension returns to standalone <code>LOCAL</code> mode.</li>
           </ul>
           <p><strong>What is NEVER sent to management infrastructure or administrators:</strong> web browsing history, visited URLs, search queries, or tab titles; page text, DOM structures, or web form inputs; keystrokes, chat messages, prompts, or emails; clipboard contents; uploaded documents (PDF, DOCX, images) or redacted copies; personal files, credentials, passwords, or tokens; extracted OCR text or detected sensitive values; or remote surveillance commands.</p>
           <div class="highlight highlight--warn">
@@ -895,10 +896,10 @@
              <div class="permission"><span class="permission__name">sidePanel</span><span>Show the side panel for scanning, document redaction, notifications, and account management.</span></div>
              <div class="permission"><span class="permission__name">contextMenus</span><span>Provide right-click context menu shortcuts for on-demand scanning and text masking.</span></div>
              <div class="permission"><span class="permission__name">alarms</span><span>Schedule periodic lightweight compliance status checks and policy synchronization only when paired in MANAGE mode; completely inactive with zero network calls in standalone LOCAL mode.</span></div>
-             <div class="permission"><span class="permission__name">host permissions <em style="font-size:11px;color:var(--text-faint)">(optional, runtime)</em></span><span>Zero install-time host permissions. Runtime-granted http(s) access applies only if you enable Always-on paste protection; optional linked services contact only their configured origins.</span></div>
+             <div class="permission"><span class="permission__name">host permissions <em style="font-size:11px;color:var(--text-faint)">(optional, runtime)</em></span><span>No install-time website access. The only install-time host permission is the pinned management coordinator origin, unused in standalone LOCAL mode. Runtime-granted http(s) access applies only if you enable Always-on paste protection; optional linked services contact only their configured origins.</span></div>
              <div class="permission"><span class="permission__name">notifications <em style="font-size:11px;color:var(--text-faint)">(optional)</em></span><span>Raise a notification when a scan finds sensitive data — requested at runtime, only after you enable the toggle.</span></div>
           </div>
-          <p>No <code>*://*</code> host permissions are requested. See PERMISSIONS.md for the full justification.</p>
+          <p>No blanket <code>*://*</code> host permission is requested. See PERMISSIONS.md for the full justification.</p>
         </div>
       </section>
 

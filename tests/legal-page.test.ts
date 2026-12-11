@@ -37,10 +37,11 @@ describe("legal.html (Terms & Conditions)", () => {
     expect(legal).toMatch(/Effective [A-Z][a-z]+ \d{1,2}, \d{4}/);
   });
 
-  it("states the extension is free, which is the core commercial term", () => {
+  it("states the free tier and paid plans, which are the core commercial terms", () => {
     expect(legalText).toMatch(/provided free of charge/i);
-    // Section 02 must exist and carry the free guarantee.
-    expect(legal).toMatch(/id="s2-title">The Extension is provided free of charge/);
+    // Section 02 must exist and carry the free-tier and paid-plan terms.
+    expect(legal).toMatch(/id="s2-title">Free tier, paid plans, billing, and refunds/);
+    expect(legalText).toMatch(/non-refundable except where required by law/i);
   });
 
   it("carries the as-is / no-warranty terms", () => {

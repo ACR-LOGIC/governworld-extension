@@ -1,10 +1,11 @@
-## Side-Load Warning
+## Distribution
 
-> **Important:** This extension is side-loaded and is **not** distributed through the Chrome Web Store. It has **not** been reviewed or approved by Google yet.
+> **Chrome Web Store:** GovernWorld Data Authority is live on the Chrome Web Store: https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan
+> The packages below are the same release built for manual installation and verification (other Chromium browsers, Firefox, Safari handoff).
 >
-> **Local-First Promise:** You get 100 percent of the code as promised. All scanning, masking, and redaction runs locally on your device — nothing leaves your device unless you explicitly link it with an organization pairing code.
+> **Local-First Promise:** You get 100 percent of the code as promised. All scanning, masking, and redaction runs locally on your device — page text and documents never leave your device; optional organization pairing transmits health/policy metadata only.
 
-## Install Files — GovernWorld Extension <VERSION> (<TAG>)
+## Install Files — GovernWorld Data Authority <VERSION> (<TAG>)
 
 | File | For | SHA-256 |
 | --- | --- | --- |

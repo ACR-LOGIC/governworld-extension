@@ -251,7 +251,7 @@ export async function syncCommunityPackSource(
   const clientVersion: string =
     options?.clientVersion ??
     (typeof chrome !== "undefined" ? chrome.runtime?.getManifest?.()?.version : undefined) ??
-    "0.5.1";
+    "0.6.0";
 
   const manifestOrigin = toHttpsOriginPattern(source.manifestUrl);
   if (!manifestOrigin) {

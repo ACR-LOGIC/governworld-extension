@@ -1,8 +1,8 @@
 # GovernWorld Data Authority — Store Description
 
-Draft listing copy for the Chrome Web Store. Uses synthetic examples only.
-Review before submission; final copy lives here until pasted into the store
-listing.
+Listing copy for the Chrome Web Store listing (prepared for v0.6.0; live store build v0.5.1):
+https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan
+Uses synthetic examples only. Keep this file in sync with the store listing.
 
 ## Short summary
 
@@ -60,8 +60,11 @@ you cover them up:
   recorded as metadata-only audit entries, and exported logs are ECDSA-signed so an edit to an export is detectable.
   Generates an exportable, printable HTML Compliance Certificate for compliance recordkeeping.
 - **Custom rule migration.** Export and import user-authored detection patterns directly in the Logic tab as offline JSON files, with built-in schema validation and ReDoS protection.
-- **Policy Studio DLP governance.** Create and enforce site-specific rules (e.g. chatgpt.com, slack.com) to strictly block, auto-redact, or warn on sensitive data categories like PHI, PCI, or API keys before submission.
-- **Explainable Compliance Score & AI Leakage Prevention.** Replaces opaque heuristics with deterministic 0-100 compliance scoring ("Blocked because: Patient Name + DOB + AI Destination = 92 Risk"). Automatically blocks PHI disclosures to external AI platforms before submission.
+- **Policy Studio DLP governance.** Create and enforce site-specific rules (e.g. chatgpt.com, slack.com) with allow, allow-with-rules, allow-with-strict-conditions-or-redaction, or block outcomes for sensitive data categories like PHI, PCI, or API keys before submission.
+- **Explainable Compliance Score & AI Leakage Prevention.** Replaces opaque heuristics with deterministic 0-100 compliance scoring ("Blocked because: Patient Name + DOB + AI Destination = 92 Risk"). Flags risky PHI disclosures to external AI platforms before submission, so you can allow, redact, or block with the risk score in front of you.
+- **Priority items & client profiles.** Keep a local watchlist of values that matter to you (names, account numbers, other personal data) in an encrypted on-device vault protected by your own password, passphrase, or passcode, and named client profiles for recurring work. Priority matches layer on top of regular detection. Your priority items and profiles never leave your device and are never visible to administrators.
+- **Scan for Names / Scan for Medical Terms.** Focused second-pass scans for pages and documents when the first pass may have missed names or clinical terms, with optional always-scan-on-upload settings.
+- **Long-document chunking & pre-export verification.** Long documents process in page-window cycles (20 pages by default) on a local copy, and before every download, share, print, or copy you review the result and confirm with "I understand."
 - **8-Layer Evidence-Based PHI Detection Graph.** Composable clinical evidence accumulation spanning structured identifiers (MRN, DOB, Insurance, NPI), medical vocabulary density, ICD-10 diagnosis codes, CPT procedure codes, top 150+ prescribed medication dictionaries, clinical note document signatures (HPI, ROS, A&P), and healthcare EHR platform detection.
 
 **Privacy by design.**
@@ -83,6 +86,12 @@ you cover them up:
   for profile display and extension add-on checkout — never for scan content.
 - Privacy policy:
   https://governworld.acrlogic.com/chrome-extension-privacy
+- ACR LOGIC: https://acrlogic.com
+- GovernWorld: https://governworld.acrlogic.com
+- Chrome Web Store listing: https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan
+- GitHub: https://github.com/ACR-LOGIC
+- LinkedIn: https://www.linkedin.com/in/andres-chavez-operations
+- Business phone: (210) 588-0891
 
 **A note on compliance & licensing.** This extension helps you redact sensitive
 values, but using it does not by itself make you or your organization HIPAA or
@@ -126,4 +135,4 @@ See `PERMISSIONS.md` for the full justification.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026
