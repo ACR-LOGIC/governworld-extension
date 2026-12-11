@@ -122,6 +122,10 @@ export const CATEGORY_TRANSLATIONS: Record<LanguageCode, Record<string, string>>
     ssn: "Social Security number (SSN / ITIN)",
     dob: "Date of birth",
     medical_record_number: "Medical record number (MRN)",
+    medical_condition: "Medical Condition",
+    medication: "Medication",
+    medical_procedure: "Medical Procedure",
+    medical_term: "Medical Term",
     member_id: "Member / patient ID",
     npi: "Provider NPI",
     dea: "DEA registration",
@@ -239,6 +243,10 @@ export const CATEGORY_TRANSLATIONS: Record<LanguageCode, Record<string, string>>
     ssn: "Número de Seguro Social (SSN / ITIN)",
     dob: "Fecha de nacimiento",
     medical_record_number: "Número de historial médico (MRN)",
+    medical_condition: "Afección médica",
+    medication: "Medicamento",
+    medical_procedure: "Procedimiento médico",
+    medical_term: "Término médico",
     member_id: "ID de miembro / paciente",
     npi: "NPI del proveedor",
     dea: "Registro DEA",
@@ -356,6 +364,10 @@ export const CATEGORY_TRANSLATIONS: Record<LanguageCode, Record<string, string>>
     ssn: "Numéro de sécurité sociale (SSN / ITIN)",
     dob: "Date de naissance",
     medical_record_number: "Numéro de dossier médical (MRN)",
+    medical_condition: "Pathologie médicale",
+    medication: "Médicament",
+    medical_procedure: "Acte médical",
+    medical_term: "Terme médical",
     member_id: "Identifiant de membre / patient",
     npi: "Identifiant NPI du praticien",
     dea: "Enregistrement DEA",
@@ -473,6 +485,10 @@ export const CATEGORY_TRANSLATIONS: Record<LanguageCode, Record<string, string>>
     ssn: "Sozialversicherungsnummer (SSN / ITIN)",
     dob: "Geburtsdatum",
     medical_record_number: "Krankenaktennummer (MRN)",
+    medical_condition: "Medizinische Erkrankung",
+    medication: "Medikament",
+    medical_procedure: "Medizinischer Eingriff",
+    medical_term: "Medizinischer Begriff",
     member_id: "Mitglieder- / Patienten-ID",
     npi: "Anbieter-NPI",
     dea: "DEA-Registrierung",
@@ -590,6 +606,10 @@ export const CATEGORY_TRANSLATIONS: Record<LanguageCode, Record<string, string>>
     ssn: "社会保障番号 (SSN / ITIN)",
     dob: "生年月日",
     medical_record_number: "診療録番号 (MRN)",
+    medical_condition: "医療上の病状",
+    medication: "薬剤",
+    medical_procedure: "医療処置",
+    medical_term: "医療用語",
     member_id: "会員・患者ID",
     npi: "医療従事者識別番号 (NPI)",
     dea: "DEA登録番号",
@@ -707,6 +727,10 @@ export const CATEGORY_TRANSLATIONS: Record<LanguageCode, Record<string, string>>
     ssn: "Número de Seguro Social (SSN / ITIN)",
     dob: "Data de nascimento",
     medical_record_number: "Número de prontuário médico (MRN)",
+    medical_condition: "Condição médica",
+    medication: "Medicamento",
+    medical_procedure: "Procedimento médico",
+    medical_term: "Termo médico",
     member_id: "ID de membro / paciente",
     npi: "NPI do profissional",
     dea: "Registro DEA",
@@ -824,6 +848,10 @@ export const CATEGORY_TRANSLATIONS: Record<LanguageCode, Record<string, string>>
     ssn: "社会安全号 (SSN / ITIN)",
     dob: "出生日期",
     medical_record_number: "病历号 (MRN)",
+    medical_condition: "医疗状况",
+    medication: "药物",
+    medical_procedure: "医疗程序",
+    medical_term: "医学术语",
     member_id: "会员/患者识别码",
     npi: "医疗提供者 NPI",
     dea: "美国缉毒局注册号 (DEA)",
@@ -5748,10 +5776,13 @@ export function getCategoryLabel(first: string, second?: string): string {
 export function getDisplayCategoryLabel(lang: string, category: string, entityType?: string): string {
   if (entityType) {
     const norm = entityType.toLowerCase();
-    if (norm === "medical_condition" || norm === "diagnosis") return "Medical Condition";
-    if (norm === "medication" || norm === "prescription" || norm.startsWith("medication:")) return "Medication";
-    if (norm === "medical_procedure") return "Medical Procedure";
-    if (norm === "medical_term" || norm.startsWith("medical_abbrev:")) return "Medical Term";
+    // Medical dictionary findings share the medical_record_number category;
+    // the entity type is the honest label, in the user's language (B8).
+    // A real MRN (entityType "mrn") falls through to the category label.
+    if (norm === "medical_condition" || norm === "diagnosis") return getCategoryLabel(lang, "medical_condition");
+    if (norm === "medication" || norm === "prescription" || norm.startsWith("medication:")) return getCategoryLabel(lang, "medication");
+    if (norm === "medical_procedure") return getCategoryLabel(lang, "medical_procedure");
+    if (norm === "medical_term" || norm.startsWith("medical_abbrev:")) return getCategoryLabel(lang, "medical_term");
   }
   return getCategoryLabel(lang, category);
 }
