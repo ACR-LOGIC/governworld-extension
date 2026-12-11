@@ -3052,20 +3052,45 @@ body[data-reduced-motion="true"] *::after {
   color: var(--text);
 }
 
-.howto-inline {
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--text-muted);
+/* Instructional flow diagram (V2): numbered step chips joined by arrows.
+   Pure inline SVG + theme variables — no external assets, follows the
+   popup theme (including high-contrast variable overrides) automatically. */
+.guide-flow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0 2px;
 }
-
-.howto-inline strong {
+.guide-flow__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.guide-flow__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
   color: var(--accent);
-  margin-right: 4px;
+  font-size: 10px;
+  line-height: 1;
+}
+.guide-flow__arrow {
+  flex: none;
+  color: var(--accent);
 }
 
 .threshold-controls {
