@@ -125,7 +125,7 @@
 
     <div id="pending-downloads-banner" class="summary summary--warn pending-downloads-banner" hidden role="status" aria-live="polite">
       <div class="section-header">
-        <strong id="pending-downloads-title">Redacted copy pending — waiting for download to finish</strong>
+        <strong id="pending-downloads-title">Redacted copy waiting — download it when you are ready</strong>
         <span id="pending-downloads-storage" class="footnote"></span>
       </div>
       <ul id="pending-downloads-list" class="pending-downloads-list"></ul>
@@ -513,6 +513,15 @@
           <button type="button" class="help-link help-link--sm" data-guide="guide-ocr-languages" data-i18n="info_btn" data-i18n-aria-label="guide-ocr-languages" aria-label="Info: OCR Languages">Info ↗</button>
         </div>
       </div>
+      <dialog id="doc-resume-dialog" class="doc-resume-dialog" aria-labelledby="doc-resume-title">
+        <h3 id="doc-resume-title">Staged document found</h3>
+        <p class="footnote">“<span id="doc-resume-name"></span>” is still staged on this device and locked. Resume it, export its waiting redacted copy, or delete the staged document. A waiting redacted copy is kept until you download or discard it.</p>
+        <div class="doc-resume-dialog__actions">
+          <button id="doc-resume-btn" class="btn btn--primary btn--sm" type="button">Resume</button>
+          <button id="doc-resume-export-btn" class="btn btn--ghost btn--sm" type="button">Export redacted copy</button>
+          <button id="doc-resume-delete-btn" class="btn btn--ghost btn--sm" type="button">Delete staged document</button>
+        </div>
+      </dialog>
       <div id="doc-workspace" class="doc-workspace" hidden>
         <div class="doc-header">
           <strong id="doc-filename" class="doc-filename"></strong>
