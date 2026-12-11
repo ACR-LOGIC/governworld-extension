@@ -8,6 +8,7 @@ import {
   AUTOFILL_ANIMATION_NAME,
   LOGIN_ALLOWANCE_STORAGE_KEY,
   LOGIN_INDICATOR_HOST_ID,
+  AutofillValueTracker,
   classifyLoginForm,
   initPasteGuard,
 } from "../src/content/pasteGuard.js";
@@ -269,5 +270,185 @@ describe("B2: login-aware badge and popup banner", () => {
       expect(UI_TRANSLATIONS[code].login_mode_indicator, code).toBeTruthy();
     }
     expect(UI_TRANSLATIONS.en.login_mode_indicator).toBe(LOGIN_MODE_INDICATOR_TEXT);
+  });
+});
+
+
+describe("B6: simulated password-manager autofill (programmatic fill, not a real manager binary)", () => {
+  // Honest scope: these tests simulate how password managers and browser
+  // autofill write fields — native value setter (bypassing framework value
+  // tracking) plus synthetic input/change events, sometimes with synthetic
+  // keyboard events around the fill. No real 1Password/Bitwarden/Chrome
+  // autofill binary was run; that remains unmeasured.
+  let cleanup: (() => void) | null = null;
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    document.head.innerHTML = "";
+    const localStore: Record<string, unknown> = {
+      settings: {
+        protectionMode: "this-tab",
+        enabledCategories: ["email", "ssn", "payment_card", "phone"],
+      },
+    };
+    vi.stubGlobal("chrome", {
+      runtime: { sendMessage: vi.fn(async () => ({ ok: true })) },
+      storage: {
+        local: {
+          get: vi.fn(async (key?: string) => (key ? { [key]: localStore[key] } : { ...localStore })),
+          set: vi.fn(async (obj: Record<string, unknown>) => Object.assign(localStore, obj)),
+        },
+        onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup?.();
+    cleanup = null;
+    vi.unstubAllGlobals();
+  });
+
+  /** The setter managers use so React-style value tracking sees a change. */
+  function nativeSet(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) setter.call(el, value);
+    else el.value = value;
+  }
+
+  function managerFill(
+    el: HTMLInputElement | HTMLTextAreaElement,
+    value: string,
+    events: Array<"input" | "change"> = ["input", "change"],
+    syntheticKeys = false
+  ): void {
+    if (syntheticKeys) {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent("keyup", { key: "a", bubbles: true }));
+    }
+    nativeSet(el, value);
+    for (const type of events) el.dispatchEvent(new Event(type, { bubbles: true }));
+  }
+
+  const shield = () => document.getElementById("__governworld-paste-guard-host");
+
+  it("allows a legitimate credential-pair fill on a login form, values intact, submit unblocked", () => {
+    document.body.innerHTML = `
+      <form action="/signin" id="login-form">
+        <h2>Sign in</h2>
+        <input id="email" name="email" type="email" autocomplete="username" />
+        <input id="password" name="password" type="password" autocomplete="current-password" />
+        <button type="submit">Sign in</button>
+      </form>`;
+    const form = document.getElementById("login-form") as HTMLFormElement;
+    const email = document.getElementById("email") as HTMLInputElement;
+    const password = document.getElementById("password") as HTMLInputElement;
+    cleanup = initPasteGuard(document);
+
+    managerFill(email, "alice@example.com");
+    managerFill(password, "Sup3rS3cret!");
+
+    expect(shield()).toBeNull();
+    expect(email.value).toBe("alice@example.com");
+    expect(password.value).toBe("Sup3rS3cret!");
+    expect(document.getElementById(LOGIN_INDICATOR_HOST_ID)).not.toBeNull();
+
+    const submit = new Event("submit", { bubbles: true, cancelable: true });
+    form.dispatchEvent(submit);
+    expect(submit.defaultPrevented).toBe(false);
+  });
+
+  it("allows a non-email username + password fill without a shield", () => {
+    document.body.innerHTML = `
+      <form action="/login" id="login-form">
+        <h2>Log in</h2>
+        <input id="user" name="username" type="text" autocomplete="username" />
+        <input id="password" name="password" type="password" autocomplete="current-password" />
+        <button type="submit">Log in</button>
+      </form>`;
+    cleanup = initPasteGuard(document);
+    managerFill(document.getElementById("user") as HTMLInputElement, "alice.smith");
+    managerFill(document.getElementById("password") as HTMLInputElement, "Sup3rS3cret!");
+    expect(shield()).toBeNull();
+  });
+
+  it("warns like paste when a manager fills an SSN identity field (change event only)", () => {
+    document.body.innerHTML = `
+      <form action="/apply" id="apply-form">
+        <input id="ssn" name="ssn" type="text" autocomplete="off" />
+        <button type="submit">Apply</button>
+      </form>`;
+    cleanup = initPasteGuard(document);
+    managerFill(document.getElementById("ssn") as HTMLInputElement, "123-45-6789", ["change"]);
+    expect(shield()).not.toBeNull();
+  });
+
+  it("warns when a manager fills a payment card into a checkout field", () => {
+    document.body.innerHTML = `
+      <form action="/checkout" id="checkout-form">
+        <input id="cc" name="cc-number" type="text" autocomplete="cc-number" />
+        <button type="submit">Pay</button>
+      </form>`;
+    cleanup = initPasteGuard(document);
+    managerFill(document.getElementById("cc") as HTMLInputElement, "4111 1111 1111 1111");
+    expect(shield()).not.toBeNull();
+  });
+
+  it("warns when a manager fills an email into a non-login form", () => {
+    document.body.innerHTML = `
+      <form action="/newsletter" id="news-form">
+        <input id="email" name="email" type="email" autocomplete="email" />
+        <button type="submit">Subscribe</button>
+      </form>`;
+    cleanup = initPasteGuard(document);
+    managerFill(document.getElementById("email") as HTMLInputElement, "alice@example.com");
+    expect(shield()).not.toBeNull();
+    expect(document.getElementById(LOGIN_INDICATOR_HOST_ID)).toBeNull();
+  });
+
+  it("catches a fill wrapped in synthetic keyboard events right after real typing (B6 timing hole)", () => {
+    document.body.innerHTML = `
+      <form action="/support" id="support-form">
+        <input id="tax" name="tax" type="text" />
+        <button type="submit">Submit</button>
+      </form>`;
+    const tax = document.getElementById("tax") as HTMLInputElement;
+    cleanup = initPasteGuard(document);
+    // User starts typing, then the manager fills the whole value at once.
+    tax.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
+    managerFill(tax, "123-45-6789", ["input", "change"], true);
+    expect(shield()).not.toBeNull();
+  });
+
+  it("catches a silent fill with no events at all on blur", () => {
+    document.body.innerHTML = `
+      <form action="/support" id="support-form">
+        <input id="tax" name="tax" type="text" />
+        <textarea id="notes"></textarea>
+        <button type="submit">Submit</button>
+      </form>`;
+    const tax = document.getElementById("tax") as HTMLInputElement;
+    cleanup = initPasteGuard(document);
+    nativeSet(tax, "123-45-6789");
+    tax.dispatchEvent(new Event("blur", { bubbles: true }));
+    expect(shield()).not.toBeNull();
+  });
+
+  it("tracker: multi-char jump is a non-user fill at any timing; single-char typing is not", () => {
+    const el = document.createElement("input");
+    document.body.appendChild(el);
+    const tracker = new AutofillValueTracker();
+    tracker.recordKeystroke(el, 1_000);
+    // 80ms after a keystroke: inside the old 50-120ms blind window.
+    expect(tracker.detectNonUserFill(el, "123-45-6789", 1_080)).toBe(true);
+
+    const typed = document.createElement("input");
+    document.body.appendChild(typed);
+    const t2 = new AutofillValueTracker();
+    t2.recordKeystroke(typed, 1_000);
+    expect(t2.detectNonUserFill(typed, "1", 1_010)).toBe(false);
+    t2.recordKeystroke(typed, 1_100);
+    expect(t2.detectNonUserFill(typed, "12", 1_110)).toBe(false);
   });
 });
