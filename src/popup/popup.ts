@@ -3838,6 +3838,29 @@ export async function initPopup(): Promise<void> {
     speakAnnouncement(t(current.language, "speech_masks_removed"), current);
   });
 
+  document.getElementById("manual-redact-btn")?.addEventListener("click", async () => {
+    const current = await loadSettings();
+    const lang = current.language;
+    await sendMessage({
+      type: "POPUP_MANUAL_REDACT_START",
+      requestId: requestId(),
+      labels: {
+        title: t(lang, "manual_redact_title"),
+        instructions: t(lang, "manual_redact_instructions"),
+        apply: t(lang, "manual_redact_apply"),
+        cancel: t(lang, "manual_redact_cancel"),
+        coverSelection: t(lang, "manual_redact_cover_selection"),
+        removeCover: t(lang, "manual_redact_remove_cover"),
+        coverLabel: t(lang, "manual_redact_cover_label"),
+        coverCount: t(lang, "manual_redact_cover_count"),
+        noSelection: t(lang, "manual_redact_no_selection"),
+      },
+    });
+    // The editor lives on the page; get the ephemeral popup out of the
+    // way so the user can draw. The side panel stays open.
+    if (!isSidePanelContext) window.close();
+  });
+
   document.getElementById("undo-masks-btn")?.addEventListener("click", () => {
     void sendMessage({ type: "POPUP_UNDO_MASKS", requestId: requestId() });
   });
