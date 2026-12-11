@@ -4,8 +4,8 @@ import { BrowserDocumentPipeline } from "../document-pipeline/browser.js";
 import { DocumentCancelledError, MAX_DOC_PAGES } from "../document-pipeline/contract.js";
 import type { RedactionVerification } from "../document-pipeline/verify.js";
 import type { RedactedDocRef } from "../shared/docStore.js";
-import { MAX_DOC_BYTES, pageWindowLabel, resolvePageWindow } from "../shared/docLimits.js";
-import type { DocKind, FindingCategory, Rect, RedactionOptions } from "../shared/types.js";
+import { MAX_DOC_BYTES, resolvePageWindow, windowedOutputName } from "../shared/docLimits.js";
+import { isMedicalEntityType, type DocKind, type FindingCategory, type Rect, type RedactionOptions } from "../shared/types.js";
 import { loadSettings, meetsThreshold } from "../shared/settings.js";
 import {
   DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE,
@@ -597,7 +597,11 @@ export async function previewDocument(
       autoMaskSingleNames: settings.autoMaskSingleNames,
       medicalDictionaryEnabled: settings.medicalDictionaryEnabled || settings.alwaysScanMedicalTerms,
       clinicMode: settings.clinicMode,
-      priorityItems,
+      // A8: honor the Priority Items toggle in the document path. The
+      // caller passes the unlocked session items unconditionally; without
+      // this gate, turning the toggle off still scanned documents for them
+      // (page scans already gate on priorityItemsEnabled).
+      priorityItems: settings.priorityItemsEnabled ? priorityItems : undefined,
       previewKeyPrefix: fileKey,
       documentKey: fileKey,
     });
@@ -789,7 +793,9 @@ export async function scanDocumentForMedicalTerms(
     const targetPage = pageByIdx.get(scannedPage.index);
     if (!targetPage) continue;
     for (const finding of scannedPage.findings) {
-      if (finding.entityType !== "medical_term") continue;
+      // Every medical entity type, not just "medical_term": conditions,
+      // medications and abbreviations were merged out here (A8/B8).
+      if (!isMedicalEntityType(finding.entityType)) continue;
       const duplicate = targetPage.findings.some(
         (existing) =>
           existing.id === finding.id ||
@@ -913,18 +919,4 @@ export async function redactDocument(
     redactedRegions: mergedTargetBoxes.reduce((n, b) => n + b.rects.length, 0),
     printRef: result.printRef ?? null
   };
-}
-
-/**
- * Insert the page window into an output filename, when the pass is partial.
- *
- * "report-redacted.pdf" becomes "report-redacted-p21-40.pdf". A full pass keeps
- * the plain name: "-p1-20" on a 20-page document would be noise.
- */
-function windowedOutputName(outputName: string, pageOffset: number, totalPages: number, maxPages: number): string {
-  const label = pageWindowLabel(resolvePageWindow(totalPages, pageOffset + 1, maxPages));
-  if (!label) return outputName;
-  const dot = outputName.lastIndexOf(".");
-  if (dot <= 0) return `${outputName}-${label}`;
-  return `${outputName.slice(0, dot)}-${label}${outputName.slice(dot)}`;
 }

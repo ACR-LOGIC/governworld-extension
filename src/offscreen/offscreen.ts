@@ -252,6 +252,13 @@ port.onMessage.addListener((raw: unknown) => {
           customNameProfiles: raw.customNameProfiles,
           focusedNameScan: raw.focusedNameScan,
           autoMaskSingleNames: raw.autoMaskSingleNames,
+          // A8: these three were accepted by the contract and sent by the
+          // worker but dropped here, so Priority Items and medical terms
+          // silently never ran in documents (and the document Scan for
+          // Medical Terms button could never add anything).
+          medicalDictionaryEnabled: raw.medicalDictionaryEnabled,
+          clinicMode: raw.clinicMode,
+          priorityItems: raw.priorityItems,
           previewKeyPrefix: raw.previewKeyPrefix,
         },
         controller.signal
@@ -263,7 +270,12 @@ port.onMessage.addListener((raw: unknown) => {
     const out = await runDocumentRedact(
       { kind: raw.kind, bytes, name: raw.name, mimeType: raw.mimeType },
       raw.boxes,
-      MAX_DOC_PAGES,
+      // A8: redact the same window the preview scanned. Hardcoding
+      // MAX_DOC_PAGES (20) here truncated 40/60/80-page previews to a
+      // 20-page output whose filename still claimed the larger window.
+      Number.isSafeInteger(raw.maxPages) && (raw.maxPages as number) >= 1
+        ? (raw.maxPages as number)
+        : MAX_DOC_PAGES,
       raw.padding,
       raw.options,
       raw.fileKey,

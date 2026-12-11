@@ -5468,6 +5468,8 @@ export async function initPopup(): Promise<void> {
           if (count === 0) {
             scanForNamesPanel.hidden = true;
           } else {
+            const panelTitle = document.getElementById("scan-for-names-title");
+            if (panelTitle) panelTitle.textContent = "Additional Name Candidates (Review)";
             scanForNamesPanel.hidden = false;
             const targetTabId = tabId;
             for (const cand of candidates.slice(0, 40)) {
@@ -5524,6 +5526,115 @@ export async function initPopup(): Promise<void> {
       } catch {
         const statusEl = document.getElementById("status");
         if (statusEl) statusEl.textContent = "Run Scan This Page first before scanning for additional names.";
+      }
+    })();
+  });
+
+
+  // Focused second pass: page-level "Scan for Medical Terms" (V4), mirroring
+  // Scan for Names above and the document-studio button. Candidates land in
+  // the same review panel; Add & Mask promotes one into the session findings.
+  const scanForMedicalBtn = document.getElementById("scan-for-medical-btn") as HTMLButtonElement | null;
+  scanForMedicalBtn?.addEventListener("click", () => {
+    void (async () => {
+      try {
+        const pinnedId = lastState?.pinnedTarget?.pinnedTabId;
+        let tabId: number | undefined = typeof pinnedId === "number" ? pinnedId : undefined;
+        if (typeof tabId !== "number") {
+          const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tabs?.[0]?.id;
+        }
+        if (typeof tabId !== "number") return;
+        const resp = (await chrome.tabs.sendMessage(tabId, { type: "SCAN_FOR_MEDICAL_TERMS_PASS" }, { frameId: 0 })) as
+          | {
+              ok?: boolean;
+              candidates?: Array<{
+                value: string;
+                entityType?: string;
+                confidence: number;
+                contextSnippet?: string;
+                start: number;
+                end: number;
+              }>;
+              error?: string;
+            }
+          | undefined;
+        const statusEl = document.getElementById("status");
+        const summaryEl = document.getElementById("scan-summary");
+        if (summaryEl) summaryEl.hidden = false;
+        if (!resp?.ok) {
+          if (statusEl) statusEl.textContent = resp?.error ?? "Run a page scan first, then click Scan for Medical Terms.";
+          if (scanForNamesPanel) scanForNamesPanel.hidden = true;
+          return;
+        }
+        const candidates = resp.candidates ?? [];
+        const count = candidates.length;
+        if (statusEl) {
+          statusEl.textContent =
+            count > 0
+              ? `Scan for Medical Terms found ${count} additional review candidate${count === 1 ? "" : "s"}.`
+              : "Scan for Medical Terms found no additional medical terms.";
+        }
+        if (scanForNamesPanel && scanForNamesList) {
+          scanForNamesList.replaceChildren();
+          if (count === 0) {
+            scanForNamesPanel.hidden = true;
+          } else {
+            const panelTitle = document.getElementById("scan-for-names-title");
+            if (panelTitle) panelTitle.textContent = "Additional Medical Terms (Review)";
+            scanForNamesPanel.hidden = false;
+            const targetTabId = tabId;
+            for (const cand of candidates.slice(0, 40)) {
+              const li = document.createElement("li");
+              li.className = "name-review-item";
+              const meta = document.createElement("div");
+              meta.className = "name-review-item__meta";
+              const title = document.createElement("strong");
+              title.textContent = `${cand.value} · Medical term`;
+              meta.appendChild(title);
+              if (cand.contextSnippet) {
+                const ctx = document.createElement("span");
+                ctx.className = "footnote";
+                ctx.textContent = cand.contextSnippet;
+                meta.appendChild(ctx);
+              }
+              const promoteBtn = document.createElement("button");
+              promoteBtn.type = "button";
+              promoteBtn.className = "btn btn--primary btn--sm";
+              promoteBtn.textContent = "Add & Mask";
+              promoteBtn.addEventListener("click", () => {
+                promoteBtn.disabled = true;
+                void (async () => {
+                  try {
+                    const promResp = (await chrome.tabs.sendMessage(
+                      targetTabId,
+                      {
+                        type: "PROMOTE_MEDICAL_TERM_CANDIDATE",
+                        start: cand.start,
+                        end: cand.end,
+                        confidence: cand.confidence,
+                        entityType: cand.entityType,
+                      },
+                      { frameId: 0 }
+                    )) as { ok?: boolean } | undefined;
+                    if (promResp?.ok) {
+                      promoteBtn.textContent = "Added";
+                    } else {
+                      promoteBtn.disabled = false;
+                    }
+                  } catch {
+                    promoteBtn.disabled = false;
+                  }
+                })();
+              });
+              li.append(meta, promoteBtn);
+              scanForNamesList.appendChild(li);
+            }
+          }
+        }
+      } catch {
+        const statusEl = document.getElementById("status");
+        if (statusEl) statusEl.textContent = "Run Scan This Page first before scanning for medical terms.";
       }
     })();
   });
