@@ -7735,8 +7735,8 @@ export async function initPopup(): Promise<void> {
       // document session. The markup default is the Protection tab, which
       // would leave the restored studio hidden inside the hidden Document
       // panel; land on Document so the redaction controls are reachable.
+      if (isFreshRestore) switchTab("document");
       if (isFreshRestore) {
-        switchTab("document");
         // Return to a staged document: resume/delete/export first, with the
         // workspace (and worker sandbox) locked until Resume (partial #8).
         void (async () => {
