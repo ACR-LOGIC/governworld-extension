@@ -1594,7 +1594,50 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (!text || text.trim().length === 0) return;
 
     const matches = detectGuardFindings(text);
-    if (matches.length === 0) return;
+    // A locked vault means Priority Items cannot be checked. Even when no
+    // detector match is found, a paste must not pass silently: intercept and
+    // disclose, offering an explicit proceed-anyway or unlock path.
+    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    if (matches.length === 0 && !priorityLocked) return;
+    if (matches.length === 0 && priorityLocked) {
+      originalEvent.preventDefault();
+      if (typeof originalEvent.stopImmediatePropagation === "function") {
+        originalEvent.stopImmediatePropagation();
+      }
+      try {
+        openDialog(target, [], {
+          title: "GovernWorld — Priority Items locked",
+          subtitle: "Priority Items are locked and were not checked. Unlock the vault in Settings → Protection, or paste anyway.",
+          sanitizeLabel: "Open Settings",
+          rawLabel: "Paste anyway",
+          onSanitize: () => {
+            try {
+              window.open(chrome.runtime.getURL("popup.html"));
+            } catch {
+              // best effort
+            }
+          },
+          onRaw: () => {
+            insertTextIntoElement(target, text);
+            if (
+              effectiveSettings.notificationPrefs?.toastEnabled &&
+              effectiveSettings.notificationPrefs?.notifyPasteInterception
+            ) {
+              showToast({
+                title: "GovernWorld — Paste Shield",
+                message: "Pasted as-is (Priority Items locked).",
+                level: "warning",
+                durationMs: 3500,
+              });
+            }
+          },
+          onCancel: () => {},
+        });
+      } catch {
+        // Fail closed: paste stays cancelled and nothing reaches the page.
+      }
+      return;
+    }
 
     // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
     // field of an active login-classified form, checking the post-paste combined value too.

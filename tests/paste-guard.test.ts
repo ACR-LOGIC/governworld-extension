@@ -1055,3 +1055,68 @@ describe("Paste Guard - Event Interception & Lifecycle", () => {
     teardown();
   });
 });
+
+describe("Paste Guard - Locked Vault Disclosure (Item 4)", () => {
+  it("intercepts a paste and discloses when the Priority vault is locked even with no detector match", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("input", { type: "text" });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "locked",
+    });
+
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    const pasteEvent = {
+      type: "paste",
+      target,
+      clipboardData: {
+        getData: (type: string) => (type === "text/plain" ? "hello world" : ""),
+      },
+      preventDefault,
+      stopPropagation,
+    };
+
+    doc.dispatchEvent(pasteEvent);
+
+    // Locked vault: paste must not pass silently; it is intercepted and a
+    // disclosure dialog is shown instead of inserting raw text.
+    expect(preventDefault).toHaveBeenCalled();
+    const host = doc.getElementById("__governworld-paste-guard-host");
+    expect(host).not.toBeNull();
+
+    teardown();
+  });
+
+  it("still lets a safe paste proceed when the vault is unlocked", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("input", { type: "text" });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "unlocked",
+    });
+
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    const pasteEvent = {
+      type: "paste",
+      target,
+      clipboardData: {
+        getData: (type: string) => (type === "text/plain" ? "hello world" : ""),
+      },
+      preventDefault,
+      stopPropagation,
+    };
+
+    doc.dispatchEvent(pasteEvent);
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+
+    teardown();
+  });
+});
