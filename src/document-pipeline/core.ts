@@ -7,7 +7,7 @@ import { detectCustomProfileEntries } from "../shared/nameProfiles.js";
 import { maskContext, maskValue, type RawMatch } from "../content/detect.js";
 import { detect } from "../content/detect.js";
 import { detectMedicalDictionaryTerms } from "../content/detectors/medicalDictionary.js";
-import { detectPriorityItems } from "../shared/priorityItems.js";
+import { detectPriorityItems, mergePriorityMatches } from "../shared/priorityItems.js";
 import { isMedicalEntityType } from "../shared/types.js";
 import type { PriorityItem } from "../shared/priorityItems.js";
 import { enrichAndBoostNames, isNameStructured, parseName } from "../content/detectors/nameParser.js";
@@ -160,11 +160,16 @@ export function findingsFromOcrPages(
       }
     }
     if (options?.priorityItems && options.priorityItems.length > 0) {
-      for (const hit of detectPriorityItems(page.fullText, options.priorityItems)) {
-        if (overlapsOccupied(hit.start, hit.end)) continue;
-        matches.push(hit);
-        occupied.push({ start: hit.start, end: hit.end });
-      }
+      // Priority hits merge by union, never by overlap-rejection: a base
+      // detector matching only part of a labelled account value must not
+      // cause the full priority span to be discarded (partial redaction).
+      matches = mergePriorityMatches(
+        page.fullText,
+        matches,
+        detectPriorityItems(page.fullText, options.priorityItems)
+      ) as AnnotatedMatch[];
+      occupied.length = 0;
+      occupied.push(...matches.map((m) => ({ start: m.start, end: m.end })));
     }
     if (activeProfiles.length > 0) {
       const profileHits = detectCustomProfileEntries(page.fullText, activeProfiles);

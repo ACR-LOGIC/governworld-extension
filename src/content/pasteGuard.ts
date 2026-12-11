@@ -26,6 +26,11 @@ import { evaluateSitePolicies, findMatchingFullSiteBlockPolicy, matchesUrlPatter
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { evaluateComplianceScore, extractComplianceFindings } from "../shared/complianceScore.js";
 import {
+  detectPriorityItems,
+  mergePriorityMatches,
+  type PriorityItem,
+} from "../shared/priorityItems.js";
+import {
   AUTOFILL_ANIMATION_NAME,
   AutofillValueTracker,
   classifyLoginForm,
@@ -61,14 +66,25 @@ export { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.
 import { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.js";
 
 /** Pure detector helper for paste inspection */
+export interface PasteFindingOptions {
+  medicalDictionaryEnabled?: boolean;
+  clinicMode?: ClinicMode;
+  /**
+   * Decrypted Priority Items for this session, supplied only while the
+   * feature is enabled and the local vault is unlocked. Held in memory by
+   * the guard; never stored, logged, or sent anywhere by this module.
+   */
+  priorityItems?: readonly PriorityItem[];
+}
+
 export function detectPasteFindings(
   text: string,
   enabledCategories: FindingCategory[] = DEFAULT_SETTINGS.enabledCategories,
   customPatterns: CustomPattern[] = [],
-  medicalOpts?: { medicalDictionaryEnabled?: boolean; clinicMode?: ClinicMode }
+  medicalOpts?: PasteFindingOptions
 ): RawMatch[] {
   if (!text || typeof text !== "string" || text.trim().length === 0) return [];
-  const base = detect(text, enabledCategories, customPatterns);
+  let base: RawMatch[] = detect(text, enabledCategories, customPatterns);
   if (medicalOpts?.medicalDictionaryEnabled) {
     const mode = medicalOpts.clinicMode ?? "general";
     if (isMedicalDictionaryLoaded()) {
@@ -80,7 +96,32 @@ export function detectPasteFindings(
       void ensureMedicalDictionaryLoaded(mode);
     }
   }
-  return base;
+  if (medicalOpts?.priorityItems && medicalOpts.priorityItems.length > 0) {
+    base = mergePriorityMatches(text, base, detectPriorityItems(text, medicalOpts.priorityItems));
+  }
+  // Sanitization replaces spans by offset, so the guard's finding list must
+  // be non-overlapping. Union any remaining overlaps (a review-action
+  // priority hit partially overlapping a detector match), keeping the
+  // non-review identity so protection is never downgraded.
+  const sorted = [...base].sort((a, b) => a.start - b.start || b.end - a.end);
+  const unioned: RawMatch[] = [];
+  for (const match of sorted) {
+    const last = unioned[unioned.length - 1];
+    if (last && match.start < last.end) {
+      const end = Math.max(last.end, match.end);
+      const identity = last.reviewOnly && !match.reviewOnly ? match : last;
+      unioned[unioned.length - 1] = {
+        ...identity,
+        start: last.start,
+        end,
+        value: text.slice(last.start, end),
+        confidence: Math.max(last.confidence, match.confidence),
+      };
+    } else {
+      unioned.push(match);
+    }
+  }
+  return unioned;
 }
 
 /** Pure sanitization helper replacing detected spans with [REDACTED] placeholders */
@@ -1129,11 +1170,17 @@ export function isEditableElement(el: unknown): el is HTMLElement {
  *
  * Returns a teardown function for clean cleanup in tests or page lifecycle.
  */
+export type PriorityGuardState = "disabled" | "locked" | "unlocked" | "unknown";
+
 export interface InitPasteGuardOptions {
   /** Seed settings (normalized) instead of defaults; storage still overrides. */
   initialSettings?: Settings;
   /** Seed site policies instead of empty; storage still overrides. */
   initialSitePolicies?: SitePolicy[];
+  /** Seed decrypted Priority Items (tests); the worker session still overrides. */
+  initialPriorityItems?: PriorityItem[];
+  /** Seed the Priority Items vault state (tests). */
+  initialPriorityState?: PriorityGuardState;
 }
 
 export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOptions): () => void {
@@ -1148,6 +1195,35 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   let cachedEnabledCategories: FindingCategory[] = [...cachedSettings.enabledCategories];
   let cachedMedicalDictionaryEnabled = cachedSettings.medicalDictionaryEnabled === true;
   let cachedClinicMode: ClinicMode = cachedSettings.clinicMode ?? "general";
+  // Priority Items: decrypted values live only in this closure while the
+  // feature is enabled and the vault session is unlocked. They are fetched
+  // from the service worker's in-memory session (never from storage, where
+  // only the encrypted vault exists) and cleared on lock/disable.
+  let cachedPriorityItems: PriorityItem[] = opts?.initialPriorityItems
+    ? opts.initialPriorityItems.map((item) => ({ ...item }))
+    : [];
+  let cachedPriorityState: PriorityGuardState =
+    opts?.initialPriorityState ??
+    (cachedPriorityItems.length > 0
+      ? "unlocked"
+      : cachedSettings.priorityItemsEnabled
+        ? "unknown"
+        : "disabled");
+  const detectGuardFindings = (text: string): RawMatch[] =>
+    detectPasteFindings(text, cachedEnabledCategories, cachedCustomPatterns, {
+      medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+      clinicMode: cachedClinicMode,
+      priorityItems:
+        cachedSettings.priorityItemsEnabled && cachedPriorityState === "unlocked"
+          ? cachedPriorityItems
+          : undefined,
+    });
+  const priorityUncheckedNote = (): string | null => {
+    if (!cachedSettings.priorityItemsEnabled) return null;
+    if (cachedPriorityState === "locked") return "Priority Items are locked and were not checked.";
+    if (cachedPriorityState === "unknown") return "Priority Items could not be checked (vault state unknown).";
+    return null;
+  };
   let activeDialog: ActiveDialogHandle | null = null;
   const attachedRoots = new WeakSet<Document | ShadowRoot>();
   const attachedList: Array<Document | ShadowRoot> = [];
@@ -1181,22 +1257,36 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     matches: RawMatch[],
     callbacks: PasteGuardDialogCallbacks,
   ): void => {
+    const note = priorityUncheckedNote();
+    const notedCallbacks: PasteGuardDialogCallbacks = note
+      ? {
+          ...callbacks,
+          complianceReason: callbacks.complianceReason
+            ? `${callbacks.complianceReason} ${note}`
+            : callbacks.complianceReason,
+          subtitle: callbacks.complianceReason
+            ? callbacks.subtitle
+            : callbacks.subtitle
+              ? `${callbacks.subtitle} ${note}`
+              : note,
+        }
+      : callbacks;
     const wrappedCallbacks: PasteGuardDialogCallbacks = {
-      ...callbacks,
+      ...notedCallbacks,
       onSanitize: () => {
         activeDialog = null;
-        callbacks.onSanitize();
+        notedCallbacks.onSanitize();
       },
       onRaw:
-        typeof callbacks.onRaw === "function"
+        typeof notedCallbacks.onRaw === "function"
           ? () => {
               activeDialog = null;
-              callbacks.onRaw?.();
+              notedCallbacks.onRaw?.();
             }
           : undefined,
       onCancel: () => {
         activeDialog = null;
-        callbacks.onCancel();
+        notedCallbacks.onCancel();
       },
     };
     try {
@@ -1229,6 +1319,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     cachedEnabledCategories = eff.enabledCategories;
     cachedMedicalDictionaryEnabled = enforced.medicalDictionaryEnabled === true;
     cachedClinicMode = enforced.clinicMode ?? "general";
+    if (cachedMode === "off") {
+      // Protection off means off: do not keep decrypted values in memory.
+      cachedPriorityItems = [];
+      if (cachedPriorityState === "unlocked") cachedPriorityState = "unknown";
+    }
     if (cachedMedicalDictionaryEnabled && !isMedicalDictionaryLoaded()) {
       void ensureMedicalDictionaryLoaded(cachedClinicMode);
     }
@@ -1259,6 +1354,99 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
+
+  /**
+   * Pull the decrypted Priority Items session from the service worker.
+   * Paste/submit handling is synchronous, so the guard caches the items in
+   * memory ahead of time and refreshes on: init, settings change, a worker
+   * ping when the vault session is set/cleared (unlock/lock in the popup),
+   * and page focus/visibility (covers a missed ping). A locked or disabled
+   * answer clears the cache immediately — protection must not keep claiming
+   * to check values it no longer holds, and held values must not outlive a
+   * lock. A transport failure keeps the last known state marked "unknown"
+   * rather than silently dropping or inventing protection.
+   */
+  const refreshPriorityItems = async (): Promise<void> => {
+    if (cachedMode === "off") {
+      cachedPriorityItems = [];
+      return;
+    }
+    if (!cachedSettings.priorityItemsEnabled) {
+      cachedPriorityItems = [];
+      cachedPriorityState = "disabled";
+      return;
+    }
+    try {
+      if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
+        cachedPriorityState = cachedPriorityItems.length > 0 ? cachedPriorityState : "unknown";
+        return;
+      }
+      const response = (await chrome.runtime.sendMessage({
+        type: "CONTENT_GET_PRIORITY_ITEMS_SESSION",
+        requestId: `pg_${Date.now().toString(36)}`,
+      })) as { ok?: unknown; state?: unknown; items?: unknown } | undefined;
+      if (!response || response.ok !== true) {
+        cachedPriorityState = "unknown";
+        return;
+      }
+      if (response.state === "disabled" || response.state === "locked") {
+        cachedPriorityItems = [];
+        cachedPriorityState = response.state;
+        return;
+      }
+      if (response.state === "unlocked" && Array.isArray(response.items)) {
+        const items: PriorityItem[] = [];
+        for (const item of response.items.slice(0, 100)) {
+          if (
+            item && typeof item === "object" &&
+            typeof (item as PriorityItem).id === "string" &&
+            typeof (item as PriorityItem).label === "string" &&
+            typeof (item as PriorityItem).value === "string" &&
+            typeof (item as PriorityItem).enabled === "boolean" &&
+            ((item as PriorityItem).matchMode === "exact" || (item as PriorityItem).matchMode === "partial") &&
+            ((item as PriorityItem).action === "mask" || (item as PriorityItem).action === "review")
+          ) {
+            items.push({ ...(item as PriorityItem) });
+          }
+        }
+        cachedPriorityItems = items;
+        cachedPriorityState = "unlocked";
+        return;
+      }
+      cachedPriorityState = "unknown";
+    } catch {
+      cachedPriorityState = "unknown";
+    }
+  };
+
+  const prioritySessionListener = (message: unknown, sender: { id?: string }): void => {
+    if (!message || typeof message !== "object") return;
+    if ((message as { type?: unknown }).type !== "PRIORITY_ITEMS_SESSION_CHANGED") return;
+    // Only the extension's own worker may trigger a refresh; the ping itself
+    // carries no values, the guard re-fetches through the authorized channel.
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime?.id && sender?.id !== chrome.runtime.id) return;
+    } catch {
+      return;
+    }
+    void refreshPriorityItems();
+  };
+  if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener(prioritySessionListener);
+  }
+  const priorityFocusListener = (): void => {
+    if (cachedSettings.priorityItemsEnabled) void refreshPriorityItems();
+  };
+  const priorityVisibilityListener = (): void => {
+    if (doc.visibilityState === "visible") priorityFocusListener();
+  };
+  try {
+    doc.defaultView?.addEventListener?.("focus", priorityFocusListener);
+    doc.addEventListener?.("visibilitychange", priorityVisibilityListener);
+  } catch {
+    // Minimal DOM shims: init/settings/ping refresh still apply.
+  }
+
   // Load settings, custom patterns, and verified enterprise policy before recomputing
   const loadStored = async () => {
     try {
@@ -1287,6 +1475,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     await refreshPolicy();
     recompute();
     checkFullSiteBlock();
+    await refreshPriorityItems();
   };
 
   void loadStored();
@@ -1297,6 +1486,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       if (changes.settings) {
         cachedSettings = normalizeSettings(changes.settings.newValue);
         recompute();
+        void refreshPriorityItems();
       }
       if (changes.customPatterns && Array.isArray(changes.customPatterns.newValue)) {
         cachedCustomPatterns = changes.customPatterns.newValue;
@@ -1342,7 +1532,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (cachedMode === "off") return;
     if (!text || text.trim().length === 0) return;
 
-    const matches = detectPasteFindings(text, cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
+    const matches = detectGuardFindings(text);
     if (matches.length === 0) return;
 
     // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
@@ -1362,10 +1552,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       matches,
       doc,
       (otherVal) =>
-        detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
-          medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-          clinicMode: cachedClinicMode,
-        }),
+        detectGuardFindings(otherVal),
       combinedResultValue
     );
     if (loginAllowance.allowed) {
@@ -1612,18 +1799,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       const diff = extractInsertedDiff(preText, postText);
       if (!diff) return;
 
-      const diffMatches = detectPasteFindings(diff, cachedEnabledCategories, cachedCustomPatterns, {
-        medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-        clinicMode: cachedClinicMode,
-      });
+      const diffMatches = detectGuardFindings(diff);
       const candidateText = diffMatches.length > 0 ? diff : postText;
       const matches =
         diffMatches.length > 0
           ? diffMatches
-          : detectPasteFindings(postText, cachedEnabledCategories, cachedCustomPatterns, {
-              medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-              clinicMode: cachedClinicMode,
-            });
+          : detectGuardFindings(postText);
       if (matches.length === 0) return;
 
       const loginAllowance = evaluateLoneLoginEmailAllowance(
@@ -1631,10 +1812,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         matches,
         doc,
         (otherVal) =>
-          detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
-            medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-            clinicMode: cachedClinicMode,
-          }),
+          detectGuardFindings(otherVal),
         postText
       );
       if (loginAllowance.allowed) {
@@ -1761,10 +1939,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           try {
             const fileText = await file.text();
             if (fileText) {
-              const matches = detectPasteFindings(fileText, cachedEnabledCategories, cachedCustomPatterns, {
-                medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-                clinicMode: cachedClinicMode,
-              });
+              const matches = detectGuardFindings(fileText);
               if (matches.length > 0) {
                 const complianceFindings = extractComplianceFindings(fileText, matches);
                 const complianceEval = evaluateComplianceScore(complianceFindings, dest, "upload");
@@ -2000,7 +2175,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const text = getElementText(target);
     if (!text || text.trim().length === 0) return;
 
-    const matches = detectPasteFindings(text, cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
+    const matches = detectGuardFindings(text);
     if (matches.length === 0) return;
 
     // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
@@ -2010,10 +2185,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       matches,
       doc,
       (otherVal) =>
-        detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
-          medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-          clinicMode: cachedClinicMode,
-        })
+        detectGuardFindings(otherVal)
     );
     if (loginAllowance.allowed) {
       if (loginAllowance.form && isInputElement(target)) {
@@ -2192,14 +2364,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) continue;
       const val = input.value || "";
       if (!val || val.length < 3) continue;
-      const matches = detectPasteFindings(val, cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
+      const matches = detectGuardFindings(val);
       if (matches.length > 0) {
         // Item 3 + Item 7: allow lone login email (including autofilled) without blocking login submit.
         const loginAllowance = evaluateLoneLoginEmailAllowance(input, matches, doc, (otherVal) =>
-          detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
-            medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-            clinicMode: cachedClinicMode,
-          })
+          detectGuardFindings(otherVal)
         );
         if (loginAllowance.allowed) {
           showLoginModeIndicator(doc);
@@ -2300,7 +2469,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           for (const input of inputs) {
             const type = (input.type || "").toLowerCase();
             if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) continue;
-            const matches = detectPasteFindings(input.value || "", cachedEnabledCategories, cachedCustomPatterns, { medicalDictionaryEnabled: cachedMedicalDictionaryEnabled, clinicMode: cachedClinicMode });
+            const matches = detectGuardFindings(input.value || "");
             if (matches.length > 0) {
               input.value = sanitizePastedText(input.value, matches, effectiveSettings.defaultStampText);
               try {
@@ -2378,10 +2547,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           if (typeof file.text === "function") {
             const fileText = await file.text();
             if (fileText) {
-              const matches = detectPasteFindings(fileText, cachedEnabledCategories, cachedCustomPatterns, {
-                medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-                clinicMode: cachedClinicMode,
-              });
+              const matches = detectGuardFindings(fileText);
               if (matches.length > 0) {
                 intercepted = true;
                 const complianceFindings = extractComplianceFindings(fileText, matches);
@@ -2553,10 +2719,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (val.length < 3) return;
     if (!autofillTracker.hasChangedSinceInspection(target, val)) return;
 
-    const matches = detectPasteFindings(val, cachedEnabledCategories, cachedCustomPatterns, {
-      medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-      clinicMode: cachedClinicMode,
-    });
+    const matches = detectGuardFindings(val);
     if (matches.length === 0) {
       autofillTracker.markInspected(target, val);
       return;
@@ -2564,10 +2727,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     // Item 3 + Item 7: allow lone email autofill on login-classified forms (warn-only indicator).
     const loginAllowance = evaluateLoneLoginEmailAllowance(target, matches, doc, (otherVal) =>
-      detectPasteFindings(otherVal, cachedEnabledCategories, cachedCustomPatterns, {
-        medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-        clinicMode: cachedClinicMode,
-      })
+      detectGuardFindings(otherVal)
     );
     if (loginAllowance.allowed) {
       autofillTracker.markInspected(target, val);
@@ -2827,6 +2987,16 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (typeof chrome !== "undefined" && chrome.storage?.onChanged?.removeListener) {
       chrome.storage.onChanged.removeListener(storageListener);
     }
+    if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.removeListener) {
+      chrome.runtime.onMessage.removeListener(prioritySessionListener);
+    }
+    try {
+      doc.defaultView?.removeEventListener?.("focus", priorityFocusListener);
+      doc.removeEventListener?.("visibilitychange", priorityVisibilityListener);
+    } catch {
+      // ignore
+    }
+    cachedPriorityItems = [];
     const host = doc.getElementById("__governworld-paste-guard-host");
     if (host) host.remove();
   };

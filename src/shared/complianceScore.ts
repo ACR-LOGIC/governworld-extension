@@ -148,6 +148,9 @@ export const BASE_SENSITIVITY_TABLE: Record<string, { weight: number; isPhi: boo
   payment_card: { weight: 40, isPhi: false, label: "Credit Card" },
   bank_account: { weight: 35, isPhi: false, label: "Bank Account" },
   secrets: { weight: 40, isPhi: false, label: "API Secret" },
+  // User-designated value from the local Priority Items vault. The label is
+  // all that ever reaches a reason string or audit record — never the value.
+  priority_item: { weight: 20, isPhi: false, label: "Priority Item" },
 
   // PHI
   possible_name: { weight: 15, isPhi: true, label: "Patient Name" },

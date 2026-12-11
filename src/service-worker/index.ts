@@ -172,6 +172,38 @@ const TAB_STATUS_MS = 4_000;
 const FETCH_TIMEOUT_MS = 10_000;
 /** Decrypted Priority Items are session-only and disappear with worker restart. */
 let activePriorityItemsSession: PriorityItem[] = [];
+/**
+ * Whether the popup has unlocked the vault in this worker lifetime. Distinct
+ * from an empty item list: unlocked-with-zero-items and locked must read
+ * differently to the paste/submit guard, or a locked vault looks identical
+ * to "nothing to protect" and the guard silently stops checking.
+ */
+let priorityItemsSessionUnlocked = false;
+
+/**
+ * Tell every tab's paste/submit guard the Priority Items session changed.
+ * The ping carries no values; each guard re-fetches through the authorized
+ * content-message channel, and a lock therefore clears guard caches.
+ */
+async function notifyPriorityItemsSessionChanged(): Promise<void> {
+  try {
+    const tabs = await chrome.tabs.query({});
+    await Promise.all(
+      tabs
+        .filter((tab) => typeof tab.id === "number")
+        .map((tab) =>
+          chrome.tabs
+            .sendMessage(tab.id as number, {
+              type: "PRIORITY_ITEMS_SESSION_CHANGED",
+              requestId: `pg_${Date.now().toString(36)}`,
+            })
+            .catch(() => undefined)
+        )
+    );
+  } catch {
+    // Guards also refresh on focus/settings change; a missed ping is not fatal.
+  }
+}
 
 function buildScanSettingsMessage(
   settings: Settings,
@@ -4135,6 +4167,7 @@ const CONTENT_MESSAGE_TYPES = new Set<ExtensionMessage["type"]>([
   "CONTENT_ERROR",
   "CONTENT_GET_NAME_DICTIONARIES",
   "CONTENT_LOGIN_MODE_STATE",
+  "CONTENT_GET_PRIORITY_ITEMS_SESSION",
   "CONTENT_GET_MEDICAL_DICTIONARY",
   "CONTENT_GET_MEDICAL_PACKS",
 ]);
@@ -4308,6 +4341,24 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         sendResponse({ ok: true });
         return;
       }
+      case "CONTENT_GET_PRIORITY_ITEMS_SESSION": {
+        // Only a trusted content-script sender reaches here (see
+        // isAuthorizedMessageSender): decrypted values go to the guard's
+        // in-memory cache, never to storage, audit, or an administrator.
+        const settings = await loadSettings().catch(() => null);
+        if (!settings?.priorityItemsEnabled) {
+          sendResponse({ ok: true, state: "disabled", items: [] });
+        } else if (!priorityItemsSessionUnlocked) {
+          sendResponse({ ok: true, state: "locked", items: [] });
+        } else {
+          sendResponse({
+            ok: true,
+            state: "unlocked",
+            items: activePriorityItemsSession.map((item) => ({ ...item })),
+          });
+        }
+        return;
+      }
       case "CONTENT_GET_NAME_DICTIONARIES": {
         const payload = await getNameDictionariesPayload();
         sendResponse({ ok: true, ...payload });
@@ -4344,11 +4395,15 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         break;
       case "POPUP_SET_PRIORITY_ITEMS_SESSION":
         activePriorityItemsSession = msg.items.map((item) => ({ ...item }));
+        priorityItemsSessionUnlocked = true;
         sendResponse({ ok: true });
+        void notifyPriorityItemsSessionChanged();
         break;
       case "POPUP_CLEAR_PRIORITY_ITEMS_SESSION":
         activePriorityItemsSession = [];
+        priorityItemsSessionUnlocked = false;
         sendResponse({ ok: true });
+        void notifyPriorityItemsSessionChanged();
         break;
       case "POPUP_PIN_TAB":
         await handlePopupPinTab(msg.tabId, msg.pinCurrent, msg.requestId);
