@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 // Single version source of truth: package.json -> all extension manifests,
 // TypeScript constants, privacy HTML, README.md, and AGENTS.md.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -91,13 +91,17 @@ checkOrWriteText("README.md", (raw) =>
     .replace(/(GovernWorld Extension v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?( supports)/g, `$1${VERSION}$2`)
 );
 
-// 6. AGENTS.md current release version line
-checkOrWriteText("AGENTS.md", (raw) =>
-  raw.replace(
-    /(Current release version: `)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(`\.)/,
-    `$1${VERSION}$2`
-  )
-);
+// 6. AGENTS.md current release version line (local-only file; skip when absent)
+if (existsSync(join(ROOT, "AGENTS.md"))) {
+  checkOrWriteText("AGENTS.md", (raw) =>
+    raw.replace(
+      /(Current release version: `)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(`\.)/,
+      `$1${VERSION}$2`
+    )
+  );
+} else {
+  console.log("SKIP     AGENTS.md (local-only, not present)");
+}
 
 if (mode === "check" && mismatched.length > 0) {
   console.error(`\nVersion parity check FAILED (${mismatched.length} file(s) out of sync with package.json=${VERSION}). Run \`npm run sync:version\`.`);

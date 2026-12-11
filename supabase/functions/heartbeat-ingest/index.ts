@@ -25,7 +25,9 @@ const ALLOWED_TOP_LEVEL_KEYS = new Set([
   "last_clean_shutdown_at",
   "timestamp",
   "reported_policy",
+  "nonce",
 ]);
+const NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const ALLOWED_REPORTED_POLICY_KEYS = new Set([
   "policy_version",
@@ -183,6 +185,10 @@ Deno.serve(async (req: Request) => {
 
   if (typeof body.timestamp !== "string" || Number.isNaN(Date.parse(body.timestamp))) {
     return jsonResponse(400, { ok: false, error: "Invalid timestamp" });
+  }
+
+  if (typeof body.nonce !== "string" || !NONCE_RE.test(body.nonce)) {
+    return jsonResponse(400, { ok: false, error: "Missing or invalid heartbeat nonce" });
   }
 
   if (body.event_kind !== undefined && (typeof body.event_kind !== "string" || !EVENT_KINDS.has(body.event_kind))) {

@@ -345,7 +345,7 @@ export async function recordCleanShutdown(): Promise<void> {
         apikey: SUPABASE_PUBLISHABLE_KEY,
         "x-seat-session": session.token,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, nonce: crypto.randomUUID() }),
       signal: AbortSignal.timeout(3000),
     });
   } catch {
@@ -469,7 +469,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
         apikey: SUPABASE_PUBLISHABLE_KEY,
         "x-seat-session": session.token,
       },
-      body: JSON.stringify(supabaseBody),
+      body: JSON.stringify({ ...supabaseBody, nonce: crypto.randomUUID() }),
       signal: AbortSignal.timeout(8000),
     });
 

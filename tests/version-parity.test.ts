@@ -6,7 +6,7 @@
 // constant silently misreports the build and mis-evaluates the kill switch.
 // The Firefox manifest drifted the same way, so all of them are pinned
 // to package.json here.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,9 @@ describe("version parity (P11 single source of truth)", () => {
     const firefox = json("manifest.firefox.json");
     const lock = json("package-lock.json");
     const readme = readFileSync(join(extRoot, "README.md"), "utf8");
-    const agents = readFileSync(join(extRoot, "AGENTS.md"), "utf8");
+    // AGENTS.md is local-only (removed from the remote); check it only when present.
+    const agentsPath = join(extRoot, "AGENTS.md");
+    const agents = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : null;
     const privacy = readFileSync(join(extRoot, "src/popup/privacy.html"), "utf8");
     const popupHtml = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
     const sidepanelHtml = readFileSync(join(extRoot, "src/sidepanel/sidepanel.html"), "utf8");
@@ -35,7 +37,9 @@ describe("version parity (P11 single source of truth)", () => {
     expect(lock.packages?.[""]?.version ?? lock.version).toBe(pkg.version);
     expect(readme).toContain(`Version-${pkg.version}-blue.svg`);
     expect(readme).toContain(`(\`v${pkg.version}\`)`);
-    expect(agents).toContain(`Current release version: \`${pkg.version}\`.`);
+    if (agents !== null) {
+      expect(agents).toContain(`Current release version: \`${pkg.version}\`.`);
+    }
     expect(privacy).toContain(`Extension v${pkg.version}`);
     expect(privacy).toContain(`<code>v${pkg.version}</code>`);
     expect(popupHtml).toContain('id="diag-version-value"');
