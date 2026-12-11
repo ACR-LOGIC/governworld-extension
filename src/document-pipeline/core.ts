@@ -146,7 +146,7 @@ export function findingsFromOcrPages(
 
   for (const page of pages) {
     const spans = tokenSpans(page.tokens);
-    type AnnotatedMatch = RawMatch & { reviewOnly?: boolean; customIdPrefix?: boolean; priorityItemId?: string; priorityAction?: "mask" | "review" };
+    type AnnotatedMatch = RawMatch & { reviewOnly?: boolean; customIdPrefix?: boolean; priorityItemId?: string; priorityAction?: "mask" | "review"; source?: string };
     let matches: AnnotatedMatch[] = detect(page.fullText, enabledCategories, customPatterns);
     const occupied: Array<{ start: number; end: number }> = matches.map((m) => ({ start: m.start, end: m.end }));
     const overlapsOccupied = (s: number, e: number): boolean =>
@@ -182,25 +182,78 @@ export function findingsFromOcrPages(
       const bareHits = detectTieredBareNames(page.fullText, {
         strictMode: false,
         existingSpans: occupied,
+        // Documents are name-dense and user-supplied: a dictionary first
+        // name + unknown Title-Case surname surfaces as Tier-2 review
+        // instead of being missed (B1). Review-only, never auto-masked.
+        unknownSurnameReview: true,
       });
       for (const h of bareHits) {
         if (overlapsOccupied(h.start, h.end)) continue;
         matches.push(h);
         occupied.push({ start: h.start, end: h.end });
       }
+      // Text-layout tables (label column / single-column name list) run in
+      // the normal document pass, not only behind Scan for Names: a labelled
+      // full name in a document table must be caught on first pass (V3). A
+      // multi-token table value replaces a contained single-name match
+      // ("Carlos" alone) instead of being rejected for overlapping it —
+      // that overlap rejection is what left surnames visible.
+      const textTableHits = detectTextTableNames(page.fullText, []);
+      for (const tbl of textTableHits) {
+        const overlapping = matches.filter((mm) => tbl.start < mm.end && tbl.end > mm.start);
+        const containedSinglesOnly =
+          overlapping.length > 0 &&
+          overlapping.every(
+            (mm) =>
+              mm.category === "possible_name" &&
+              mm.start >= tbl.start &&
+              mm.end <= tbl.end &&
+              // Contained single name, or the exact same span found at a
+              // lower tier (unknown-surname review): label context wins.
+              (!/\s/.test(mm.value.trim()) || (mm.start === tbl.start && mm.end === tbl.end))
+          );
+        if (overlapping.length > 0 && !containedSinglesOnly) continue;
+        if (containedSinglesOnly) {
+          matches = matches.filter((mm) => !overlapping.includes(mm));
+        }
+        matches.push(tbl);
+      }
+      // Rebuild occupancy after any contained-single replacement.
+      occupied.length = 0;
+      occupied.push(...matches.map((mm) => ({ start: mm.start, end: mm.end })));
       matches = enrichAndBoostNames(matches);
     }
 
     if (focusedNameScan) {
-      const pass = runFocusedNameScanPass(page.fullText, occupied, { activeProfiles });
+      const pass = runFocusedNameScanPass(page.fullText, occupied, {
+        activeProfiles,
+        unknownSurnameReview: true,
+      });
       for (const cand of pass.newCandidates) {
         if (overlapsOccupied(cand.start, cand.end)) continue;
         matches.push({ ...cand, reviewOnly: true, customIdPrefix: true });
         occupied.push({ start: cand.start, end: cand.end });
       }
-      const textTableHits = detectTextTableNames(page.fullText, occupied);
+      const textTableHits = detectTextTableNames(page.fullText, []);
       for (const tbl of textTableHits) {
-        if (overlapsOccupied(tbl.start, tbl.end)) continue;
+        const overlapping = matches.filter((mm) => tbl.start < mm.end && tbl.end > mm.start);
+        const containedSinglesOnly =
+          overlapping.length > 0 &&
+          overlapping.every(
+            (mm) =>
+              mm.category === "possible_name" &&
+              mm.start >= tbl.start &&
+              mm.end <= tbl.end &&
+              // Contained single name, or the exact same span found at a
+              // lower tier (unknown-surname review): label context wins.
+              (!/\s/.test(mm.value.trim()) || (mm.start === tbl.start && mm.end === tbl.end))
+          );
+        if (overlapping.length > 0 && !containedSinglesOnly) continue;
+        if (containedSinglesOnly) {
+          matches = matches.filter((mm) => !overlapping.includes(mm));
+          occupied.length = 0;
+          occupied.push(...matches.map((mm) => ({ start: mm.start, end: mm.end })));
+        }
         matches.push({ ...tbl, reviewOnly: true, customIdPrefix: true });
         occupied.push({ start: tbl.start, end: tbl.end });
       }
@@ -216,10 +269,28 @@ export function findingsFromOcrPages(
       const value = page.fullText.slice(match.start, match.end);
       const parsedName =
         match.parsedName ?? (match.category === "possible_name" ? parseName(value) : undefined);
+      // autoMaskSingleNames is the user's explicit opt-in to auto-mask
+      // single names, so it must override the review-only flag that Tier-2/
+      // Tier-3/table single names carry — previously reviewOnly was checked
+      // first and the setting was dead in the document path (B1). It never
+      // overrides an explicit per-entry "review" action (custom profile /
+      // priority item) and never auto-masks a full-name review candidate
+      // (structured first+last, e.g. unknown-surname Tier 2).
+      const isSingleName =
+        match.category === "possible_name" && !isNameStructured(parsedName);
+      const explicitReviewAction =
+        match.priorityItemId !== undefined ||
+        match.entityType === "custom_profile_name" ||
+        match.entityType === "custom_watchlist" ||
+        match.entityType === "priority_item" ||
+        match.source === "custom-profile";
+      const autoMaskApplies =
+        options?.autoMaskSingleNames === true && isSingleName && !explicitReviewAction;
       const defaultSelected =
-        match.reviewOnly === true
+        match.reviewOnly === true && !autoMaskApplies
           ? false
           : match.category !== "possible_name" ||
+            autoMaskApplies ||
             options?.autoMaskSingleNames === true ||
             isNameStructured(parsedName);
       const detectorId =
@@ -257,6 +328,16 @@ export function findingsFromOcrPages(
           resourceVersion: options?.resourceVersion,
         },
         selected: defaultSelected,
+        // An unselected document finding stays readable in the export, so it
+        // carries the reason the popup labels it with — never silent.
+        ...(!defaultSelected && match.reviewOnly === true && !autoMaskApplies
+          ? { leftVisibleReason: "review-only" as const }
+          : !defaultSelected &&
+              match.category === "possible_name" &&
+              options?.autoMaskSingleNames !== true &&
+              !isNameStructured(parsedName)
+            ? { leftVisibleReason: "single-name-review" as const }
+            : {}),
         ...(match.priorityItemId ? { policyAction: match.priorityAction === "mask" ? "redact" : "review" } : {}),
       });
     }

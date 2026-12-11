@@ -368,15 +368,43 @@ if (g.__gwRedactionContentLoaded !== true) {
           rects,
           contextPreview: contextFor(match.start, match.end),
           ...(match.category === "possible_name" ? { parsedName } : {}),
-          selected:
-            match.reviewOnly === true
-              ? false
-              : match.category !== "possible_name" ||
-                currentSettings?.autoMaskSingleNames === true ||
-                isNameStructured(parsedName),
+          selected: (() => {
+            // autoMaskSingleNames is the user's explicit opt-in to auto-mask
+            // single names: it overrides the review-only flag Tier-2/table
+            // single names carry (previously checked first, so the setting
+            // was dead for those), but never an explicit per-entry "review"
+            // action and never a full-name review candidate.
+            const isSingleName =
+              match.category === "possible_name" && !isNameStructured(parsedName);
+            const explicitReviewAction =
+              match.entityType === "custom_profile_name" ||
+              match.entityType === "custom_watchlist" ||
+              match.entityType === "priority_item";
+            const autoMaskApplies =
+              currentSettings?.autoMaskSingleNames === true &&
+              isSingleName &&
+              !explicitReviewAction;
+            if (match.reviewOnly === true && !autoMaskApplies) return false;
+            return (
+              match.category !== "possible_name" ||
+              autoMaskApplies ||
+              currentSettings?.autoMaskSingleNames === true ||
+              isNameStructured(parsedName)
+            );
+          })(),
           // A3: an unselected finding stays readable on the page, so it must
-          // carry the reason the popup labels it with — never silent.
-          ...(match.reviewOnly === true
+          // carry the reason the popup labels it with — never silent. A
+          // single name auto-masked by the user's setting is selected, so it
+          // carries no left-visible reason.
+          ...(match.reviewOnly === true &&
+          !(
+            currentSettings?.autoMaskSingleNames === true &&
+            match.category === "possible_name" &&
+            !isNameStructured(parsedName) &&
+            match.entityType !== "custom_profile_name" &&
+            match.entityType !== "custom_watchlist" &&
+            match.entityType !== "priority_item"
+          )
             ? { leftVisibleReason: "review-only" as const }
             : match.category === "possible_name" &&
                 currentSettings?.autoMaskSingleNames !== true &&
@@ -786,7 +814,23 @@ if (g.__gwRedactionContentLoaded !== true) {
           // eslint-disable-next-line security/detect-object-injection
           const absStart = segmentStarts[sIdx] + idxInSeg;
           const absEnd = absStart + hit.value.length;
-          const alreadyCovered = rawMatches.some((m) => absStart < m.end && absEnd > m.start);
+          const overlapping = rawMatches.filter((m) => absStart < m.end && absEnd > m.start);
+          // A labelled multi-token table value ("Carlos Torres") replaces a
+          // contained single-name match ("Carlos") instead of being rejected
+          // for overlapping it — that rejection left the surname visible (V3).
+          const containedSinglesOnly =
+            overlapping.length > 0 &&
+            overlapping.every(
+              (m) =>
+                m.category === "possible_name" &&
+                m.start >= absStart &&
+                m.end <= absEnd &&
+                !/\s/.test(m.value.trim())
+            );
+          const alreadyCovered = overlapping.length > 0 && !containedSinglesOnly;
+          if (containedSinglesOnly) {
+            rawMatches = rawMatches.filter((m) => !overlapping.includes(m));
+          }
           if (!alreadyCovered) {
             rawMatches.push({
               category: "possible_name",
@@ -1303,9 +1347,20 @@ if (g.__gwRedactionContentLoaded !== true) {
 
         for (const tc of pass.tableCandidates) {
           const span = findCellCombinedSpan(tc.cell, tc.value);
-          // Skip values already covered by an existing first-pass finding OR an earlier candidate
+          // Skip values already covered by an existing first-pass finding OR
+          // an earlier candidate — except a multi-token table value that
+          // strictly contains an existing single-name span: surfacing the
+          // full name is the point of the second pass (V3), and promotion
+          // removes the contained single.
+          const containedSingleOnly =
+            span !== null &&
+            !tc.isSingleToken &&
+            existingSpans
+              .filter((s) => span.start < s.end && span.end > s.start)
+              .every((s) => s.start >= span.start && s.end <= span.end && s.end - s.start < span.end - span.start);
           if (
             span &&
+            !containedSingleOnly &&
             (existingSpans.some((s) => span.start < s.end && span.end > s.start) ||
               candidates.some((c) => c.start >= 0 && span.start < c.end && span.end > c.start))
           ) {
@@ -1501,6 +1556,17 @@ if (g.__gwRedactionContentLoaded !== true) {
           }
           const id = `possible_name_${start}_${end}_promoted_${Date.now().toString(36)}`;
           const already = findings.some((f) => f.startOffset === start && f.endOffset === end);
+          // Promoting a full name supersedes a contained single-name finding
+          // ("Carlos" inside "Carlos Torres") so it is not double-counted.
+          findings = findings.filter(
+            (f) =>
+              !(
+                f.category === "possible_name" &&
+                f.startOffset >= start &&
+                f.endOffset <= end &&
+                f.endOffset - f.startOffset < end - start
+              )
+          );
           if (!already) {
             const promoted: Finding = {
               id,

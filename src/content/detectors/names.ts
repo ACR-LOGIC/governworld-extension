@@ -11,7 +11,7 @@ import type { RawMatch } from "../detect.js";
  */
 
 const NAME_LABEL_WORDS =
-  "(?:possible\\s+name|patient(?:\\s+name)?|member(?:\\s+name)?|full\\s+name|name|provider|employee|customer|client|contact|attending\\s+physician|physician|doctor|clinician|guardian|subscriber|insured)";
+  "(?:possible\\s+name|name\\s+of\\s+(?:the\\s+)?(?:patient|client|customer|employee|member)|(?:full\\s+)?legal\\s+name|patient(?:\\s+name)?|member(?:\\s+name)?|full\\s+name|name|provider(?:\\s+name)?|employee(?:\\s+name)?|customer(?:\\s+name)?|client(?:\\s+name)?|contact(?:\\s+name)?|attending\\s+(?:physician|provider)|referring\\s+(?:physician|provider)|physician|doctor|clinician|guardian(?:\\s+name)?|subscriber(?:\\s+name)?|insured(?:\\s+name)?|author|signed\\s+by)";
 
 /**
  * A label followed by its separator. The separator set includes a line break
@@ -21,8 +21,14 @@ const NAME_LABEL_WORDS =
  * Without the line break here, table-form records — the shape real EHR
  * pages use — never produced a possible_name finding at all.
  */
+// Separator between label and value: punctuation ("Name: X", "Name = X"),
+// a tab or 2+ spaces (columnar document/OCR layout, "Name    X"), or a line
+// break (label cell and value cell arrive as adjacent lines). A single space
+// is deliberately NOT a separator: "patient Maria arrived" is prose, and the
+// single-token fallback would flag prose words after every label word.
+const NAME_LABEL_SEPARATOR = "(?:[ \\t]*[:.\\-=|][ \\t]*|\\t[ \\t]*|[ \\t]{2,}|(?:[ \\t]*\\r?\\n)+[ \\t]*)";
 export const NAME_LABEL_RE = new RegExp(
-  `(?<=^|\\n)\\b${NAME_LABEL_WORDS}\\s*[:.\\-\\t|\\r\\n]\\s*(?=\\S)|(?<![\\w])\\b${NAME_LABEL_WORDS}\\s*[:.\\-\\t|\\r\\n]\\s*(?=\\S)`,
+  `(?<=^|\\n)\\b${NAME_LABEL_WORDS}${NAME_LABEL_SEPARATOR}(?=\\S)|(?<![\\w])\\b${NAME_LABEL_WORDS}${NAME_LABEL_SEPARATOR}(?=\\S)`,
   "gi",
 );
 
@@ -42,6 +48,53 @@ export const NAME_RE = new RegExp(
   `(?<![\\p{L}\\p{M}\\d])(?:${INTL_HONORIFIC_PART})?([\\p{Lu}\\p{Lt}][\\p{L}\\p{M}.'’-]*(?:[ \\t]+${NAME_PARTICLE}[\\p{Lu}\\p{Lt}][\\p{L}\\p{M}.'’-]*){1,3}${NAME_SUFFIX_PART})(?![\\p{L}\\p{M}\\d])`,
   "u",
 );
+
+/**
+ * Labelled-value variant of NAME_RE whose token separator may cross ONE line
+ * break: document OCR and page segment joining split a wrapped full name as
+ * "Name: Carlos\nTorres" (or label/value/name over three lines). Without this
+ * the labelled path saw only the first line and emitted the single first name
+ * "Carlos" — the surname stayed visible (V3). The blank-line truncation in
+ * detectNames keeps the match from reaching into the next paragraph.
+ */
+export const LABELLED_NAME_RE = new RegExp(
+  `(?<![\\p{L}\\p{M}\\d])(?:${INTL_HONORIFIC_PART})?([\\p{Lu}\\p{Lt}][\\p{L}\\p{M}.'’-]*(?:(?:[ \\t]+|[ \\t]*\\r?\\n[ \\t]*)${NAME_PARTICLE}[\\p{Lu}\\p{Lt}][\\p{L}\\p{M}.'’-]*){1,3}${NAME_SUFFIX_PART})(?![\\p{L}\\p{M}\\d])`,
+  "u",
+);
+
+/** Inverted labelled value: "Name: Torres, Carlos" (surname first). */
+const INVERTED_LABELLED_NAME_RE = new RegExp(
+  `^([\\p{Lu}\\p{Lt}][\\p{L}\\p{M}.'’-]{1,28}),[ \\t]+([\\p{Lu}\\p{Lt}][\\p{L}\\p{M}.'’-]{1,28})(?:[ \\t]+([\\p{Lu}\\p{Lt}][\\p{L}\\p{M}.'’-]{1,28}))?`,
+  "u",
+);
+
+/**
+ * Tokens that make a labelled candidate a place/placeholder, not a person
+ * ("Client name: General Hospital", "Name: Unknown"). Widening the label set
+ * must not blanket-mask common capitalized words, so any candidate carrying
+ * one of these tokens is rejected outright.
+ */
+const GENERIC_LABEL_VALUE_TOKENS = new Set([
+  "THE", "GENERAL", "HOSPITAL", "MEDICAL", "CENTER", "CENTRE", "CLINIC",
+  "HEALTH", "SYSTEM", "UNIVERSITY", "COLLEGE", "SCHOOL", "UNKNOWN",
+  "PENDING", "NONE", "NOT", "SPECIFIED", "REQUIRED", "OPTIONAL", "SELECT",
+  "ACTIVE", "INACTIVE", "VERIFIED", "COMPLETE", "COMPLETED", "STATUS",
+  "SUMMARY", "REPORT", "RECORD", "ACCOUNT", "PROFILE", "DETAILS",
+  "DATE", "TIME", "ADDRESS", "PHONE", "EMAIL", "NAME", "PATIENT", "MEMBER",
+  "FIRST", "LAST", "USER", "YOUR", "ENTER", "FIELD", "ONE", "ATTENDING",
+  "PHYSICIAN", "PROVIDER", "DOCTOR", "CLINICIAN",
+]);
+
+function hasGenericLabelValueToken(value: string): boolean {
+  return value
+    .split(/[^\p{L}\p{M}]+/u)
+    .filter(Boolean)
+    .some((tok) =>
+      GENERIC_LABEL_VALUE_TOKENS.has(
+        tok.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()
+      )
+    );
+}
 
 /**
  * Single-token Unicode name matcher for labeled fields where a single given
@@ -140,23 +193,100 @@ export function detectNames(text: string): RawMatch[] {
   const out: RawMatch[] = [];
   for (const m of text.matchAll(NAME_LABEL_RE)) {
     const valueStart = m.index + m[0].length;
-    const rest = text.slice(valueStart, Math.min(text.length, valueStart + 60));
+    const rest = text.slice(valueStart, Math.min(text.length, valueStart + 90));
     const lineEnd = rest.search(/[\r\n]/);
     const lineSlice = lineEnd === -1 ? rest : rest.slice(0, lineEnd);
+    // The labelled value may wrap onto the next line ("Name: Carlos\nTorres")
+    // but never across a blank line into the next paragraph/field block.
+    const blankLineAt = rest.search(/\r?\n[ \t]*\r?\n/);
+    const valueWindow = blankLineAt === -1 ? rest : rest.slice(0, blankLineAt);
+    const newlineSeparated = /[\r\n]/.test(m[0]);
 
-    let nameMatch = lineSlice.match(NAME_RE);
+    // Inverted surname-first value ("Name: Torres, Carlos") — the plain
+    // multi-token matcher stops at the comma and left only "Torres" visible
+    // as a single name (V3). Label context makes this deterministic.
+    const inverted = lineSlice.match(INVERTED_LABELLED_NAME_RE);
+    if (inverted && !hasGenericLabelValueToken(inverted[0])) {
+      out.push({
+        category: "possible_name",
+        confidence: 0.6,
+        value: inverted[0],
+        start: valueStart,
+        end: valueStart + inverted[0].length,
+        entityType: "patient_name",
+      });
+      continue;
+    }
+
+    let nameMatch = valueWindow.match(LABELLED_NAME_RE);
+    if (nameMatch) {
+      const matchIndex = nameMatch.index ?? 0;
+      // A match that starts on a later line is only the labelled value when
+      // the first line is empty or a placeholder ("Name: Unknown\nCarlos
+      // Torres"); otherwise it is the next field's/prose's capitalized words
+      // and must not be claimed for this label.
+      const firstLine = lineSlice.trim().toLowerCase();
+      const firstLineIsPlaceholder =
+        firstLine.length === 0 || GENERIC_NAME_LABELS.has(firstLine);
+      if (lineEnd !== -1 && matchIndex > lineEnd && !firstLineIsPlaceholder) {
+        nameMatch = lineSlice.match(NAME_RE);
+      }
+      if (nameMatch) {
+        // Crossing a line break is only for completing a wrapped name: if
+        // two or more tokens already sit before the break, the name is
+        // complete and the next line is the next field ("John Doe\nLast
+        // Name: Smith", "Robert Smith\nAttending Physician | ..."). If one
+        // token sits before the break but the next line opens with an
+        // honorific or a field label, it is a new field, not a surname
+        // ("Name: Qwertyuiop\nDr. José Hernández").
+        const nlAt = nameMatch[0].search(/\r?\n/);
+        if (nlAt > 0) {
+          const beforeBreak = nameMatch[0].slice(0, nlAt).trim();
+          const afterBreak = nameMatch[0].slice(nlAt).replace(/^[\r\n \t]+/, "");
+          const beforeTokens = beforeBreak.split(/\s+/).filter(Boolean).length;
+          const nextLineIsField =
+            /^(?:Dr|Mr|Mrs|Ms|Mx|Prof|Sr|Sra|Srta)\.?\s/.test(afterBreak) ||
+            /^[\p{L}][\p{L} ]{1,30}:/u.test(afterBreak);
+          if (beforeTokens >= 2 || nextLineIsField) {
+            const idx = nameMatch.index ?? 0;
+            nameMatch = Object.assign([beforeBreak], { index: idx, input: valueWindow }) as RegExpMatchArray;
+          }
+        }
+        // The multi-token matcher is greedy across the wrap: "Name: Carlos
+        // Torres\nStatus: Active" would claim "Status" as a third name
+        // token. Drop trailing generic/field-label tokens while a full
+        // name remains; a candidate that is generic at two tokens is a
+        // place/placeholder and is rejected whole.
+        let candidate = nameMatch[0];
+        for (;;) {
+          const toks = [...candidate.matchAll(/[^\s]+/g)];
+          if (toks.length <= 2) break;
+          const last = toks[toks.length - 1];
+          if (!hasGenericLabelValueToken(last[0])) break;
+          candidate = candidate.slice(0, last.index).replace(/\s+$/, "");
+        }
+        if (hasGenericLabelValueToken(candidate)) {
+          nameMatch = null;
+        } else if (candidate !== nameMatch[0]) {
+          const idx = nameMatch.index ?? 0;
+          nameMatch = Object.assign([candidate], { index: idx, input: valueWindow }) as RegExpMatchArray;
+        }
+      }
+    }
     // Newline-separated label/value (table cells, see NAME_LABEL_RE): the
     // label ends one line and the value starts the next. In that case require
     // a multi-word name. The single-token fallback would flag the first word
     // of whatever sentence follows the label ("Patient name\nThe clinic
     // opens…" -> "The"), so it stays available only when label and value
     // share a line ("Name: José", "Patient: Peña").
-    const newlineSeparated = /[\r\n]/.test(m[0]);
     if (!nameMatch && !newlineSeparated) {
       const singleMatch = lineSlice.match(SINGLE_UNICODE_NAME_RE);
       if (singleMatch) {
         const candidate = singleMatch[0];
-        if (!GENERIC_NAME_LABELS.has(candidate.toLowerCase().trim())) {
+        if (
+          !GENERIC_NAME_LABELS.has(candidate.toLowerCase().trim()) &&
+          !hasGenericLabelValueToken(candidate)
+        ) {
           nameMatch = singleMatch;
         }
       }
