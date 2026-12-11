@@ -26,7 +26,7 @@ const NAME_LABEL_WORDS =
 // break (label cell and value cell arrive as adjacent lines). A single space
 // is deliberately NOT a separator: "patient Maria arrived" is prose, and the
 // single-token fallback would flag prose words after every label word.
-const NAME_LABEL_SEPARATOR = "(?:[ \\t]*[:.\\-=|][ \\t]*|\\t[ \\t]*|[ \\t]{2,}|(?:[ \t]*\r?\n)+[ \t]*)\";
+const NAME_LABEL_SEPARATOR = "(?:[ \\t]*[:.\\-=|][ \\t]*|\\t[ \\t]*|[ \\t]{2,}|(?:[ \\t]*\\r?\\n)+[ \\t]*)";
 export const NAME_LABEL_RE = new RegExp(
   `(?<=^|\\n)\\b${NAME_LABEL_WORDS}${NAME_LABEL_SEPARATOR}(?=\\S)|(?<![\\w])\\b${NAME_LABEL_WORDS}${NAME_LABEL_SEPARATOR}(?=\\S)`,
   "gi",
