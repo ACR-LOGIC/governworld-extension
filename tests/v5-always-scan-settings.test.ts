@@ -151,23 +151,48 @@ afterEach(() => {
 });
 
 describe("V5 #7: always-scan / rescan / chunk defaults and normalization", () => {
-  it("defaults are off/off/off with a 20-page chunk", () => {
+  it("defaults are off/off/ON with a 20-page chunk", () => {
+    // Rescan-on-navigation defaults ON: back/hash navigation must not
+    // silently leave a protected page unmasked.
     expect(DEFAULT_SETTINGS.alwaysScanNames).toBe(false);
     expect(DEFAULT_SETTINGS.alwaysScanMedicalTerms).toBe(false);
-    expect(DEFAULT_SETTINGS.rescanOnNavigation).toBe(false);
+    expect(DEFAULT_SETTINGS.rescanOnNavigation).toBe(true);
+    expect(DEFAULT_SETTINGS.rescanOnNavigationExplicit).toBe(false);
     expect(DEFAULT_SETTINGS.documentChunkMode).toBe(20);
     const normalized = normalizeSettings({});
     expect(normalized.alwaysScanNames).toBe(false);
     expect(normalized.alwaysScanMedicalTerms).toBe(false);
-    expect(normalized.rescanOnNavigation).toBe(false);
+    expect(normalized.rescanOnNavigation).toBe(true);
     expect(normalized.documentChunkMode).toBe(20);
+  });
+
+  it("migration: unmarked stored false (old untouched default) turns on once", () => {
+    // Pre-flip builds persisted the whole blob on any save, so this stored
+    // false cannot be told apart from a deliberate opt-out. It migrates on.
+    const migrated = normalizeSettings({ rescanOnNavigation: false });
+    expect(migrated.rescanOnNavigation).toBe(true);
+    expect(migrated.rescanOnNavigationExplicit).toBe(false);
+  });
+
+  it("migration: a marked deliberate opt-out is always respected", () => {
+    const optedOut = normalizeSettings({
+      rescanOnNavigation: false,
+      rescanOnNavigationExplicit: true,
+    });
+    expect(optedOut.rescanOnNavigation).toBe(false);
+    expect(optedOut.rescanOnNavigationExplicit).toBe(true);
+    const optedIn = normalizeSettings({
+      rescanOnNavigation: true,
+      rescanOnNavigationExplicit: true,
+    });
+    expect(optedIn.rescanOnNavigation).toBe(true);
   });
 
   it("preserves explicit opt-ins, independently", () => {
     const namesOnly = normalizeSettings({ alwaysScanNames: true });
     expect(namesOnly.alwaysScanNames).toBe(true);
     expect(namesOnly.alwaysScanMedicalTerms).toBe(false);
-    expect(namesOnly.rescanOnNavigation).toBe(false);
+    expect(namesOnly.rescanOnNavigation).toBe(true);
 
     const medicalOnly = normalizeSettings({ alwaysScanMedicalTerms: true });
     expect(medicalOnly.alwaysScanNames).toBe(false);
@@ -194,7 +219,9 @@ describe("V5 #7: always-scan / rescan / chunk defaults and normalization", () =>
       });
       expect(s.alwaysScanNames).toBe(false);
       expect(s.alwaysScanMedicalTerms).toBe(false);
-      expect(s.rescanOnNavigation).toBe(false);
+      // Garbage rescan value resolves to the protective default, not to
+      // silently unmasked navigation.
+      expect(s.rescanOnNavigation).toBe(true);
     }
     for (const bad of [30, "40", 0, -20, null, undefined, "FULL", {}]) {
       expect(normalizeSettings({ documentChunkMode: bad }).documentChunkMode).toBe(20);
@@ -240,6 +267,7 @@ describe("V5 #7: persistence round-trip through chrome.storage.local", () => {
   });
 
   it("a corrupted stored blob loads as defaults, never as opt-ins", async () => {
+    // (rescanOnNavigation's default is the protective opt-in: on.)
     localStore[SETTINGS_KEY] = {
       alwaysScanNames: "true",
       alwaysScanMedicalTerms: 1,
@@ -249,7 +277,7 @@ describe("V5 #7: persistence round-trip through chrome.storage.local", () => {
     const loaded = await loadSettings();
     expect(loaded.alwaysScanNames).toBe(false);
     expect(loaded.alwaysScanMedicalTerms).toBe(false);
-    expect(loaded.rescanOnNavigation).toBe(false);
+    expect(loaded.rescanOnNavigation).toBe(true);
     expect(loaded.documentChunkMode).toBe(20);
   });
 
@@ -258,14 +286,17 @@ describe("V5 #7: persistence round-trip through chrome.storage.local", () => {
       ...DEFAULT_SETTINGS,
       alwaysScanNames: true,
       alwaysScanMedicalTerms: true,
-      rescanOnNavigation: true,
+      rescanOnNavigation: false,
+      rescanOnNavigationExplicit: true,
       documentChunkMode: 80,
     });
+    expect((await loadSettings()).rescanOnNavigation).toBe(false);
     await resetSettings();
     const loaded = await loadSettings();
     expect(loaded.alwaysScanNames).toBe(false);
     expect(loaded.alwaysScanMedicalTerms).toBe(false);
-    expect(loaded.rescanOnNavigation).toBe(false);
+    expect(loaded.rescanOnNavigation).toBe(true);
+    expect(loaded.rescanOnNavigationExplicit).toBe(false);
     expect(loaded.documentChunkMode).toBe(20);
   });
 });

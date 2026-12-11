@@ -326,8 +326,22 @@ export interface Settings {
   alwaysScanNames: boolean;
   /** Run the local medical terminology detector automatically on document upload. */
   alwaysScanMedicalTerms: boolean;
-  /** Re-scan on debounced back/hash navigation; off by default. */
+  /**
+   * Re-scan (and re-mask) on debounced back/hash/same-document navigation
+   * when protection was active on the tab. ON by default: navigating away
+   * and back must not silently leave sensitive content unmasked.
+   */
   rescanOnNavigation: boolean;
+  /**
+   * True only when the user personally set rescanOnNavigation with the
+   * settings toggle. Builds before the default flipped persisted the whole
+   * settings blob on any save, so a stored `rescanOnNavigation: false`
+   * cannot distinguish a deliberate opt-out from an untouched old default.
+   * normalizeSettings therefore treats an unmarked false as untouched (and
+   * migrates it on, once), while a marked false is a deliberate opt-out
+   * that is always respected.
+   */
+  rescanOnNavigationExplicit: boolean;
   /** Long-document processing preference. */
   documentChunkMode: "full" | 20 | 40 | 60 | 80;
 }
@@ -399,7 +413,8 @@ export const DEFAULT_SETTINGS: Settings = {
   priorityItemsEnabled: false,
   alwaysScanNames: false,
   alwaysScanMedicalTerms: false,
-  rescanOnNavigation: false,
+  rescanOnNavigation: true,
+  rescanOnNavigationExplicit: false,
   documentChunkMode: 20,
 };
 
@@ -514,7 +529,11 @@ export function normalizeSettings(raw: unknown): Settings {
   const priorityItemsEnabled = raw.priorityItemsEnabled === true;
   const alwaysScanNames = raw.alwaysScanNames === true;
   const alwaysScanMedicalTerms = raw.alwaysScanMedicalTerms === true;
-  const rescanOnNavigation = raw.rescanOnNavigation === true;
+  // Migration (see rescanOnNavigationExplicit): only a marked, deliberate
+  // opt-out stays off. A missing/garbage/unmarked value resolves to the
+  // protective default (on), never to silently unmasked navigation.
+  const rescanOnNavigationExplicit = raw.rescanOnNavigationExplicit === true;
+  const rescanOnNavigation = !(rescanOnNavigationExplicit && raw.rescanOnNavigation === false);
   const documentChunkMode: Settings["documentChunkMode"] =
     raw.documentChunkMode === "full" || raw.documentChunkMode === 20 || raw.documentChunkMode === 40 || raw.documentChunkMode === 60 || raw.documentChunkMode === 80
       ? raw.documentChunkMode
@@ -558,6 +577,7 @@ export function normalizeSettings(raw: unknown): Settings {
     alwaysScanNames,
     alwaysScanMedicalTerms,
     rescanOnNavigation,
+    rescanOnNavigationExplicit,
     documentChunkMode,
   };
 }

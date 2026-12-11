@@ -418,7 +418,7 @@ describe("service-worker message routing (content-originated types require sende
     expect(runtimeSent.at(-1)).toMatchObject({ type: "POPUP_STATE" });
   });
 
-  it("A4/B7: URL change clears the stale scan session so counts reset for the new page", async () => {
+  it("A4/B7: URL change resets stale counts behind a scanning placeholder (rescan on by default)", async () => {
     sessionStore.set("scan:42", {
       sessionId: "sess-old-page", mode: "local", findings: [{ id: "email_0_1_0" }],
       stats: { visibleChars: 100, truncated: false, totalFindings: 7 },
@@ -429,6 +429,16 @@ describe("service-worker message routing (content-originated types require sende
       fn(42, { url: "https://example.com/other#section" }, { id: 42, url: "https://example.com/other#section" });
     }
     await new Promise((r) => setTimeout(r, 50));
-    expect(sessionStore.has("scan:42")).toBe(false);
+    // The old page's 7 findings must not stand beside the new page: an
+    // empty scanning placeholder replaces them until the rescan lands.
+    const stored = sessionStore.get("scan:42") as {
+      sessionId: string; findings: unknown[]; scanning: boolean;
+      navigationRescan?: boolean; stats: { totalFindings?: number };
+    };
+    expect(stored.sessionId).not.toBe("sess-old-page");
+    expect(stored.findings).toEqual([]);
+    expect(stored.stats.totalFindings).toBe(0);
+    expect(stored.scanning).toBe(true);
+    expect(stored.navigationRescan).toBe(true);
   });
 });

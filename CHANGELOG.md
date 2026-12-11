@@ -4,7 +4,18 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
-Nothing yet. The 0.6.0 changes below are merged to `main` and held from
+- **Back/hash navigation stays protected by default:** rescan-on-navigation
+  is now on by default, so returning to a protected page (back/forward,
+  hash change, or in-page pushState/replaceState navigation) re-detects
+  and re-masks automatically instead of leaving sensitive content readable
+  until a manual rescan. Stale counts/coverage are hidden behind a
+  scanning state until the fresh result lands. Turning the setting off is
+  remembered as a deliberate choice; because earlier versions could not
+  tell a deliberate choice from the old untouched default, an untouched
+  off value is switched on one time — check the setting once if you had
+  turned it off before.
+
+The 0.6.0 changes below are merged to `main` and held from
 publication: no GitHub release and no Chrome Web Store upload yet.
 
 ## [0.6.0] - Unreleased (on hold)

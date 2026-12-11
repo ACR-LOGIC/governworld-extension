@@ -992,6 +992,23 @@ export function validateMessage(raw: unknown): ValidationResult {
         },
       };
     }
+    case "NAVIGATION_RESCAN": {
+      if (!isMode(raw.mode)) return { ok: false, error: "Invalid mode" };
+      if (typeof raw.url !== "string" || raw.url.length === 0 || raw.url.length > 2048) return { ok: false, error: "Invalid url" };
+      if (!isScanSettings(raw.settings)) return { ok: false, error: "Invalid settings" };
+      if (raw.selectedProfileIds !== undefined && !isStringArray(raw.selectedProfileIds)) return { ok: false, error: "Invalid selectedProfileIds" };
+      return {
+        ok: true,
+        message: {
+          type,
+          requestId,
+          mode: raw.mode,
+          url: raw.url,
+          settings: raw.settings,
+          ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds.slice(0, 50) } : {}),
+        },
+      };
+    }
     case "SCAN_PROGRESS":
     case "POPUP_SCAN_PROGRESS": {
       if (typeof raw.sessionId !== "string" || !raw.sessionId) return { ok: false, error: "Invalid sessionId" };
