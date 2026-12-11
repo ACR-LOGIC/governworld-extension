@@ -183,6 +183,7 @@
         <button id="scan-btn" class="btn btn--primary btn--block" type="button" data-i18n="scan_page_btn">Scan This Page</button>
         <div class="action-row">
           <button id="scan-for-names-btn" class="btn btn--ghost btn--sm" type="button">Scan for Names</button>
+          <button id="scan-for-medical-btn" class="btn btn--ghost btn--sm" type="button">Scan for Medical Terms</button>
           <button type="button" class="help-link help-link--sm" data-guide="guide-page-scan" data-i18n="how_to_scan" data-i18n-aria-label="guide-page-scan" aria-label="How to scan: Page Scan">How to scan ↗</button>
         </div>
       </div>
@@ -925,7 +926,7 @@
               </div>
               <div class="form-row">
                 <label for="priority-credential-kind">Unlock method</label>
-                <select id="priority-credential-kind" class="preset-select"><option value="passphrase">Passphrase</option><option value="password">Password</option><option value="passcode">Passcode (session convenience)</option></select>
+                <select id="priority-credential-kind" class="preset-select"><option value="passphrase">Passphrase</option><option value="password">Password</option><option value="passcode">Passcode</option></select>
                 <input id="priority-credential-input" type="password" autocomplete="new-password" placeholder="Required to unlock" aria-label="Priority vault unlock secret" />
               </div>
               <div class="logic-actions-row"><button id="priority-vault-setup-btn" class="btn btn--primary btn--sm" type="button">Set up / Unlock</button><button id="priority-vault-add-credential-btn" class="btn btn--ghost btn--sm" type="button">Add unlock method</button><button id="priority-vault-lock-btn" class="btn btn--ghost btn--sm" type="button">Lock</button></div>

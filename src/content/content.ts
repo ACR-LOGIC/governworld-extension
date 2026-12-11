@@ -32,7 +32,7 @@ import type { OverlayController } from "./overlay.js";
 import { initPasteGuard } from "./pasteGuard.js";
 import { showToast } from "./toast.js";
 import { validateMessage, DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudget } from "../shared/messages.js";
-import type { Finding, FindingCategory, IncompleteWindowInfo, Rect, WorkerMessage } from "../shared/types.js";
+import { isMedicalEntityType, type Finding, type FindingCategory, type IncompleteWindowInfo, type Rect, type WorkerMessage } from "../shared/types.js";
 import { ALL_CATEGORIES } from "../shared/settings.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
@@ -334,7 +334,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           match.parsedName ??
           (match.category === "possible_name" ? parseName(match.value) : undefined);
         const detectorId =
-          match.entityType === "medical_term"
+          isMedicalEntityType(match.entityType)
             ? "medical-terms"
             : match.category === "possible_name"
               ? "names"
@@ -1283,6 +1283,110 @@ if (g.__gwRedactionContentLoaded !== true) {
           candidates,
           tableCandidatesCount: pass.tableCandidates.length,
         });
+      })();
+      return true;
+    }
+
+
+    if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "SCAN_FOR_MEDICAL_TERMS_PASS") {
+      void (async () => {
+        if (!currentSettings || !combined) {
+          sendResponse({ ok: false, error: "Run a page scan first before scanning for medical terms." });
+          return;
+        }
+        // V4: page-level counterpart of the document Scan for Medical Terms
+        // button, mirroring Scan for Names: a focused second pass over the
+        // already-extracted text, diffed against what the first pass (and
+        // any already-promoted finding) already covers, returned as review
+        // candidates the user promotes with Add & Mask. The explicit click
+        // is the opt-in, so this runs even when the medical dictionary
+        // toggle is off, exactly like the document button.
+        const mode = currentSettings.clinicMode ?? "general";
+        await ensureMedicalDictionaryLoaded(mode);
+        if (!isMedicalDictionaryLoaded(mode)) {
+          sendResponse({ ok: false, error: "Medical dictionary unavailable — medical terms may be missed." });
+          return;
+        }
+        const existingSpans: Array<{ start: number; end: number }> = [
+          ...lastFirstPassSpans,
+          ...findings
+            .filter(
+              (f) =>
+                f.source !== "attr" &&
+                typeof f.startOffset === "number" &&
+                typeof f.endOffset === "number" &&
+                f.endOffset > f.startOffset
+            )
+            .map((f) => ({ start: f.startOffset, end: f.endOffset })),
+        ];
+        const candidates = detectMedicalDictionaryTerms(combined, mode)
+          .filter((hit) => !existingSpans.some((s) => hit.start < s.end && hit.end > s.start))
+          .map((hit) => ({
+            value: maskValue(hit.category, hit.value),
+            entityType: hit.entityType,
+            confidence: hit.confidence,
+            contextSnippet: maskContext(combined.slice(Math.max(0, hit.start - 40), Math.min(combined.length, hit.end + 40))),
+            start: hit.start,
+            end: hit.end,
+          }));
+        sendResponse({ ok: true, candidates });
+      })();
+      return true;
+    }
+
+    if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "PROMOTE_MEDICAL_TERM_CANDIDATE") {
+      void (async () => {
+        const req = raw as { start?: unknown; end?: unknown; confidence?: unknown; entityType?: unknown };
+        if (!sessionId || !currentSettings || !combined) {
+          sendResponse({ ok: false, error: "Run a page scan first before promoting candidates." });
+          return;
+        }
+        const hasValidSpan =
+          typeof req.start === "number" &&
+          typeof req.end === "number" &&
+          req.start >= 0 &&
+          req.end > req.start &&
+          req.end <= combined.length;
+        if (!hasValidSpan) {
+          sendResponse({ ok: false, error: "Invalid medical term candidate span." });
+          return;
+        }
+        const start = req.start as number;
+        const end = req.end as number;
+        const entityType =
+          typeof req.entityType === "string" && isMedicalEntityType(req.entityType)
+            ? req.entityType
+            : "medical_term";
+        const id = `medical_record_number_${start}_${end}_promoted_${Date.now().toString(36)}`;
+        const already = findings.some((f) => f.startOffset === start && f.endOffset === end);
+        if (!already) {
+          const mapped = mapRange(segments, segmentStarts, combined.length, start, end);
+          const promoted: Finding = {
+            id,
+            category: "medical_record_number",
+            entityType,
+            confidence: typeof req.confidence === "number" ? Math.max(0.4, Math.min(1, req.confidence)) : 0.65,
+            source: "local-rules",
+            preview: maskValue("medical_record_number", combined.slice(start, end)),
+            nodeId: mapped[0]?.nodeId ?? "",
+            startOffset: start,
+            endOffset: end,
+            rects: findingRectsFromRanges(mapped),
+            contextPreview: contextFor(start, end),
+            selected: true,
+            provenance: {
+              scanId: sessionId ?? undefined,
+              detectorId: "medical-terms",
+              detectorVersion: "1",
+              targetId: pageTargetId ?? undefined,
+            },
+          };
+          findings.push(promoted);
+          lastFirstPassSpans.push({ start, end });
+          recomputeOverlay(4);
+          await emitScanResult(`promote_medical_${Date.now()}`);
+        }
+        sendResponse({ ok: true, id });
       })();
       return true;
     }
