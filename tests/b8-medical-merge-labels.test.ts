@@ -178,7 +178,14 @@ describe("B8: medical merge + toggle on pages", () => {
     expect(result).toBeDefined();
     const medical = result.findings.filter((f) => isMedicalEntityType(f.entityType));
     expect(medical.some((f) => f.entityType === "prescription")).toBe(true);
-    expect(medical.some((f) => f.entityType === "medical_condition")).toBe(true);
+    // "type 2 diabetes" is found by the labelled-diagnosis detector first, so
+    // the dictionary condition hit merges into that span instead of doubling
+    // it — either way the finding labels as a condition, never an MRN.
+    expect(
+      result.findings.some(
+        (f) => getDisplayCategoryLabel("en", f.category, f.entityType) === "Medical Condition"
+      )
+    ).toBe(true);
     for (const f of medical) {
       expect(getDisplayCategoryLabel("en", f.category, f.entityType)).not.toContain("MRN");
     }
