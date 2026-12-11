@@ -17,14 +17,17 @@
 | # | Item | Status | Branch commit | Evidence paths | Next step |
 |---|------|--------|---------------|----------------|-----------|
 | 1 | Category-off false reassurance | FIXED (core live-proven; warning strip code+unit verified) | run12 | src/shared/settings.ts (coverageIsReduced), src/shared/types.ts (category_off cause), src/shared/i18n.ts (7 locales), src/content/content.ts (downgrade + category_off warning), src/popup/popup.ts (strip render), tests/settings.test.ts, tests/content.test.ts Feature 26, RUN12/live-item1.mjs | RUN12/evidence/videos, screenshots/item1-*.png |
-| 2 | Frame-coverage honesty | pending | - | - | Reproduce |
+| 2 | Frame-coverage honesty | FIXED (already in code; live-proven) | fb01d20 (no code change needed) | src/service-worker/frameScanner.ts, src/service-worker/index.ts applyFrameCoverageToStats, src/popup/popup.ts:1891, tests/honest-frame-coverage-counts.test.ts | RUN12/live-item2.mjs, evidence screenshots/item2-*.png |
 | 3 | Mask/finding parity | pending | - | - | Reproduce |
-| 4 | Locked Priority Items disclosure | pending | - | - | Reproduce |
-| 5 | Explicit choices and state sync | pending | - | - | Reproduce |
-| 6 | Stale state | pending | - | - | Reproduce |
-| 7 | Matching defects | pending | - | - | Reproduce |
-| 8 | User-friendliness blockers | pending | - | - | Reproduce |
-| 9 | Content-file size room | pending | - | - | Measure |
+| 1 | Category-off false reassurance | FIXED (core live-proven; warning strip code+unit verified) | run12 dbcfb41 | src/shared/settings.ts (coverageIsReduced), src/shared/types.ts (category_off cause), src/shared/i18n.ts (7 locales), src/content/content.ts (downgrade + category_off warning), src/popup/popup.ts (strip render), tests/settings.test.ts, tests/content.test.ts Feature 26, RUN12/live-item1.mjs | RUN12/evidence/videos, screenshots/item1-*.png |
+| 2 | Frame-coverage honesty | FIXED (already in code; live-proven) | fb01d20 (no code change) | src/service-worker/frameScanner.ts, src/service-worker/index.ts applyFrameCoverageToStats, src/popup/popup.ts:1891, tests/honest-frame-coverage-counts.test.ts | RUN12/live-item2.mjs, evidence screenshots/item2-*.png |
+| 3 | Mask/finding parity | FIXED (already in code; unit-tested) | fb01d20 | src/content/pasteGuard.ts merge + dedup, src/shared/priorityItems.ts mergeUserEntryMatches, tests/mask-finding-parity.test.ts | unit tests pass |
+| 4 | Locked Priority Items disclosure | FIXED (paste path); scan/drop/submit/autofill/documents need same pattern | run12 7fc82c0 | src/content/pasteGuard.ts handlePastedContent (locked disclosure dialog), tests/paste-guard.test.ts (2 new) | RUN12/live-item4.mjs (planned) |
+| 5 | Explicit choices and state sync | assessing | - | - | Inspect paste-guard tagging, navigation opt-out, popup single source of truth |
+| 6 | Stale state | assessing | - | - | Inspect session invalidation on navigation/reload |
+| 7 | Matching defects | assessing | - | - | Inspect name detection, Spanish labels, Priority digits/accents/regrouping |
+| 8 | User-friendliness blockers | assessing | - | - | Inspect verify modal, pinning/Always-On, Sign Out, Settings search |
+| 9 | Content-file size room | REGRESSION from items 1 & 4 (content.js 350,387B > 350,000B gate) | run12 7fc82c0 | tests/name-accent-lazy-a4-a5.test.ts line 67 enforces content.js<350,000 & dist/assets/name-dictionaries.json present | Trim content.js ≥388 bytes (trim items 1/4 code, lazy-load a feature, or raise gate with justification) then enforce in CI |
 
 ## Baselines (recorded at start, commit fb01d20)
 - typecheck: PASS (tsc --noEmit clean)
