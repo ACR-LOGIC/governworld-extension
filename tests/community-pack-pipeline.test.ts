@@ -66,7 +66,7 @@ describe("Item 8: Signed community rule packs distribution, revocation & anti-ro
   beforeEach(async () => {
     localStore = {};
     vi.stubGlobal("chrome", {
-      runtime: { getManifest: () => ({ version: "0.5.1" }) },
+      runtime: { getManifest: () => ({ version: "0.6.0" }) },
       storage: {
         local: {
           get: vi.fn(async (key?: string | string[]) => {
@@ -167,7 +167,7 @@ describe("Item 8: Signed community rule packs distribution, revocation & anti-ro
       signatureBase64: badSig,
       publicKeyJwk: rootPublicJwk,
       now: NOW,
-      clientVersion: "0.5.1",
+      clientVersion: "0.6.0",
     });
     expect(res).toEqual({ ok: false, reason: "bad-signature" });
   });
@@ -214,7 +214,7 @@ describe("Item 8: Signed community rule packs distribution, revocation & anti-ro
       rel1.packBytes
     );
 
-    const r1 = await syncCommunityPackSource(source, { fetchImpl: fetch1, now: NOW, clientVersion: "0.5.1" });
+    const r1 = await syncCommunityPackSource(source, { fetchImpl: fetch1, now: NOW, clientVersion: "0.6.0" });
     expect(r1.ok).toBe(true);
     expect(r1.updated).toBe(true);
     expect(r1.pack?.rules[0].confidence).toBe(MAX_COMMUNITY_RULE_CONFIDENCE);
@@ -228,7 +228,7 @@ describe("Item 8: Signed community rule packs distribution, revocation & anti-ro
       "https://rules.governworld.example/packs/core-healthcare.json",
       relOld.packBytes
     );
-    const rOld = await syncCommunityPackSource(source, { fetchImpl: fetchOld, now: NOW, clientVersion: "0.5.1" });
+    const rOld = await syncCommunityPackSource(source, { fetchImpl: fetchOld, now: NOW, clientVersion: "0.6.0" });
     expect(rOld.ok).toBe(false);
     expect(rOld.reason).toBe("stale-sequence");
 
@@ -356,11 +356,11 @@ describe("Item 8: Signed community rule packs distribution, revocation & anti-ro
       signatureBase64: badPack.sig,
       publicKeyJwk: rootPublicJwk,
       now: NOW,
-      clientVersion: "0.5.1",
+      clientVersion: "0.6.0",
     });
     expect(mRes.ok).toBe(true);
     if (!mRes.ok) return;
-    const pRes = await verifyPackAgainstManifest(badPack.packBytes, mRes.manifest, NOW, "0.5.1");
+    const pRes = await verifyPackAgainstManifest(badPack.packBytes, mRes.manifest, NOW, "0.6.0");
     expect(pRes.ok).toBe(false);
     if (!pRes.ok) expect(pRes.reason).toBe("invalid-rules");
   });

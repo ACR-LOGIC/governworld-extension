@@ -79,7 +79,7 @@ checkOrWriteText("src/api/config.ts", (raw) =>
 checkOrWriteText("src/popup/privacy.html", (raw) =>
   raw
     .replace(/(Extension v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g, `$1${VERSION}`)
-    .replace(/(GovernWorld Chrome Extension \(<code>v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(<\/code>\))/g, `$1${VERSION}$2`)
+    .replace(/(GovernWorld Data Authority extension \(<code>v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(<\/code>\))/g, `$1${VERSION}$2`)
 );
 
 // 5. README.md active version badge, release link, intro, and modes line
@@ -87,8 +87,8 @@ checkOrWriteText("README.md", (raw) =>
   raw
     .replace(/Version-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?-blue\.svg/g, `Version-${VERSION}-blue.svg`)
     .replace(/(releases\/tag\/v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g, `$1${VERSION}`)
-    .replace(/(The \*\*GovernWorld Extension\*\* \(`v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(`\))/g, `$1${VERSION}$2`)
-    .replace(/(GovernWorld Extension v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?( supports)/g, `$1${VERSION}$2`)
+    .replace(/(\*\*GovernWorld Data Authority\*\* \(`v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(`\))/g, `$1${VERSION}$2`)
+    .replace(/(GovernWorld Data Authority v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?( supports)/g, `$1${VERSION}$2`)
 );
 
 // 6. AGENTS.md current release version line (local-only file; skip when absent)

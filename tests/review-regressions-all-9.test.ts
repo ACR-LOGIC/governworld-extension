@@ -46,7 +46,7 @@ function setupChromeMock() {
 
   const mock = {
     runtime: {
-      getManifest: () => ({ version: "0.5.1" }),
+      getManifest: () => ({ version: "0.6.0" }),
       sendMessage: vi.fn(async () => ({ ok: true })),
     },
     alarms: {
