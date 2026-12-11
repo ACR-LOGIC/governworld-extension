@@ -79,7 +79,12 @@ export interface Finding {
   preview: string;
   /** Node id assigned by the content script's extraction pass. */
   nodeId: string;
-  /** Character offsets into the combined scan text. */
+  /**
+   * Character offsets into the combined scan text. 0/0 is the "no text
+   * span" sentinel for findings located by nodeId/rects only (promoted
+   * table-cell names with no mappable segment, document custom areas);
+   * negative offsets are never valid and fail message validation.
+   */
   startOffset: number;
   endOffset: number;
   /** One or more page rectangles covered by this finding. */
