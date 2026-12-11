@@ -397,6 +397,38 @@ export function evaluateProfilesForScan(
   return { activeProfiles, skipped };
 }
 
+/**
+ * Profiles a document-open prompt can offer: enabled, non-empty, and set to
+ * run only when selected. Profiles in other run modes already have their own
+ * rule (always / first scan / when applicable), so asking about them would
+ * promise a choice the scan does not honor.
+ */
+export function selectableProfilesForDocumentPrompt(
+  profiles: readonly CustomNameProfile[]
+): CustomNameProfile[] {
+  return profiles.filter(
+    (p) => p.enabled && p.mode === "only-if-selected" && p.entries.length > 0
+  );
+}
+
+/**
+ * Resolve a document profile prompt answer to the ids the scan receives.
+ * `choice === null` means the prompt was dismissed without choosing: the
+ * scan proceeds with the fallback selection (the profile bar) instead of
+ * blocking. An explicit empty choice means "no profile — default scan".
+ * Ids that are not selectable are dropped so a stale answer cannot widen
+ * the scan beyond what the prompt offered.
+ */
+export function resolveDocumentProfilePromptChoice(
+  choice: readonly string[] | null,
+  selectableIds: readonly string[],
+  fallbackIds: readonly string[] = []
+): string[] {
+  const selectable = new Set(selectableIds);
+  const source = choice ?? fallbackIds;
+  return [...new Set(source.filter((id) => selectable.has(id)))];
+}
+
 function escapeRegExpLiteral(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
