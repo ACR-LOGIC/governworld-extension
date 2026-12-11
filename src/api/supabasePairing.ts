@@ -135,7 +135,7 @@ export async function redeemSupabasePairingCode(params: {
     return {
       ok: false,
       pairingState: "local_only",
-      error: "Managed mode unavailable — trusted policy signing key is not configured.",
+      error: "Managed mode isn't set up yet, so pairing can't start. Ask your administrator to finish setting it up, then try again. Your protection keeps working on this device in the meantime.",
     };
   }
 
@@ -144,7 +144,7 @@ export async function redeemSupabasePairingCode(params: {
     return {
       ok: false,
       pairingState: "local_only",
-      error: "Please enter a valid 8-digit pairing code.",
+      error: "Enter the 8-digit pairing code from your administrator.",
     };
   }
 
@@ -153,7 +153,7 @@ export async function redeemSupabasePairingCode(params: {
     return {
       ok: false,
       pairingState: "local_only",
-      error: "Supabase pairing endpoint is unavailable.",
+      error: "Pairing isn't available right now. Check your connection and try again, or ask your administrator for help.",
     };
   }
 
@@ -227,7 +227,7 @@ export async function redeemSupabasePairingCode(params: {
       return {
         ok: false,
         pairingState: "local_only",
-        error: "Incomplete pairing response from Supabase.",
+        error: "Pairing didn't finish — the response was incomplete. Try again, or ask your administrator for a new code.",
       };
     }
 
@@ -262,7 +262,7 @@ export async function redeemSupabasePairingCode(params: {
       return {
         ok: false,
         pairingState: "local_only",
-        error: "Signed policy envelope was missing from pairing response.",
+        error: "Pairing didn't finish — your organization's settings weren't included. Ask your administrator to check the setup, then try again.",
       };
     }
 
@@ -277,7 +277,7 @@ export async function redeemSupabasePairingCode(params: {
       return {
         ok: false,
         pairingState: "local_only",
-        error: verification.reason || "Policy signature verification failed.",
+        error: verification.reason || "Pairing didn't finish — your organization's settings couldn't be verified as genuine. Ask your administrator to check the setup, then try again.",
       };
     }
 
@@ -311,7 +311,7 @@ export async function redeemSupabasePairingCode(params: {
     return {
       ok: false,
       pairingState: "local_only",
-      error: err instanceof Error ? err.message : "Supabase pairing request failed.",
+      error: err instanceof Error ? err.message : "Pairing didn't finish. Check your connection and try again, or ask your administrator for help.",
     };
   }
 }
@@ -325,11 +325,11 @@ export async function fetchSupabaseManagedPolicy(): Promise<
 > {
   const supabaseOrigin = getValidatedSupabaseOrigin();
   if (!supabaseOrigin) {
-    return { ok: false, error: "Supabase endpoint is unavailable." };
+    return { ok: false, error: "Your organization's settings can't be reached right now. Check your connection; if it keeps happening, ask your administrator for help." };
   }
   const session = await loadSupabaseSeatSession();
   if (!session?.token) {
-    return { ok: false, error: "Supabase seat session is not configured." };
+    return { ok: false, error: "This device isn't paired yet. Ask your administrator for a pairing code to get started." };
   }
   const installationId = await getInstallationId();
   const res = await fetch(`${supabaseOrigin}/functions/v1/policy-deliver`, {
@@ -345,11 +345,11 @@ export async function fetchSupabaseManagedPolicy(): Promise<
 
   if (res.status === 402) {
     await enterLapsedSubscriptionContinuity();
-    return { ok: false, lapsed: true, error: "Subscription lapsed." };
+    return { ok: false, lapsed: true, error: "Your organization's subscription has lapsed. Ask your administrator to renew it; your current settings stay in place meanwhile." };
   }
   if (res.status === 410 || res.status === 401) {
     await unlinkAndResetToDefaults();
-    return { ok: false, revoked: true, error: "Seat session revoked or replaced." };
+    return { ok: false, revoked: true, error: "This device's pairing was removed or replaced by your administrator. Ask your administrator if you need to pair again." };
   }
   const body = (await res.json().catch(() => null)) as {
     ok?: boolean;
@@ -436,7 +436,7 @@ export async function unpairSupabaseSeat(): Promise<SupabasePairingStatusSnapsho
     const status = await getSupabasePairingStatus();
     return {
       ...status,
-      error: "Unpairing is locked by your organization administrator and requires admin-side revocation.",
+      error: "Only your administrator can unpair this device. Ask your administrator to remove it if it should no longer be managed.",
     };
   }
 

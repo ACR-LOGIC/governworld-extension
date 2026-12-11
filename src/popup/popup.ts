@@ -45,7 +45,14 @@ import {
   queryAlwaysOnCapability,
   type AlwaysOnCapability,
 } from "../shared/siteAccess.js";
-import { AUDIT_KEY, recordAudit, type AuditEvent } from "../shared/audit.js";
+import {
+  AUDIT_KEY,
+  auditAccessForPairingStatus,
+  clearAuditLogIfAllowed,
+  recordAudit,
+  type AuditAccess,
+  type AuditEvent,
+} from "../shared/audit.js";
 import {
   DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE,
   isDocumentPipelineSupported,
@@ -5035,13 +5042,82 @@ export async function initPopup(): Promise<void> {
 
   const clearAuditDialog = document.getElementById("clear-audit-dialog") as HTMLDialogElement | null;
   const clearAuditConfirm = document.getElementById("clear-audit-confirm") as HTMLButtonElement | null;
+  const clearAuditBtn = document.getElementById("clear-audit-btn") as HTMLButtonElement | null;
+  const sendAuditAdminBtn = document.getElementById("send-audit-admin-btn") as HTMLButtonElement | null;
+  const auditAdminStatus = document.getElementById("audit-admin-status") as HTMLParagraphElement | null;
+
+  // V7: paired installs can view/send the audit log but not delete it;
+  // unpaired installs can delete it and send-to-admin stays greyed out.
+  // No administrator email is stored client-side (pairing state carries
+  // only organisation/seat ids), so sending = signed export download plus
+  // a plain instruction to attach the files to an email. Nothing is ever
+  // sent automatically.
+  async function currentAuditAccess(): Promise<AuditAccess> {
+    const [pairing, enrollment] = await Promise.all([
+      loadPairingState(),
+      loadManagementEnrollment(),
+    ]);
+    return auditAccessForPairingStatus(
+      pairing.status,
+      enrollment?.management_mode === "MANAGE",
+    );
+  }
+
+  async function refreshAuditAccessControls(): Promise<void> {
+    try {
+      const access = await currentAuditAccess();
+      if (clearAuditBtn) {
+        clearAuditBtn.disabled = !access.canDelete;
+        clearAuditBtn.title = access.canDelete
+          ? ""
+          : t(currentLang, "audit_paired_delete_locked");
+      }
+      if (sendAuditAdminBtn) {
+        sendAuditAdminBtn.disabled = !access.canSendToAdmin;
+        sendAuditAdminBtn.title = access.canSendToAdmin
+          ? ""
+          : t(currentLang, "audit_send_admin_unpaired");
+      }
+      if (auditAdminStatus && !auditAdminStatus.dataset.instruction) {
+        auditAdminStatus.textContent = access.paired
+          ? t(currentLang, "audit_paired_delete_locked")
+          : t(currentLang, "audit_send_admin_unpaired");
+      }
+    } catch {
+      // Leave the shipped defaults (send disabled) if state cannot be read;
+      // the click handlers below re-check pairing before acting.
+    }
+  }
+
+  void refreshAuditAccessControls();
 
   clearAuditConfirm?.addEventListener("click", async () => {
     clearAuditDialog?.close();
-    await chrome.storage.local.remove(["auditLog", "auditCheckpointState"]);
-    await refreshReviewTelemetry();
     const current = await loadSettings();
+    // Re-check at click time: a paired install must not delete the log
+    // even if the button was enabled before pairing completed.
+    if (!(await clearAuditLogIfAllowed(await currentAuditAccess()))) {
+      speakAnnouncement(t(current.language, "audit_paired_delete_locked"), current);
+      await refreshAuditAccessControls();
+      return;
+    }
+    await refreshReviewTelemetry();
     speakAnnouncement(t(current.language, "audit_cleared"), current);
+  });
+
+  sendAuditAdminBtn?.addEventListener("click", () => {
+    void (async () => {
+      if (!(await currentAuditAccess()).canSendToAdmin) {
+        await refreshAuditAccessControls();
+        return;
+      }
+      if (!(await requestExportVerification())) return;
+      await sendMessage({ type: "POPUP_EXPORT_AUDIT", requestId: requestId() });
+      if (auditAdminStatus) {
+        auditAdminStatus.dataset.instruction = "1";
+        auditAdminStatus.textContent = t(currentLang, "audit_send_admin_instruction");
+      }
+    })();
   });
 
   document.getElementById("review-export-audit-btn")?.addEventListener("click", () => {
@@ -5297,6 +5373,7 @@ export async function initPopup(): Promise<void> {
   const pairingConflictConfirm = document.getElementById("pairing-conflict-confirm") as HTMLButtonElement | null;
 
   async function checkOfficeManagerPairingStatus() {
+    void refreshAuditAccessControls();
     const detected = detectBrowserFamily();
     const profileSignoutBtn = document.getElementById("profile-signout-btn") as HTMLButtonElement | null;
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
@@ -5409,7 +5486,7 @@ export async function initPopup(): Promise<void> {
   async function validateOfficePairingPreconditions(): Promise<{ code: string } | null> {
     if (!isTrustedPolicyPublicKeyConfigured()) {
       if (officeManagerStatus) {
-        officeManagerStatus.textContent = "Managed mode unavailable — trusted policy signing key is not configured.";
+        officeManagerStatus.textContent = t(currentLang, "office_err_managed_not_set_up");
         officeManagerStatus.style.color = "var(--gw-crimson, #ef4444)";
       }
       return null;
@@ -5461,7 +5538,7 @@ export async function initPopup(): Promise<void> {
       }
 
       if (!result.ok) {
-        throw new Error(result.error || "That code could not be accepted");
+        throw new Error(result.error || "That code could not be accepted. Check the code and try again, or ask your administrator for a new one.");
       }
 
       try {
@@ -5478,7 +5555,7 @@ export async function initPopup(): Promise<void> {
       await refreshProtectionStatus();
     } catch (err: unknown) {
       if (officeManagerStatus) {
-        const detail = err instanceof Error ? err.message : "Connection refused";
+        const detail = err instanceof Error ? err.message : "the connection was refused";
         officeManagerStatus.textContent = t(currentLang, "office_err_unreachable", { detail });
         officeManagerStatus.style.color = "var(--gw-crimson, #ef4444)";
       }

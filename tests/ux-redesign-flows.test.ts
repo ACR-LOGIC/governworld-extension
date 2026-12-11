@@ -283,7 +283,8 @@ describe("UI/UX Redesign Static Layout & Hygiene Contracts", () => {
     expect(coverageBlock).toContain('switchTab("settings")');
     expect(coverageBlock).toContain('switchSettingsPage("privacy")');
 
-    expect(popupTs).toContain('chrome.storage.local.remove(["auditLog", "auditCheckpointState"])');
+    // V7: clear goes through the pairing gate, which removes both keys.
+    expect(popupTs).toContain("clearAuditLogIfAllowed(await currentAuditAccess())");
     expect(popupTs).not.toContain('"audit_log"');
     expect(popupTs).not.toContain("GovernWorld Medical Practice");
     expect(popupTs).not.toMatch(/\bwindow\.confirm\s*\(/);
@@ -604,7 +605,8 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     (document.getElementById("office-pair-btn") as HTMLButtonElement).click();
     await flushAsync();
     const officeStatus = document.getElementById("office-manager-status") as HTMLElement;
-    expect(officeStatus.textContent).toContain("Managed mode unavailable");
+    expect(officeStatus.textContent).toContain("Managed mode isn't set up yet");
+    expect(officeStatus.textContent).toContain("Ask your administrator");
     expect(officeStatus.textContent).not.toContain("GovernWorld Medical Practice");
     expect("gw_applied_managed_policy" in localStore).toBe(false);
     expect((document.getElementById("mode-badge") as HTMLElement).textContent).toBe("LOCAL");

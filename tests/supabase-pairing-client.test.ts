@@ -80,7 +80,8 @@ describe("Supabase 8-Digit Pairing Client", () => {
     const res = await redeemSupabasePairingCode({ code: "12345678" });
     expect(res.ok).toBe(false);
     expect(res.pairingState).toBe("local_only");
-    expect(res.error).toContain("trusted policy signing key");
+    expect(res.error).toContain("Managed mode isn't set up yet");
+    expect(res.error).toContain("Ask your administrator");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -193,7 +194,7 @@ describe("Supabase 8-Digit Pairing Client", () => {
 
     // Local unpair is blocked while managed (non-reversible admin lock)
     const blockedUnpair = await unpairSupabaseSeat();
-    expect(blockedUnpair.error).toContain("locked by your organization administrator");
+    expect(blockedUnpair.error).toContain("Only your administrator can unpair");
 
     // Server unpair endpoint uses seat-unpair
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });

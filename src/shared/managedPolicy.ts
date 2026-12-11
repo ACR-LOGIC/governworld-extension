@@ -444,7 +444,7 @@ export async function verifyAndValidateManagedPolicy(
     return {
       valid: false,
       code: "SIGNATURE_INVALID",
-      reason: "Cryptographic signature verification failed: signature does not match trusted administrator key.",
+      reason: "Your organization's settings couldn't be verified as genuine, so they were not applied. Ask your administrator to check the setup, then try again.",
     };
   }
 
