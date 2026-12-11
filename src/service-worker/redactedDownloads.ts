@@ -87,7 +87,12 @@ export function sanitizeRedactedFilename(filename: string, mimeType: string): st
     .replace(/^-+|-+$/g, "")
     .trim();
   const stem = base && base.toLowerCase() !== "redacted" ? base : "document";
-  const withMarker = /-redacted(-p\d+-\d+)?$/i.test(stem) ? stem : `${stem}-redacted`;
+  const lower = stem.toLowerCase();
+  const windowMarker = lower.lastIndexOf("-redacted-p");
+  const hasMarker =
+    lower.endsWith("-redacted") ||
+    (windowMarker > 0 && /^[0-9]+-[0-9]+$/.test(lower.slice(windowMarker + "-redacted-p".length)));
+  const withMarker = hasMarker ? stem : `${stem}-redacted`;
   return `${withMarker}${ext}`;
 }
 
