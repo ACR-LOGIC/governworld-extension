@@ -20,7 +20,7 @@ function profile(over: Partial<CustomNameProfile>): CustomNameProfile {
     name: "Client A",
     mode: "only-if-selected",
     schedule: null,
-    entries: [{ value: "Jane Doe", type: "name", action: "redact" }],
+    entries: [{ value: "Jane Doe", type: "person", action: "mask" }],
     enabled: true,
     ...over,
   };
