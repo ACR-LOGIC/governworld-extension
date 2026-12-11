@@ -636,3 +636,43 @@ export async function verifySignedAuditExport(
     return false;
   }
 }
+
+// ---------- Paired-install audit access (V7) ----------
+
+/**
+ * Who may delete / send the local audit log, from pairing state.
+ *
+ * Agreed design (Dec 10): a paired (organization-managed) install can view
+ * the audit log and send it to its administrator, but cannot delete it
+ * locally. An unpaired/local-only install can delete it, and
+ * send-to-administrator is unavailable (greyed out). Sending is always a
+ * user-initiated export the person attaches to their own email — never
+ * automatic egress, and the export contains only this metadata-only log
+ * (no browser history, URLs, page content, or credentials). If the
+ * extension is deleted while paired, reinstalling requires a new pairing
+ * code; that is enforced server-side and is out of scope here.
+ */
+export interface AuditAccess {
+  paired: boolean;
+  canDelete: boolean;
+  canSendToAdmin: boolean;
+}
+
+export function auditAccessForPairingStatus(
+  status: string | null | undefined,
+  managedEnrollment = false,
+): AuditAccess {
+  const paired = status === "paired" || status === "paired_offline" || managedEnrollment;
+  return { paired, canDelete: !paired, canSendToAdmin: paired };
+}
+
+/**
+ * Deletes the audit log and its checkpoint only when `access` allows it.
+ * Returns false (and deletes nothing) for paired installs, so the gate
+ * holds even if a stale/enabled button is clicked.
+ */
+export async function clearAuditLogIfAllowed(access: AuditAccess): Promise<boolean> {
+  if (!access.canDelete) return false;
+  await chrome.storage.local.remove([AUDIT_KEY, AUDIT_CHECKPOINT_KEY]);
+  return true;
+}
