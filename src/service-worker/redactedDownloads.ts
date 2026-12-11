@@ -17,8 +17,13 @@ import { docDeleteFile, docReadFile, docStoreFile } from "../shared/docDb.js";
 export const PENDING_REDACTED_DOWNLOADS_KEY = "pendingRedactedDownloads";
 export const ALARM_NAME_PENDING_DOWNLOADS_SWEEP = "governworld-pending-downloads-sweep";
 export const OFFSCREEN_BLOB_THRESHOLD_BYTES = 2 * 1024 * 1024;
-/** Unclaimed interrupted redacted copies expire after 24 hours. */
-export const PENDING_RETENTION_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Age at which a waiting redacted copy is flagged for the user's attention.
+ * This is NOT an expiry: the approved flow keeps the copy until a download is
+ * confirmed complete or the user explicitly discards it, even days later.
+ * Nothing may auto-delete a copy for crossing this age.
+ */
+export const PENDING_RETENTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SAVE_AS_GRACE_MS = 60_000;
 
 export function schedulePendingDownloadsRetentionAlarm(): void {
@@ -60,6 +65,100 @@ export interface DownloadUrlProvider {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * The one filename a redacted download may land with: a bare basename ending
+ * in "-redacted" plus the extension matching the output type. Chrome derives
+ * a name from the download URL when the suggested name is unusable, which is
+ * how a blob:/data: download landed as a bare UUID with no ".pdf" while the
+ * UI claimed "Saved …-redacted.pdf" (A5). Sanitising here, at staging time,
+ * means the pending record, the downloads API call, the
+ * onDeterminingFilename suggestion and the UI all carry the same real name.
+ */
+export function sanitizeRedactedFilename(filename: string, mimeType: string): string {
+  const ext = mimeType === "image/png" ? ".png" : ".pdf";
+  const base = (filename || "")
+    .split(/[\\/]/)
+    .pop()!
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "-")
+    .replace(/\.(pdf|docx|png|jpe?g|webp)$/i, "")
+    .replace(/^-+|-+$/g, "")
+    .trim();
+  const stem = base && base.toLowerCase() !== "redacted" ? base : "document";
+  const withMarker = /-redacted(-p\d+-\d+)?$/i.test(stem) ? stem : `${stem}-redacted`;
+  return `${withMarker}${ext}`;
+}
+
+export interface DownloadExistenceItem {
+  id?: number;
+  state?: string;
+  exists?: boolean;
+  filename?: string;
+  bytesReceived?: number;
+  totalBytes?: number;
+  fileSize?: number;
+  mime?: string;
+  url?: string;
+  finalUrl?: string;
+  error?: string;
+  canResume?: boolean;
+}
+
+/**
+ * Existence/completion check that must pass before the durable copy may be
+ * deleted (A5). A "complete" delta alone is not proof the file is on disk:
+ * the item must still be in the downloads list, report complete, not report
+ * itself missing, and have received bytes. Anything else keeps the copy.
+ */
+export function isVerifiedCompleteDownload(
+  item: DownloadExistenceItem | undefined | null,
+  rec: Pick<PendingRedactedDownload, "bytes">
+): boolean {
+  if (!item || item.state !== "complete" || item.exists === false) return false;
+  const received = typeof item.bytesReceived === "number" ? item.bytesReceived : 0;
+  if (received <= 0) return false;
+  const total = typeof item.totalBytes === "number" && item.totalBytes > 0 ? item.totalBytes : rec.bytes;
+  return total <= 0 || received >= total;
+}
+
+export async function verifyDownloadComplete(
+  downloadId: number,
+  rec: Pick<PendingRedactedDownload, "bytes">,
+  search?: (q: { id: number }) => Promise<DownloadExistenceItem[]>
+): Promise<boolean> {
+  try {
+    const doSearch =
+      search ??
+      (typeof chrome !== "undefined" && chrome.downloads?.search
+        ? (q: { id: number }) => chrome.downloads.search(q) as Promise<DownloadExistenceItem[]>
+        : null);
+    if (!doSearch) return false;
+    const items = await doSearch({ id: downloadId });
+    return isVerifiedCompleteDownload(items?.[0], rec);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Filename to suggest from chrome.downloads.onDeterminingFilename. Matches a
+ * pending record by download id, or — because that event can fire before the
+ * download() promise hands us the id — by exact byte size against a record
+ * that has no id yet. Returns null for downloads that are not ours, so other
+ * downloads keep Chrome's own naming.
+ */
+export function suggestedFilenameForDownload(
+  item: DownloadExistenceItem,
+  records: PendingRedactedDownload[]
+): string | null {
+  const byId = records.find((r) => r.downloadId !== null && r.downloadId === item.id);
+  if (byId) return sanitizeRedactedFilename(byId.filename, byId.mimeType);
+  const size = typeof item.totalBytes === "number" && item.totalBytes > 0 ? item.totalBytes : item.fileSize;
+  if (typeof size !== "number" || size <= 0) return null;
+  const unattached = records.filter((r) => r.downloadId === null && r.bytes === size);
+  return unattached.length === 1 ? sanitizeRedactedFilename(unattached[0].filename, unattached[0].mimeType) : null;
 }
 
 export function redactedCopyKey(fileKey: string, copyId: string): string {
@@ -139,7 +238,7 @@ export async function stageRedactedCopyForDownload(
     redactedKey: key,
     docHash: input.docHash,
     downloadId: null,
-    filename: input.filename,
+    filename: sanitizeRedactedFilename(input.filename, input.mimeType),
     mimeType: input.mimeType,
     bytes: input.bytes.byteLength,
     createdAt: Date.now(),
@@ -168,7 +267,7 @@ export async function updatePendingRedactedDownload(
 
 export interface DownloadChangeOutcome {
   matched: boolean;
-  outcome?: "complete" | "interrupted";
+  outcome?: "complete" | "interrupted" | "unverified";
   record?: PendingRedactedDownload;
 }
 
@@ -185,6 +284,7 @@ export async function handleRedactedDownloadChanged(
   deps?: {
     deleteBytes?: (key: string) => Promise<void>;
     revokeUrl?: (blobUrl: string) => Promise<void>;
+    search?: (q: { id: number }) => Promise<DownloadExistenceItem[]>;
   }
 ): Promise<DownloadChangeOutcome> {
   const state = delta.state?.current;
@@ -201,6 +301,21 @@ export async function handleRedactedDownloadChanged(
   const deleteBytes = deps?.deleteBytes ?? docDeleteFile;
 
   if (state === "complete") {
+    // Existence check first (A5): only a download Chrome still lists as
+    // complete, present on disk, with its bytes received may retire the
+    // durable copy. An unverifiable completion keeps the copy recoverable.
+    if (!(await verifyDownloadComplete(delta.id, rec, deps?.search))) {
+      const kept: PendingRedactedDownload = {
+        ...rec,
+        state: "interrupted",
+        error: "Download could not be verified on disk — redacted copy kept. Click Retry to save it again.",
+        canResume: false,
+      };
+      // eslint-disable-next-line security/detect-object-injection
+      records[idx] = kept;
+      await savePendingRedactedDownloads(records);
+      return { matched: true, outcome: "unverified", record: kept };
+    }
     // Confirmed complete: delete ONLY the redacted copy, preserve original for undo.
     await deleteBytes(rec.redactedKey).catch(() => undefined);
     if (rec.blobUrl && deps?.revokeUrl) {
@@ -247,6 +362,7 @@ export async function handleRedactedDownloadChanged(
 export async function reconcilePendingRedactedDownloads(deps?: {
   deleteBytes?: (key: string) => Promise<void>;
   revokeUrl?: (blobUrl: string) => Promise<void>;
+  search?: (q: { id?: number; startedAfter?: string }) => Promise<DownloadExistenceItem[]>;
 }): Promise<{ cleaned: number; recoverable: number; stillPending: number }> {
   const records = await loadPendingRedactedDownloads();
   if (records.length === 0) return { cleaned: 0, recoverable: 0, stillPending: 0 };
@@ -260,23 +376,33 @@ export async function reconcilePendingRedactedDownloads(deps?: {
   const now = Date.now();
   for (const rec of records) {
     if (rec.downloadId === null) {
-      let matchedItem: chrome.downloads.DownloadItem | undefined;
+      let matchedItem: DownloadExistenceItem | undefined;
       try {
-        if (typeof chrome !== "undefined" && chrome.downloads?.search) {
-          const candidates = await chrome.downloads.search({
+        const doSearch =
+          deps?.search ??
+          (typeof chrome !== "undefined" && chrome.downloads?.search
+            ? (q: { id?: number; startedAfter?: string }) =>
+                chrome.downloads.search(q) as Promise<DownloadExistenceItem[]>
+            : null);
+        if (doSearch) {
+          const candidates = await doSearch({
             startedAfter: new Date(Math.max(0, rec.createdAt - 5000)).toISOString(),
           });
-          const expectedName = rec.filename.toLowerCase();
+          const expectedName = sanitizeRedactedFilename(rec.filename, rec.mimeType).toLowerCase();
+          // Both name AND size must match. The old name-OR-size match let an
+          // unrelated same-size (or same-name) completed download retire a
+          // copy that was never downloaded — the waiting banner then never
+          // appeared because reconciliation had already deleted the record.
           matchedItem = candidates.find((c) => {
             const base = (c.filename || "").split(/[/\\]/).pop()?.toLowerCase() ?? "";
-            return base === expectedName || (rec.bytes > 0 && c.totalBytes === rec.bytes);
+            return base === expectedName && rec.bytes > 0 && c.totalBytes === rec.bytes;
           });
         }
       } catch {
         matchedItem = undefined;
       }
 
-      if (matchedItem?.state === "complete") {
+      if (matchedItem?.state === "complete" && isVerifiedCompleteDownload(matchedItem, rec)) {
         await deleteBytes(rec.redactedKey).catch(() => undefined);
         if (rec.blobUrl && deps?.revokeUrl) {
           await deps.revokeUrl(rec.blobUrl).catch(() => undefined);
@@ -284,12 +410,12 @@ export async function reconcilePendingRedactedDownloads(deps?: {
         cleaned += 1;
         continue;
       }
-      if (matchedItem?.state === "in_progress") {
+      if (matchedItem?.state === "in_progress" && typeof matchedItem.id === "number") {
         next.push({ ...rec, downloadId: matchedItem.id, state: "pending" });
         stillPending += 1;
         continue;
       }
-      if (matchedItem?.state === "interrupted") {
+      if (matchedItem?.state === "interrupted" && typeof matchedItem.id === "number") {
         next.push({
           ...rec,
           downloadId: matchedItem.id,
@@ -314,17 +440,23 @@ export async function reconcilePendingRedactedDownloads(deps?: {
       continue;
     }
 
-    let item: chrome.downloads.DownloadItem | undefined;
+    let item: DownloadExistenceItem | undefined;
     try {
-      if (typeof chrome !== "undefined" && chrome.downloads?.search) {
-        const items = await chrome.downloads.search({ id: rec.downloadId });
+      const doSearch =
+        deps?.search ??
+        (typeof chrome !== "undefined" && chrome.downloads?.search
+          ? (q: { id?: number; startedAfter?: string }) =>
+              chrome.downloads.search(q) as Promise<DownloadExistenceItem[]>
+          : null);
+      if (doSearch) {
+        const items = await doSearch({ id: rec.downloadId });
         item = items?.[0];
       }
     } catch {
       item = undefined;
     }
 
-    if (item?.state === "complete") {
+    if (item?.state === "complete" && isVerifiedCompleteDownload(item, rec)) {
       await deleteBytes(rec.redactedKey).catch(() => undefined);
       if (rec.blobUrl && deps?.revokeUrl) {
         await deps.revokeUrl(rec.blobUrl).catch(() => undefined);
@@ -395,7 +527,7 @@ export async function retryPendingRedactedDownload(
   try {
     const downloadId = await chrome.downloads.download({
       url,
-      filename: rec.filename,
+      filename: sanitizeRedactedFilename(rec.filename, rec.mimeType),
       saveAs: true,
     });
     await updatePendingRedactedDownload(copyId, {
@@ -436,11 +568,24 @@ export async function confirmFallbackRedactedDownload(
   deps?: {
     deleteBytes?: (key: string) => Promise<void>;
     revokeUrl?: (blobUrl: string) => Promise<void>;
+    /** Download the popup started for this copy, so completion can be tracked. */
+    downloadId?: number;
+    search?: (q: { id: number }) => Promise<DownloadExistenceItem[]>;
   }
 ): Promise<boolean> {
   const records = await loadPendingRedactedDownloads();
   const rec = records.find((r) => r.copyId === copyId);
   if (!rec) return false;
+  const downloadId = typeof deps?.downloadId === "number" ? deps.downloadId : rec.downloadId;
+  // A started download (or an anchor click) is not a saved file (A5). Attach
+  // the id so onChanged/reconciliation can retire the copy later, and delete
+  // now only if Chrome already verifies the file complete and present.
+  if (downloadId === null || !(await verifyDownloadComplete(downloadId, rec, deps?.search))) {
+    if (downloadId !== null && downloadId !== rec.downloadId) {
+      await updatePendingRedactedDownload(copyId, { downloadId, state: "pending", error: undefined });
+    }
+    return false;
+  }
   const deleteBytes = deps?.deleteBytes ?? docDeleteFile;
   await deleteBytes(rec.redactedKey).catch(() => undefined);
   if (rec.blobUrl && deps?.revokeUrl) {
