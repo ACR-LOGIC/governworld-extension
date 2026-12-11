@@ -1019,7 +1019,25 @@ if (g.__gwRedactionContentLoaded !== true) {
     const currentSessionId = sessionId;
     const result: Finding[] = findings.map((f) => ({
       ...f,
-      rects: f.rects.map((r) => ({ ...r })),
+      // Transport copy only: drop rects the message validator cannot
+      // represent (non-finite or negative viewport coords, e.g. a promoted
+      // table cell scrolled above/left of the viewport). One such rect
+      // otherwise fails isFinding() and invalidates the whole SCAN_RESULT,
+      // losing every finding's persistence/count. The live overlay still
+      // recomputes rects from the DOM, so painting is unaffected.
+      rects: f.rects
+        .filter(
+          (r) =>
+            Number.isFinite(r.x) &&
+            Number.isFinite(r.y) &&
+            Number.isFinite(r.width) &&
+            Number.isFinite(r.height) &&
+            r.x >= 0 &&
+            r.y >= 0 &&
+            r.width >= 0 &&
+            r.height >= 0
+        )
+        .map((r) => ({ ...r })),
     }));
     const chunks = chunkFindingsByByteBudget(result, DEFAULT_FINDINGS_CHUNK_BYTES);
     const totalFindings = result.length;
@@ -1153,7 +1171,10 @@ if (g.__gwRedactionContentLoaded !== true) {
                 f.nodeId !== "svg" &&
                 f.nodeId !== "video-caption" &&
                 typeof f.startOffset === "number" &&
-                typeof f.endOffset === "number"
+                typeof f.endOffset === "number" &&
+                // Exclude 0/0 no-text-span findings (promoted cell-only
+                // names): they occupy no combined-text range.
+                f.endOffset > f.startOffset
             )
             .map((f) => ({ start: f.startOffset, end: f.endOffset })),
         ];
@@ -1354,8 +1375,20 @@ if (g.__gwRedactionContentLoaded !== true) {
             source: "local-rules",
             preview: maskValue("possible_name", cellEntry.value),
             nodeId: cellNodeId,
-            startOffset: -1,
-            endOffset: -1,
+            // No combined-text span exists for a cell-only candidate (its
+            // value could not be located in the extracted segments), so use
+            // the 0/0 "no text span" sentinel already used for document
+            // custom areas. The previous -1/-1 made isFinding() reject this
+            // finding, and normalizeFindingArray() then invalidated the
+            // ENTIRE SCAN_RESULT, so Add & Mask painted locally but the
+            // promoted finding never persisted, was never counted, and was
+            // lost on popup reopen/rescan (A6). Location is carried by
+            // nodeId (the cell element) + rects; span consumers already
+            // require endOffset > startOffset, so 0/0 is inert for
+            // copy-redaction/clipboard/overlay span recomputation, and the
+            // overlay falls back to the cell element's live rect.
+            startOffset: 0,
+            endOffset: 0,
             rects,
             contextPreview: maskContext(`${cellEntry.label}: ${cellEntry.value}`),
             parsedName: parseName(cellEntry.value),
