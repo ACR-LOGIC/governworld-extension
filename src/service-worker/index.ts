@@ -2376,8 +2376,45 @@ async function handleContentScanResultSerialized(
   const pending = pendingScans.get(tabId);
   if (!pending) {
     const existing = await readSession(tabId);
-    if (!existing || existing.sessionId !== message.sessionId) {
+    // B7: a navigation rescan (hash/back/pushState, rescanOnNavigation on)
+    // runs in the content script under a NEW sessionId the worker never
+    // issued. Dropping it left the previous page's findings/counts standing
+    // as if they described the new page, with 0 masks until a manual rescan.
+    // Accept it as the tab's fresh session (sender.tab already verified by
+    // the router); child-frame findings from the old page are NOT merged.
+    const isNavigationRescan = message.requestId.startsWith("navigation_");
+    if (!isNavigationRescan && (!existing || existing.sessionId !== message.sessionId)) {
       pendingResultChunks.delete(`${tabId}:${message.sessionId}:${message.requestId}`);
+      return;
+    }
+    if (isNavigationRescan && (!existing || existing.sessionId !== message.sessionId)) {
+      const reassembledNav = reassembleScanResult(message, tabId);
+      const settingsNav = await loadSettings();
+      const navFindings = reassembledNav.findings.filter((f) =>
+        meetsThreshold(settingsNav, f.category, f.confidence)
+      );
+      const navStats = await applyFrameCoverageToStats(tabId, {
+        ...reassembledNav.stats,
+        totalFindings: navFindings.length,
+      });
+      await writeSession(tabId, {
+        sessionId: message.sessionId,
+        mode: settingsNav.mode,
+        findings: navFindings,
+        stats: navStats,
+        scannedAt: Date.now(),
+        scanning: false,
+      });
+      await refreshPinnedTargetInfo();
+      const pinNav = await readPinnedTarget();
+      if (!pinNav?.pinnedTabId || pinNav.pinnedTabId === tabId) {
+        notifyPopup({
+          type: "POPUP_STATE",
+          requestId: message.requestId,
+          state: buildPopupState(settingsNav, await readSession(tabId)),
+        });
+      }
+      updateBadgeForTab(tabId, navFindings.length);
       return;
     }
     const reassembled = reassembleScanResult(message, tabId);
@@ -3178,6 +3215,28 @@ chrome.windows?.onRemoved?.addListener(() => {
 // extract the authorization code and state, then close the tab.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "loading") clearBadgeForTab(tabId);
+  // A4/B7 UX-truth: a URL change (full navigation, hash, back/forward,
+  // pushState) means the stored session describes a page that is no longer
+  // shown. Clear it so counts/coverage/"protected" claims reset instead of
+  // standing stale beside the new page. If rescanOnNavigation is on, the
+  // content script's navigation rescan writes a fresh session (accepted
+  // above); if off, the popup honestly returns to unscanned.
+  if (changeInfo.url) {
+    void (async () => {
+      const stale = await readSession(tabId);
+      if (!stale || stale.scanning) return;
+      await clearSession(tabId);
+      const storedPin = await readPinnedTarget();
+      if (storedPin?.pinnedTabId === tabId) {
+        const settings = await loadSettings();
+        notifyPopup({
+          type: "POPUP_STATE",
+          requestId: "navigation-session-cleared",
+          state: buildPopupState(settings, null),
+        });
+      }
+    })().catch(() => undefined);
+  }
   // Fix A1: a reload/navigation destroys the injected input guard. If the
   // user armed this tab, re-inject at loading and again at complete so
   // paste/submit protection re-arms instead of dropping silently.
