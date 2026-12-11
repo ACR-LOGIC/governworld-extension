@@ -551,6 +551,32 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     expect((document.getElementById("activity-empty") as HTMLElement).hidden).toBe(false);
   });
 
+  it("compact Protection bar derives protected/detected from current findings, not cumulative audit totals", async () => {
+    // Dec 11 blocker: auto-masks painted on scan write no masks_applied
+    // audit event at scan time, so the compact bar read cumulative audit
+    // totals and said "0 items protected · 7 detected" while six findings
+    // were hidden on the page.
+    const { emitRuntimeMessage } = await setupPopupHarness({
+      local: {
+        auditLog: [
+          { action: "page_scan_completed", outcome: "ok", host: "ehr.test", counts: { ssn: 7 }, ts: "2026-12-11T05:00:00Z" },
+        ],
+      },
+    });
+    const findings: Finding[] = [
+      ...Array.from({ length: 6 }, (_, i) => ({ ...sampleFinding, id: `f-${i}`, selected: true })),
+      { ...sampleFinding, id: "f-6", selected: false },
+    ];
+    await emitRuntimeMessage({
+      type: "POPUP_STATE",
+      state: makePopupState({ scanned: true, visibleChars: 500, findings }),
+    });
+    await flushAsync();
+    expect((document.getElementById("protection-compact-stats") as HTMLElement).textContent).toBe(
+      "6 items protected · 7 detected"
+    );
+  });
+
   it("handles findings vs empty-findings states, export menu, localized Wizard error, Office pairing failure, language switch, and user gesture preservation", async () => {
     const { localStore, emitRuntimeMessage, sidePanelOpenMock, chromeMock } = await setupPopupHarness();
 
