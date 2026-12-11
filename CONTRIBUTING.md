@@ -1,6 +1,6 @@
-# Contributing to GovernWorld Chrome Extension
+# Contributing to GovernWorld Data Authority
 
-Thank you for your interest in contributing to the GovernWorld Chrome Extension! We welcome community contributions, bug reports, feature enhancements, and community sponsorship.
+Thank you for your interest in contributing to GovernWorld Data Authority! We welcome community contributions, bug reports, feature enhancements, and community sponsorship.
 
 ---
 
