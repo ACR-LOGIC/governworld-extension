@@ -151,3 +151,71 @@ describe("B3: Logic wizard entry point and help that matches the real UI", () =>
     expect(UI_TRANSLATIONS.en.create_custom_rule).toBe("+ Create Personal Logic");
   });
 });
+
+describe("V2: instructional flow diagrams in the accordions, fragments consolidated", () => {
+  const pages = ["src/popup/index.html", "src/sidepanel/sidepanel.html"];
+  const flowSections = [
+    "logic-howto-card",
+    "tab-scan-howto-card",
+    "protection-howto-card",
+    "doc-howto-card",
+    "guide-page-scan",
+    "guide-masking",
+    "guide-doc-redact",
+    "guide-paste-guard",
+    "guide-wizard",
+  ];
+
+  it.each(pages)("%s shows a numbered arrow flow in every howto/guide section", (pagePath) => {
+    const html = readFileSync(join(extRoot, pagePath), "utf8");
+    expect(html.match(/class="guide-flow"/g)?.length).toBe(flowSections.length);
+    // Two arrows join the three step chips in each diagram; inline SVG only.
+    expect(html.match(/class="guide-flow__arrow"/g)?.length).toBe(flowSections.length * 2);
+    expect(html).not.toMatch(/<img[^>]+(?:howto|guide-flow)/);
+    for (const id of flowSections) {
+      const start = html.indexOf(`id="${id}"`);
+      expect(start, `${pagePath} missing #${id}`).toBeGreaterThanOrEqual(0);
+      const section = html.slice(start, start + 4000);
+      expect(section, `${pagePath} #${id} has no flow diagram`).toContain('class="guide-flow"');
+      // Decorative for assistive tech: the numbered steps beside it carry the text.
+      expect(section).toContain('aria-hidden="true"');
+    }
+  });
+
+  it.each(pages)("%s has no scattered howto fragment left outside an accordion", (pagePath) => {
+    const html = readFileSync(join(extRoot, pagePath), "utf8");
+    expect(html).not.toContain("howto-inline");
+    // The document instructions use the same details/summary accordion as the rest.
+    expect(html).toContain('<details id="doc-howto-card" class="howto-card">');
+    expect(html).toContain('data-i18n="howto_doc_steps"');
+  });
+
+  it("flow diagram styling is theme-variable driven with no external assets", () => {
+    for (const cssPath of ["src/popup/popup.css", "src/sidepanel/sidepanel.css"]) {
+      const css = readFileSync(join(extRoot, cssPath), "utf8");
+      const flowCss = css.slice(css.indexOf(".guide-flow {"), css.indexOf(".threshold-controls"));
+      expect(flowCss, cssPath).toContain("var(--accent)");
+      expect(flowCss, cssPath).toContain("var(--text)");
+      expect(flowCss, cssPath).toContain("var(--border-strong)");
+      expect(flowCss, cssPath).not.toMatch(/url\(|#[0-9a-f]{3,8}\b/i);
+      expect(css, cssPath).not.toContain(".howto-inline");
+    }
+  });
+
+  it("flow step labels exist in every locale", async () => {
+    const { UI_TRANSLATIONS, SUPPORTED_LANGUAGES } = await import("../src/shared/i18n.js");
+    const flowKeys = [
+      "flow_scan_page", "flow_review_findings", "flow_apply_masks",
+      "flow_drop_file", "flow_adjust_boxes", "flow_redact_download",
+      "flow_paste_text", "flow_shield_checks", "flow_choose_action",
+      "flow_add_examples", "flow_analyze_test", "flow_save_rule",
+      "flow_check_coverage", "flow_review_activity", "flow_export_proof",
+    ];
+    for (const { code } of SUPPORTED_LANGUAGES) {
+      for (const key of flowKeys) {
+        // eslint-disable-next-line security/detect-object-injection
+        expect(UI_TRANSLATIONS[code][key], `${code} ${key}`).toBeTruthy();
+      }
+    }
+  });
+});
