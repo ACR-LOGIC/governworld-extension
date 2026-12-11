@@ -101,6 +101,11 @@ describe("V3+B1 names gap", () => {
     expect(detectNames("Name: Unknown\nGeneral Hospital opens today")).toEqual([]);
     // Single-space prose after a label word is not a labelled field.
     expect(detectNames("Patient Maria arrived early.")).toEqual([]);
+    // Blank line between label cell and value cell still resolves.
+    expect(detectNames("Patient name\n\nJane Doe").map((h) => h.value)).toContain("Jane Doe");
+    // The next field line is never claimed as part of the name.
+    expect(detectNames("First Name: John Doe\nLast Name: Smith")[0].value).toBe("John Doe");
+    expect(detectNames("Name: Qwertyuiop\nDr. José Hernández").map((h) => h.value)).toContain("Qwertyuiop");
   });
 
   it("V3: DOM table label + full-name value, and text-table document rows", () => {
