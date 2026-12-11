@@ -232,7 +232,12 @@ export class PrivateVault {
     const now = Date.now();
     if (this.snapshot.lockedUntil && this.snapshot.lockedUntil > now) return false;
     for (const wrap of this.snapshot.credentials) {
-      if (wrap.kind === "passcode" && !this.strongSession) continue;
+      // A8: a configured passcode must cold-unlock the vault. Skipping
+      // passcode wraps unless a strong session was already active made the
+      // passcode useless exactly when it is needed (fresh open / after
+      // lock). A passcode unlock is still not a strong session, so adding
+      // another passcode keeps requiring the password/passphrase, and the
+      // failed-attempt lockout above still applies.
       try {
         const key = await unwrapVaultKey(wrap, secret);
         if (key.length !== PRIVATE_VAULT_KEY_BYTES) throw new Error("Invalid vault key.");
