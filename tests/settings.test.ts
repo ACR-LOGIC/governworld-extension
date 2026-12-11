@@ -10,7 +10,9 @@ import {
   ALL_CATEGORIES,
   DEFAULT_SETTINGS,
   PRESET_CATEGORIES,
+  coverageIsReduced,
 } from "../src/shared/settings.js";
+import type { CoverageReduction } from "../src/shared/settings.js";
 
 describe("category surface", () => {
   it("exposes the hardened PHI identifiers to users", () => {
@@ -142,5 +144,56 @@ describe("isAllowedGatewayOrigin", () => {
     expect(isAllowedGatewayOrigin("https://evil.example.com")).toBe(false);
     expect(isAllowedGatewayOrigin("https://governworld.acrlogic.com.evil.example")).toBe(false);
     expect(isAllowedGatewayOrigin("https://evilgovernworld.acrlogic.com")).toBe(false);
+  });
+});
+
+describe("coverageIsReduced (category-off coverage honesty)", () => {
+  const full = normalizeSettings({ enabledCategories: [...ALL_CATEGORIES] });
+
+  it("reports no reduction when every category is enabled at threshold 0", () => {
+    const r = coverageIsReduced(full);
+    expect(r.reduced).toBe(false);
+    expect(r.disabledCategories).toEqual([]);
+    expect(r.raisedThresholds).toEqual([]);
+  });
+
+  it("reports no reduction for default settings (custom omitted by default)", () => {
+    const r = coverageIsReduced(normalizeSettings({}));
+    expect(r.reduced).toBe(false);
+    expect(r.disabledCategories).toEqual([]);
+  });
+
+  it("reports reduction and names the disabled category", () => {
+    const s = normalizeSettings({ enabledCategories: ALL_CATEGORIES.filter((c) => c !== "ssn") });
+    const r = coverageIsReduced(s);
+    expect(r.reduced).toBe(true);
+    expect(r.disabledCategories).toContain("ssn");
+    expect(r.disabledCategories).not.toContain("email");
+    expect(r.raisedThresholds).toEqual([]);
+  });
+
+  it("reports reduction for multiple disabled categories and a raised threshold", () => {
+    const s = normalizeSettings({
+      enabledCategories: ["email", "phone"],
+      confidenceThresholds: { email: 0.5 },
+    } as unknown as Record<string, unknown>);
+    const r = coverageIsReduced(s);
+    expect(r.reduced).toBe(true);
+    expect(r.disabledCategories.length).toBeGreaterThan(1);
+    expect(r.raisedThresholds).toContain("email");
+  });
+
+  it("reports reduction when only a threshold is raised (all categories present)", () => {
+    const thresholds = {} as Record<string, number>;
+    for (const c of ALL_CATEGORIES) thresholds[c] = 0;
+    thresholds["ssn"] = 0.9;
+    const s = normalizeSettings({
+      enabledCategories: [...ALL_CATEGORIES],
+      confidenceThresholds: thresholds,
+    } as unknown as Record<string, unknown>);
+    const r = coverageIsReduced(s);
+    expect(r.reduced).toBe(true);
+    expect(r.disabledCategories).toEqual([]);
+    expect(r.raisedThresholds).toContain("ssn");
   });
 });

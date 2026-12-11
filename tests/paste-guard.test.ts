@@ -14,6 +14,7 @@ import {
 } from "../src/content/pasteGuard.js";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../src/shared/settings.js";
 import type { CustomPattern } from "../src/shared/customPatterns.js";
+import type { PriorityItem } from "../src/shared/priorityItems.js";
 
 describe("Paste Guard - Detection", () => {
   it("detects API keys and secrets in pasted text", () => {
@@ -1052,6 +1053,328 @@ describe("Paste Guard - Event Interception & Lifecycle", () => {
     await vi.waitFor(() => {
       expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
     });
+    teardown();
+  });
+});
+
+describe("Paste Guard - Locked Vault Disclosure (Item 4)", () => {
+  it("intercepts a paste and discloses when the Priority vault is locked even with no detector match", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("input", { type: "text" });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "locked",
+    });
+
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    const pasteEvent = {
+      type: "paste",
+      target,
+      clipboardData: {
+        getData: (type: string) => (type === "text/plain" ? "hello world" : ""),
+      },
+      preventDefault,
+      stopPropagation,
+    };
+
+    doc.dispatchEvent(pasteEvent);
+
+    // Locked vault: paste must not pass silently; it is intercepted and a
+    // disclosure dialog is shown instead of inserting raw text.
+    expect(preventDefault).toHaveBeenCalled();
+    const host = doc.getElementById("__governworld-paste-guard-host");
+    expect(host).not.toBeNull();
+
+    teardown();
+  });
+
+  it("still lets a safe paste proceed when the vault is unlocked", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("input", { type: "text" });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "unlocked",
+    });
+
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    const pasteEvent = {
+      type: "paste",
+      target,
+      clipboardData: {
+        getData: (type: string) => (type === "text/plain" ? "hello world" : ""),
+      },
+      preventDefault,
+      stopPropagation,
+    };
+
+    doc.dispatchEvent(pasteEvent);
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+
+    teardown();
+  });
+
+  it("intercepts Enter submission and discloses when the Priority vault is locked even with no detector match", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("textarea", {
+      placeholder: "Send a message...",
+      value: "Jose",
+    });
+    doc.body.appendChild(target);
+
+    const priorityItem: PriorityItem = {
+      id: "p-jose",
+      label: "Name",
+      value: "Jose",
+      enabled: true,
+      matchMode: "exact",
+      action: "mask",
+    };
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityItems: [priorityItem],
+      initialPriorityState: "locked",
+    });
+
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    const keydownEvent = {
+      type: "keydown",
+      key: "Enter",
+      shiftKey: false,
+      target,
+      preventDefault,
+      stopPropagation,
+      stopImmediatePropagation: vi.fn(),
+    };
+
+    doc.dispatchEvent(keydownEvent);
+
+    // Locked vault: submission must not pass silently; it is intercepted and a
+    // disclosure dialog is shown instead of submitting raw text.
+    expect(preventDefault).toHaveBeenCalled();
+    const host = doc.getElementById("__governworld-paste-guard-host");
+    expect(host).not.toBeNull();
+
+    teardown();
+  });
+
+  it("still lets a harmless Enter submission proceed when the vault is unlocked", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("textarea", {
+      placeholder: "Send a message...",
+      value: "hello world",
+    });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "unlocked",
+    });
+
+    const preventDefault = vi.fn();
+    const keydownEvent = {
+      type: "keydown",
+      key: "Enter",
+      shiftKey: false,
+      target,
+      preventDefault,
+      stopPropagation: vi.fn(),
+    };
+
+    doc.dispatchEvent(keydownEvent);
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+
+    teardown();
+  });
+
+  it("intercepts form submit and discloses when the Priority vault is locked even with no detector match", () => {
+    const doc = createMockDocument();
+    const form = createMockElement("form");
+    const input = createMockElement("input", { type: "text", value: "Jose" });
+    form.appendChild(input);
+    doc.body.appendChild(form);
+
+    const priorityItem: PriorityItem = {
+      id: "p-jose",
+      label: "Name",
+      value: "Jose",
+      enabled: true,
+      matchMode: "exact",
+      action: "mask",
+    };
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityItems: [priorityItem],
+      initialPriorityState: "locked",
+    });
+
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    const submitEvent = {
+      type: "submit",
+      target: form,
+      preventDefault,
+      stopPropagation,
+      stopImmediatePropagation: vi.fn(),
+    };
+
+    doc.dispatchEvent(submitEvent);
+
+    // Locked vault: form submit must not pass silently; it is intercepted and
+    // a disclosure dialog is shown instead of submitting raw text.
+    expect(preventDefault).toHaveBeenCalled();
+    const host = doc.getElementById("__governworld-paste-guard-host");
+    expect(host).not.toBeNull();
+
+    teardown();
+  });
+
+  it("still lets a harmless form submit proceed when the vault is unlocked", () => {
+    const doc = createMockDocument();
+    const form = createMockElement("form");
+    const input = createMockElement("input", { type: "text", value: "hello world" });
+    form.appendChild(input);
+    doc.body.appendChild(form);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "unlocked",
+    });
+
+    const preventDefault = vi.fn();
+    const submitEvent = {
+      type: "submit",
+      target: form,
+      preventDefault,
+      stopPropagation: vi.fn(),
+    };
+
+    doc.dispatchEvent(submitEvent);
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+
+    teardown();
+  });
+
+  it("clears file input and discloses when the vault is locked and the file has no detector match", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const fileInput = createMockElement("input", {
+      type: "file",
+      value: "C:\\fakepath\\notes.txt",
+      files: [
+        {
+          name: "notes.txt",
+          type: "text/plain",
+          text: async () => "Hello world, no sensitive identifiers here.",
+        },
+      ],
+    });
+    doc.body.appendChild(fileInput);
+    let replayed = 0;
+    fileInput.addEventListener("change", () => { replayed += 1; });
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "locked",
+    });
+    doc.dispatchEvent({
+      type: "change",
+      target: fileInput,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+
+    await vi.waitFor(() => {
+      expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    });
+    expect(fileInput.value).toBe("");
+    expect(replayed).toBe(0);
+    teardown();
+  });
+
+  it("discloses a clean file dropped on a non-editable zone when the vault is locked", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const dropOverlay = createMockElement("div", { isContentEditable: false });
+    doc.body.appendChild(dropOverlay);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "locked",
+    });
+    const preventDefault = vi.fn();
+    doc.dispatchEvent({
+      type: "drop",
+      target: dropOverlay,
+      dataTransfer: {
+        getData: () => "",
+        files: [
+          {
+            name: "notes.txt",
+            type: "text/plain",
+            text: async () => "Hello world, no sensitive identifiers here.",
+          },
+        ],
+      },
+      preventDefault,
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+
+    expect(preventDefault).toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    });
+    teardown();
+  });
+
+  it("does not re-intercept a user-approved 'Paste Unchanged' insertion", () => {
+    const doc = createMockDocument();
+    const target = createMockElement("input", { type: "text" });
+    doc.body.appendChild(target);
+
+    const teardown = initPasteGuard(doc);
+
+    const preventDefault = vi.fn();
+    const pasteEvent = {
+      type: "paste",
+      target,
+      clipboardData: {
+        getData: (type: string) => (type === "text/plain" ? "Customer SSN is 219-09-9999." : ""),
+      },
+      preventDefault,
+      stopPropagation: vi.fn(),
+    };
+
+    doc.dispatchEvent(pasteEvent);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+
+    // Press "Paste Unchanged": the dialog closes and the raw text is inserted.
+    const host = doc.getElementById("__governworld-paste-guard-host") as any;
+    const btnRaw = host.shadowRoot.getElementById("gw-btn-raw");
+    btnRaw.dispatchEvent({ type: "click" });
+
+    // The insertion must not be re-intercepted as a non-user fill: no new
+    // dialog opens and the raw text lands in the field.
+    expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+    expect(target.value).toBe("Customer SSN is 219-09-9999.");
+
     teardown();
   });
 });

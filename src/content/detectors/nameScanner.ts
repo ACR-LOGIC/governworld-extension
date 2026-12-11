@@ -130,11 +130,23 @@ interface TokenPos {
   norm: string;
   start: number;
   end: number;
+  /** title = Elena, caps = ELENA, lower = elena, mixed = McDonald/eBay. */
+  casing: "title" | "caps" | "lower" | "mixed";
 }
+
+function tokenCasing(raw: string): TokenPos["casing"] {
+  const letters = raw.replace(/[^\p{L}]/gu, "");
+  if (letters.length >= 2 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) return "caps";
+  if (letters === letters.toLowerCase()) return "lower";
+  if (/^[\p{Lu}\p{Lt}][\p{Ll}\p{M}'’-]*$/u.test(raw)) return "title";
+  return "mixed";
+}
+
+const WORD_TOKEN_RE = /[\p{L}][\p{L}\p{M}'’-]{1,28}/gu;
 
 function tokenizeTitleCase(text: string): TokenPos[] {
   const out: TokenPos[] = [];
-  for (const m of text.matchAll(TITLE_TOKEN_RE)) {
+  for (const m of text.matchAll(WORD_TOKEN_RE)) {
     let raw = m[0];
     let end = m.index + raw.length;
     // Strip trailing possessive ('s / ’s) so "Carlos's" tokenizes as "Carlos"
@@ -143,11 +155,14 @@ function tokenizeTitleCase(text: string): TokenPos[] {
       raw = raw.slice(0, -2);
       end -= 2;
     }
-    // Skip ALL-CAPS acronyms/headings (e.g., "SSN", "HIPAA", "PATIENT")
-    if (raw.length >= 2 && raw === raw.toUpperCase() && raw !== raw.toLowerCase()) continue;
     const norm = foldTokenForDict(raw);
     if (norm.length < 2) continue;
-    out.push({ raw, norm, start: m.index, end });
+    // ALL-CAPS and lowercase tokens are kept for multi-token dictionary
+    // matches (rosters print "ELENA TORRES"; chat/paste writes "elena
+    // torres"). They never drive single-token tiers, and multi-token
+    // matches involving them are review-only, so headings/acronyms and
+    // common-word bigrams cannot auto-mask.
+    out.push({ raw, norm, start: m.index, end, casing: tokenCasing(raw) });
   }
   return out;
 }
@@ -214,15 +229,16 @@ export function detectTieredBareNames(
           !overlapsAny(t1.start, t2.end, occupied)
         ) {
           const value = text.slice(t1.start, t2.end);
+          const nonTitle = t1.casing !== "title" || t2.casing !== "title";
           results.push({
             category: "possible_name",
-            confidence: 0.78,
+            confidence: nonTitle ? 0.62 : 0.78,
             value,
             start: t1.start,
             end: t2.end,
             entityType: "patient_name",
-            tier: 1,
-            reviewOnly: false,
+            tier: nonTitle ? 2 : 1,
+            reviewOnly: nonTitle,
             source: "bare-tier1",
             contextSnippet: extractContextSnippet(text, t1.start, t2.end),
           });
@@ -263,6 +279,7 @@ export function detectTieredBareNames(
         NAME_GAP_RE.test(gap12) &&
         !isBlocked(t2.norm) &&
         t2.norm.length >= 3 &&
+        (t2.casing === "title" || t2.casing === "mixed") &&
         !GENERIC_NAME_LABELS.has(t2.raw.toLowerCase())
       ) {
         // Dictionary first name + unknown Title-Case second token: surface
@@ -277,16 +294,20 @@ export function detectTieredBareNames(
       const endPos = tokens[matchedEndIdx].end;
       const value = text.slice(t1.start, endPos);
       if (!GENERIC_NAME_LABELS.has(value.toLowerCase().trim()) && !overlapsAny(t1.start, endPos, occupied)) {
+        const nonTitleCasing = tokens
+          .slice(i, matchedEndIdx + 1)
+          .some((t) => t.casing !== "title" && t.casing !== "mixed");
+        const reviewOnly = unknownSurnameReviewMatch || nonTitleCasing;
         results.push({
           category: "possible_name",
-          confidence: unknownSurnameReviewMatch ? 0.6 : 0.78,
+          confidence: unknownSurnameReviewMatch ? 0.6 : nonTitleCasing ? 0.62 : 0.78,
           value,
           start: t1.start,
           end: endPos,
           entityType: "patient_name",
-          tier: unknownSurnameReviewMatch ? 2 : 1,
-          reviewOnly: unknownSurnameReviewMatch,
-          source: unknownSurnameReviewMatch ? "bare-tier2" : "bare-tier1",
+          tier: reviewOnly ? 2 : 1,
+          reviewOnly,
+          source: reviewOnly ? "bare-tier2" : "bare-tier1",
           contextSnippet: extractContextSnippet(text, t1.start, endPos),
         });
         occupied.push({ start: t1.start, end: endPos });
@@ -300,6 +321,7 @@ export function detectTieredBareNames(
     if (usedTokenIndices.has(i)) continue;
     // eslint-disable-next-line security/detect-object-injection
     const tok = tokens[i];
+    if (tok.casing === "caps" || tok.casing === "lower") continue;
     if (overlapsAny(tok.start, tok.end, occupied)) continue;
     if (isBlocked(tok.norm)) continue;
     if (GENERIC_NAME_LABELS.has(tok.raw.toLowerCase())) continue;

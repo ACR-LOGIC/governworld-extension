@@ -198,8 +198,13 @@ describe("paste/submit guard enforcement with Priority Items", () => {
     document.body.appendChild(input2);
     const lockedPaste = makePaste(input2, "Jose");
     input2.dispatchEvent(lockedPaste);
-    expect(lockedPaste.defaultPrevented).toBe(false);
-    expect(dialogShown()).toBe(false);
+    // Locked vault: a Priority value must not pass silently. The guard
+    // intercepts the paste and discloses with an Unlock / proceed-anyway dialog.
+    expect(lockedPaste.defaultPrevented).toBe(true);
+    expect(dialogShown()).toBe(true);
+    teardown();
+    teardown = null;
+    document.body.innerHTML = "";
   });
 
   it("fetches the session from the worker and clears it on a lock ping", async () => {
@@ -244,12 +249,13 @@ describe("paste/submit guard enforcement with Priority Items", () => {
       );
     }
     await vi.waitFor(() => {
-      // A probe that lands before the lock fetch resolves opens the dialog,
-      // which then blocks later probes; clear it between attempts.
+      // After the lock, a Priority paste must be intercepted by the locked
+      // vault disclosure dialog rather than pass through raw.
       document.getElementById("__governworld-paste-guard-host")?.remove();
       const probe = makePaste(input, "Jose");
       input.dispatchEvent(probe);
-      expect(probe.defaultPrevented).toBe(false);
+      expect(probe.defaultPrevented).toBe(true);
+      expect(dialogShown()).toBe(true);
     });
   });
 
@@ -318,11 +324,44 @@ describe("document redaction fully covers labelled Priority Items", () => {
     const findings = findingsFromOcrPages([pageFromText(text)], [], undefined, {
       priorityItems: [{ ...ACCOUNT, action: "review" }],
     });
-    const priority = findings.find((f) => f.entityType === "priority_item");
-    expect(priority).toBeDefined();
-    expect(priority?.selected).toBe(false);
-    expect(priority?.policyAction).toBe("review");
-    expect(priority?.startOffset).toBe(9);
-    expect(priority?.endOffset).toBe(text.length);
+      const priority = findings.find((f) => f.entityType === "priority_item");
+      expect(priority).toBeDefined();
+      expect(priority?.selected).toBe(false);
+      expect(priority?.policyAction).toBe("review");
+      expect(priority?.startOffset).toBe(9);
+      expect(priority?.endOffset).toBe(text.length);
+    });
   });
-});
+
+  describe("paste-path Priority Items: digit regrouping and accents", () => {
+    const paste = (text: string, item: PriorityItem) =>
+      detectPasteFindings(text, ALL_CATEGORIES, [], { priorityItems: [item] });
+    const onlyPriority = (hits: ReturnType<typeof detectPasteFindings>) =>
+      hits.filter((h) => h.entityType === "priority_item");
+
+    it("regroups digit account values across spaces, dashes, and dots", () => {
+      const stored = { ...ACCOUNT, value: "1234 5678 9012" };
+      for (const input of ["Account: 1234-5678-9012", "Account: 1234.5678.9012", "Account: 1234 5678 9012"]) {
+        const hits = onlyPriority(paste(input, stored));
+        expect(hits).toHaveLength(1);
+        expect(hits[0].entityType).toBe("priority_item");
+        expect(hits[0].value.replace(/\D/g, "")).toBe("123456789012");
+      }
+    });
+
+    it("matches accented Priority values regardless of case or accent form", () => {
+      const stored = { ...JOSE, value: "José" };
+      for (const input of ["Patient José here", "Patient JOSE here", "Patient josé here", "Patient JOSÉ here"]) {
+        const hits = onlyPriority(paste(input, stored));
+        expect(hits).toHaveLength(1);
+        expect(hits[0].entityType).toBe("priority_item");
+        expect(hits[0].value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()).toBe("JOSE");
+      }
+    });
+
+    it("does not match a Priority value when a digit boundary continues the sequence", () => {
+      const stored = { ...ACCOUNT, value: "1234567890" };
+      expect(onlyPriority(paste("Account: 12345678901", stored))).toEqual([]);
+      expect(onlyPriority(paste("Account: 1234567890", stored))).toHaveLength(1);
+    });
+  });

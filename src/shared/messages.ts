@@ -593,6 +593,7 @@ export function isScanSettings(value: unknown): value is ScanSettingsMessage {
     (value.autoMaskSingleNames === undefined || typeof value.autoMaskSingleNames === "boolean") &&
     (value.medicalDictionaryEnabled === undefined || typeof value.medicalDictionaryEnabled === "boolean") &&
     (value.priorityItemsEnabled === undefined || typeof value.priorityItemsEnabled === "boolean") &&
+    (value.priorityItemsLocked === undefined || typeof value.priorityItemsLocked === "boolean") &&
     (value.priorityItems === undefined || (Array.isArray(value.priorityItems) && value.priorityItems.every((item) => {
       if (!isRecord(item)) return false;
       return typeof item.id === "string" && typeof item.label === "string" && typeof item.value === "string" &&
@@ -1168,9 +1169,10 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (raw.totalPages !== undefined && !isTotalPages(raw.totalPages)) return { ok: false, error: "Invalid totalPages" };
       if (raw.pageOffset !== undefined && !isPageOffset(raw.pageOffset)) return { ok: false, error: "Invalid pageOffset" };
       if (raw.truncated !== undefined && typeof raw.truncated !== "boolean") return { ok: false, error: "Invalid truncated" };
+      if (raw.priorityItemsLocked !== undefined && typeof raw.priorityItemsLocked !== "boolean") return { ok: false, error: "Invalid priorityItemsLocked" };
       if (raw.addedNameCandidates !== undefined && (typeof raw.addedNameCandidates !== "number" || !Number.isSafeInteger(raw.addedNameCandidates) || raw.addedNameCandidates < 0)) return { ok: false, error: "Invalid addedNameCandidates" };
       if (raw.addedMedicalTerms !== undefined && (typeof raw.addedMedicalTerms !== "number" || !Number.isSafeInteger(raw.addedMedicalTerms) || raw.addedMedicalTerms < 0)) return { ok: false, error: "Invalid addedMedicalTerms" };
-      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}), ...(typeof raw.addedNameCandidates === "number" ? { addedNameCandidates: raw.addedNameCandidates } : {}), ...(typeof raw.addedMedicalTerms === "number" ? { addedMedicalTerms: raw.addedMedicalTerms } : {}) } };
+      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}), ...(raw.priorityItemsLocked !== undefined ? { priorityItemsLocked: raw.priorityItemsLocked } : {}), ...(typeof raw.addedNameCandidates === "number" ? { addedNameCandidates: raw.addedNameCandidates } : {}), ...(typeof raw.addedMedicalTerms === "number" ? { addedMedicalTerms: raw.addedMedicalTerms } : {}) } };
     }
     case "POPUP_DOC_DONE": {
       if (!isName(raw.outputName)) return { ok: false, error: "Invalid outputName" };

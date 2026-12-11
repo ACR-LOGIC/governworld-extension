@@ -22,7 +22,15 @@ interface NormalizedText {
 }
 
 function normalizePart(value: string): string {
-  return value.normalize("NFKC").toLocaleLowerCase();
+  // NFKC first so fullwidth forms ("ｊｏｓｅ") collapse to ASCII, then strip
+  // accents (NFD + drop combining marks) and lowercase so an accented stored
+  // value ("José") matches its plain-text form ("JOSE" / "jose") and vice
+  // versa, mirroring foldTokenForDict in nameScanner.ts.
+  return value
+    .normalize("NFKC")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase();
 }
 
 function normalizeWithMap(value: string): NormalizedText {

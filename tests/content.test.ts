@@ -252,4 +252,137 @@ describe("Content Script Runtime & DOM Integration (M2 Features)", () => {
       expect(status).toBe("FULLY_SCANNED");
     });
   });
+
+  describe("Feature 26: Coverage honest when a category is disabled", () => {
+    let cleanupRuntime: (() => void) | null = null;
+    afterEach(() => {
+      cleanupRuntime?.();
+      cleanupRuntime = null;
+      document.body.innerHTML = "";
+    });
+
+    it("downgrades coverage to PARTIALLY_SCANNED and names ssn when ssn checking is off", async () => {
+      delete (globalThis as Record<string, unknown>).__gwRedactionContentLoaded;
+      const listeners: Array<(msg: unknown, sender: chrome.runtime.MessageSender, sendResponse: (r?: unknown) => void) => boolean | void> = [];
+      const sentMessages: WorkerMessage[] = [];
+      const prevChrome = (globalThis as Record<string, unknown>).chrome;
+      (globalThis as Record<string, unknown>).chrome = {
+        runtime: {
+          id: "test-extension-id",
+          onMessage: {
+            addListener(fn: (typeof listeners)[number]) { listeners.push(fn); },
+            removeListener(fn: (typeof listeners)[number]) {
+              const idx = listeners.indexOf(fn);
+              if (idx >= 0) listeners.splice(idx, 1);
+            },
+          },
+          sendMessage(msg: WorkerMessage) { sentMessages.push(msg); return Promise.resolve({ ok: true }); },
+        },
+        storage: {
+          local: { get: vi.fn().mockResolvedValue({}), set: vi.fn().mockResolvedValue(undefined) },
+        },
+      };
+      cleanupRuntime = () => {
+        (globalThis as Record<string, unknown>).chrome = prevChrome;
+      };
+
+      document.body.innerHTML = `<p id="ssn-node">Patient SSN: 219-09-9999 verified.</p>`;
+      vi.resetModules();
+      await import("../src/content/content.js");
+
+      const handler = listeners[listeners.length - 1];
+      expect(handler).toBeDefined();
+      await new Promise((resolve) => {
+        handler(
+          {
+            type: "SCAN_PAGE",
+            requestId: "req-cov-1",
+            sessionId: "sess-cov-1",
+            mode: "local",
+            settings: {
+              enabledCategories: ALL_CATEGORIES.filter((c) => c !== "ssn"),
+              maxVisibleChars: 250_000,
+              maxNodeChars: 20_000,
+              maskPlaceholders: false,
+              sessionTimeoutMs: 900_000,
+            },
+          },
+          { id: "test-extension-id" } as chrome.runtime.MessageSender,
+          resolve
+        );
+      });
+
+      const result = sentMessages.find((m): m is Extract<WorkerMessage, { type: "SCAN_RESULT" }> => m.type === "SCAN_RESULT");
+      expect(result).toBeDefined();
+      // ssn must not be reported because it is disabled
+      expect(result!.findings.some((f) => f.category === "ssn")).toBe(false);
+      // coverage must not be Full while ssn is disabled
+      expect(result!.stats.coverageStatus).toBe("PARTIALLY_SCANNED");
+      expect(result!.stats.coverageWarnings?.some((w) => w.cause === "category_off")).toBe(true);
+    });
+
+    it("downgrades coverage and names Priority Items when the vault is locked", async () => {
+      delete (globalThis as Record<string, unknown>).__gwRedactionContentLoaded;
+      const listeners: Array<(msg: unknown, sender: chrome.runtime.MessageSender, sendResponse: (r?: unknown) => void) => boolean | void> = [];
+      const sentMessages: WorkerMessage[] = [];
+      const prevChrome = (globalThis as Record<string, unknown>).chrome;
+      (globalThis as Record<string, unknown>).chrome = {
+        runtime: {
+          id: "test-extension-id",
+          onMessage: {
+            addListener(fn: (typeof listeners)[number]) { listeners.push(fn); },
+            removeListener(fn: (typeof listeners)[number]) {
+              const idx = listeners.indexOf(fn);
+              if (idx >= 0) listeners.splice(idx, 1);
+            },
+          },
+          sendMessage(msg: WorkerMessage) { sentMessages.push(msg); return Promise.resolve({ ok: true }); },
+        },
+        storage: {
+          local: { get: vi.fn().mockResolvedValue({}), set: vi.fn().mockResolvedValue(undefined) },
+        },
+      };
+      cleanupRuntime = () => {
+        (globalThis as Record<string, unknown>).chrome = prevChrome;
+      };
+
+      document.body.innerHTML = `<p>Quarterly planning notes for the team.</p>`;
+      vi.resetModules();
+      await import("../src/content/content.js");
+
+      const handler = listeners[listeners.length - 1];
+      expect(handler).toBeDefined();
+      await new Promise((resolve) => {
+        handler(
+          {
+            type: "SCAN_PAGE",
+            requestId: "req-cov-locked",
+            sessionId: "sess-cov-locked",
+            mode: "local",
+            settings: {
+              enabledCategories: [...ALL_CATEGORIES],
+              maxVisibleChars: 250_000,
+              maxNodeChars: 20_000,
+              maskPlaceholders: false,
+              sessionTimeoutMs: 900_000,
+              priorityItemsEnabled: true,
+              priorityItemsLocked: true,
+            },
+          },
+          { id: "test-extension-id" } as chrome.runtime.MessageSender,
+          resolve
+        );
+      });
+
+      const result = sentMessages.find((m): m is Extract<WorkerMessage, { type: "SCAN_RESULT" }> => m.type === "SCAN_RESULT");
+      expect(result).toBeDefined();
+      // Priority Items were not checked: coverage must not read as full/clean.
+      expect(result!.stats.coverageStatus).toBe("PARTIALLY_SCANNED");
+      expect(
+        result!.stats.coverageWarnings?.some(
+          (w) => w.cause === "category_off" && (w.detail ?? "").includes("Priority Items")
+        )
+      ).toBe(true);
+    });
+  });
 });

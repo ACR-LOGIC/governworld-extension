@@ -817,3 +817,43 @@ export function meetsThreshold(settings: Settings, category: FindingCategory, co
   // eslint-disable-next-line security/detect-object-injection
   return confidence >= (settings.confidenceThresholds[category] ?? 0);
 }
+
+export interface CoverageReduction {
+  reduced: boolean;
+  /** Categories in ALL_CATEGORIES that are not enabled. */
+  disabledCategories: FindingCategory[];
+  /** Categories whose confidence threshold is raised above 0 (0 = show all). */
+  raisedThresholds: FindingCategory[];
+}
+
+/** Minimal settings shape needed to judge whether coverage is reduced. */
+export interface CoverageReductionSettings {
+  enabledCategories: FindingCategory[];
+  confidenceThresholds?: Record<FindingCategory, number>;
+}
+
+/**
+ * Reports whether checking is reduced below the full category set, and why.
+ * Coverage must never be reported as "Full" when reduced is true: a disabled
+ * category or raised threshold means a whole class of data is not checked.
+ */
+export function coverageIsReduced(settings: CoverageReductionSettings): CoverageReduction {
+  const disabledCategories: FindingCategory[] = [];
+  const raisedThresholds: FindingCategory[] = [];
+  for (const c of ALL_CATEGORIES) {
+    // "custom" is the user's own patterns, not a built-in detector class:
+    // default settings omit it, and its absence is not reduced checking.
+    // Counting it would make every default scan report partial coverage.
+    if (c === "custom") continue;
+    // eslint-disable-next-line security/detect-object-injection
+    if (!settings.enabledCategories.includes(c)) disabledCategories.push(c);
+    // eslint-disable-next-line security/detect-object-injection
+    const t = settings.confidenceThresholds?.[c] ?? 0;
+    if (typeof t === "number" && Number.isFinite(t) && t > 0) raisedThresholds.push(c);
+  }
+  return {
+    reduced: disabledCategories.length > 0 || raisedThresholds.length > 0,
+    disabledCategories,
+    raisedThresholds,
+  };
+}

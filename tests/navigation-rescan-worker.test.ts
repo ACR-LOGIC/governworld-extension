@@ -229,6 +229,18 @@ describe("navigation rescan (worker)", () => {
     expect(tabSent.some((t) => t.message.type === "NAVIGATION_RESCAN")).toBe(false);
   });
 
+  it("same-URL reload (status loading, no URL change) clears the stale session", async () => {
+    seedSession();
+    for (const fn of updatedListeners) {
+      fn(7, { status: "loading" }, { id: 7, url: liveTabUrl, active: true });
+    }
+    await wait(80);
+    expect(sessionStore.get("scan:7")).toBeUndefined();
+    const cleared = runtimeSent.find((m) => m.requestId === "navigation-session-cleared");
+    expect(cleared).toBeDefined();
+    expect((cleared?.state as Record<string, unknown>).scanned).toBe(false);
+  });
+
   it("never-scanned tab: navigation alone starts nothing", async () => {
     fireUrlChange("https://example.test/record#second");
     await wait(500);

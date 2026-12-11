@@ -33,7 +33,7 @@ import { initPasteGuard } from "./pasteGuard.js";
 import { showToast } from "./toast.js";
 import { validateMessage, DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudget } from "../shared/messages.js";
 import { isMedicalEntityType, type Finding, type FindingCategory, type IncompleteWindowInfo, type Rect, type WorkerMessage } from "../shared/types.js";
-import { ALL_CATEGORIES, normalizeSettings, SETTINGS_KEY } from "../shared/settings.js";
+import { ALL_CATEGORIES, coverageIsReduced, normalizeSettings, SETTINGS_KEY } from "../shared/settings.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
 import { detectPriorityItems, mergeUserEntryMatches } from "../shared/priorityItems.js";
@@ -356,6 +356,10 @@ if (g.__gwRedactionContentLoaded !== true) {
       // Tier 1 & Tier 2 bare-name detection (dictionary awaited at the gate).
       const bareMatches = detectTieredBareNames(text, {
         strictMode: false,
+        // Dictionary first name + unknown Title-Case surname surfaces as a
+        // review-only candidate on pages too, not just documents: invented
+        // or rare surnames must not be silently missed.
+        unknownSurnameReview: true,
         existingSpans: baseMatches,
       });
       matches.push(...bareMatches);
@@ -1104,6 +1108,28 @@ if (g.__gwRedactionContentLoaded !== true) {
       coverageWarnings.push({
         cause: "canvas_only",
         count: inventory!.canvases,
+      });
+    }
+
+    // Honest coverage: never report "Full" when a category, threshold,
+    // preset or policy removes a class of data from checking. Downgrade any
+    // green status so the popup, banner, exports and audit all agree that a
+    // class of data was not inspected.
+    const reduction = coverageIsReduced(settings);
+    const priorityLocked = settings.priorityItemsEnabled === true && settings.priorityItemsLocked === true;
+    if (
+      (reduction.reduced || priorityLocked) &&
+      (coverageStatus === "FULLY_SCANNED" || coverageStatus === "NO_SENSITIVE_DATA_DETECTED")
+    ) {
+      coverageStatus = "PARTIALLY_SCANNED";
+      coverageWarnings.push({
+        cause: "category_off",
+        count: reduction.disabledCategories.length + reduction.raisedThresholds.length + (priorityLocked ? 1 : 0),
+        detail: [
+          ...reduction.disabledCategories,
+          ...reduction.raisedThresholds,
+          ...(priorityLocked ? ["Priority Items (vault locked)"] : []),
+        ].join(", "),
       });
     }
 
@@ -1907,6 +1933,14 @@ if (g.__gwRedactionContentLoaded !== true) {
             if (navigator.clipboard?.writeText) {
               await navigator.clipboard.writeText(redacted);
             }
+            // Same honesty as the export verification gate: deterministic
+            // detection can miss, so say so at the moment of copying.
+            showToast({
+              title: "GovernWorld — Redacted selection copied",
+              message: "Detection is deterministic and can miss sensitive data. Verify the copied text before sharing.",
+              level: "warning",
+              durationMs: 5000,
+            });
             // Counts only. The redacted text is the product of this action — it
             // belongs on the clipboard, which is where the user asked for it —
             // and returning it to the worker only put page-derived content on a
@@ -2350,6 +2384,7 @@ interface ScanSettings {
   clinicMode?: import("../shared/types.js").ClinicMode;
   priorityItemsEnabled?: boolean;
   priorityItems?: import("../shared/priorityItems.js").PriorityItem[];
+  priorityItemsLocked?: boolean;
   alwaysScanNames?: boolean;
   alwaysScanMedicalTerms?: boolean;
   rescanOnNavigation?: boolean;

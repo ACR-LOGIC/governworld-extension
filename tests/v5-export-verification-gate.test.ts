@@ -240,9 +240,10 @@ describe("V5 #9: pre-export verification gate", () => {
       expect(html).toContain("does not use AI to read or interpret documents");
       expect(html).toContain("You remain responsible for final verification");
     }
-    // One definition plus exactly the seven gated call sites (the seventh
-    // is V7 send-audit-log-to-administrator, gated like every export).
-    expect(popupTs.match(/requestExportVerification\(\)/g)).toHaveLength(8);
+    // One definition plus exactly the ten gated call sites: the original
+    // seven (incl. V7 send-audit-log-to-administrator) plus auto-copy,
+    // pending-download retry, and resume-dialog export (Run 12 Item 8).
+    expect(popupTs.match(/requestExportVerification\(\)/g)).toHaveLength(13);
   });
 
   it("copy redacted text: blocked until acknowledged, dismiss aborts, acknowledgment is per-output", async () => {

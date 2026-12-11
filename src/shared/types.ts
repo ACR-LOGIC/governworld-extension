@@ -216,7 +216,8 @@ export type CoverageWarningCause =
   | "truncated"
   | "cross_origin_iframe"
   | "closed_shadow_root"
-  | "canvas_only";
+  | "canvas_only"
+  | "category_off";
 
 export interface CoverageWarning {
   cause: CoverageWarningCause;
@@ -457,6 +458,8 @@ export interface ScanSettingsMessage {
   clinicMode?: ClinicMode;
   priorityItemsEnabled?: boolean;
   priorityItems?: PriorityItem[];
+  /** Priority Items enabled but vault locked: they were NOT checked. */
+  priorityItemsLocked?: boolean;
   alwaysScanNames?: boolean;
   alwaysScanMedicalTerms?: boolean;
   rescanOnNavigation?: boolean;
@@ -675,6 +678,8 @@ export type PopupFromWorker =
        * popup then makes no claim about the text it did not read.
        */
       truncated?: boolean;
+      /** Priority Items enabled but vault locked during this pass: not checked. */
+      priorityItemsLocked?: boolean;
       addedNameCandidates?: number;
       addedMedicalTerms?: number;
       error?: { code: string; userMessage: string };

@@ -228,6 +228,9 @@ function buildScanSettingsMessage(
     clinicMode: settings.clinicMode,
     priorityItemsEnabled: settings.priorityItemsEnabled,
     ...(settings.priorityItemsEnabled && activePriorityItemsSession.length > 0 ? { priorityItems: activePriorityItemsSession.map((item) => ({ ...item })) } : {}),
+    // Locked vault must be distinguishable from "no items": a scan that
+    // could not check Priority Items must never report full coverage.
+    ...(settings.priorityItemsEnabled && !priorityItemsSessionUnlocked ? { priorityItemsLocked: true } : {}),
     alwaysScanNames: settings.alwaysScanNames,
     alwaysScanMedicalTerms: settings.alwaysScanMedicalTerms,
     rescanOnNavigation: settings.rescanOnNavigation,
@@ -1737,7 +1740,9 @@ async function handlePopupDocPreview(
       pageChunkSize === "full" ? totalPages : pageChunkSize,
       activePriorityItemsSession
     );
-    notifyPopup({ type: "POPUP_DOC_STATE", requestId, docId, name, fileKey, mimeType, kind, pages, pageOffset: offset, totalPages: total, ...(truncated ? { truncated: true } : {}) });
+    const docSettings = await loadSettings().catch(() => null);
+    const priorityItemsLocked = docSettings?.priorityItemsEnabled === true && !priorityItemsSessionUnlocked;
+    notifyPopup({ type: "POPUP_DOC_STATE", requestId, docId, name, fileKey, mimeType, kind, pages, pageOffset: offset, totalPages: total, ...(truncated ? { truncated: true } : {}), ...(priorityItemsLocked ? { priorityItemsLocked: true } : {}) });
     void recordAudit({
       ts: new Date().toISOString(),
       action: "doc_previewed",
@@ -3382,6 +3387,25 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
       navigationRescanTimers.delete(tabId);
     }
     clearBadgeForTab(tabId);
+    // A same-URL reload fires status:"loading" with no URL change, so the
+    // URL-change branch below never runs and pre-reload counts/coverage
+    // would stand stale beside possibly-changed content. Clear the stored
+    // session on every full load; the URL branch re-clears harmlessly.
+    void (async () => {
+      const stale = await readSession(tabId);
+      if (!stale) return;
+      await clearSession(tabId);
+      const settings = await loadSettings().catch(() => null);
+      if (!settings) return;
+      const storedPin = await readPinnedTarget().catch(() => null);
+      if (storedPin?.pinnedTabId === tabId || (!storedPin?.pinnedTabId && tab.active === true)) {
+        notifyPopup({
+          type: "POPUP_STATE",
+          requestId: "navigation-session-cleared",
+          state: buildPopupState(settings, null),
+        });
+      }
+    })();
     // A new page is not the sign-in page the flag described; the content
     // script re-reports login mode if the new page is one.
     void chrome.storage.session.remove(loginModeSessionKey(tabId)).catch(() => undefined);
@@ -4570,7 +4594,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         notifyPopup({ type: "POPUP_STATE", requestId: msg.requestId, state: await stateForActiveTab(msg.tabId, true) });
         const docSession = await restoreLastSession();
         if (docSession) {
-          notifyPopup({ type: "POPUP_DOC_STATE", requestId: msg.requestId, docId: docSession.docId, name: docSession.name, fileKey: docSession.fileKey, mimeType: docSession.mimeType, kind: docSession.kind, pages: docSession.pages, pageOffset: docSession.pageOffset, totalPages: docSession.totalPages, ...(docSession.truncated ? { truncated: true } : {}) });
+          const restoreSettings = await loadSettings().catch(() => null);
+          const restoreLocked = restoreSettings?.priorityItemsEnabled === true && !priorityItemsSessionUnlocked;
+          notifyPopup({ type: "POPUP_DOC_STATE", requestId: msg.requestId, docId: docSession.docId, name: docSession.name, fileKey: docSession.fileKey, mimeType: docSession.mimeType, kind: docSession.kind, pages: docSession.pages, pageOffset: docSession.pageOffset, totalPages: docSession.totalPages, ...(docSession.truncated ? { truncated: true } : {}), ...(restoreLocked ? { priorityItemsLocked: true } : {}) });
         }
         void notifyAccountState(msg.requestId);
         void handleApiGetStatus(msg.requestId);
@@ -4600,6 +4626,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
             pageOffset: res.pageOffset,
             totalPages: res.totalPages,
             ...(res.truncated ? { truncated: true } : {}),
+            ...(((await loadSettings().catch(() => null))?.priorityItemsEnabled === true && !priorityItemsSessionUnlocked) ? { priorityItemsLocked: true } : {}),
             addedNameCandidates: res.addedCount,
           });
         } catch (error) {
@@ -4627,6 +4654,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
             pageOffset: res.pageOffset,
             totalPages: res.totalPages,
             ...(res.truncated ? { truncated: true } : {}),
+            ...(((await loadSettings().catch(() => null))?.priorityItemsEnabled === true && !priorityItemsSessionUnlocked) ? { priorityItemsLocked: true } : {}),
             addedMedicalTerms: res.addedCount,
           });
         } catch (error) {
