@@ -78,6 +78,19 @@ export type FindingReviewStatus = "unreviewed" | "reviewed" | "dismissed";
 export type FindingPolicyAction = "allow" | "review" | "redact" | "block";
 export type FindingUserDecision = "keep" | "deselect" | "manual-redaction";
 
+/**
+ * Why a finding is NOT hidden on the page after a scan (A3 UX-truth).
+ * Every unselected finding must carry one of these (or be derivable as
+ * "deselected") so the UI can label it left-visible-for-review instead of
+ * silently leaving e.g. one name readable after masking.
+ */
+export type LeftVisibleReason =
+  | "review-only"
+  | "single-name-review"
+  | "report-only-attribute"
+  | "no-page-rect"
+  | "deselected";
+
 /** Document kinds the offscreen pipeline can process. */
 export type DocKind = "pdf" | "image" | "docx";
 
@@ -131,6 +144,8 @@ export interface Finding {
   /** True when the region was created manually and must survive detector rescans. */
   manualRedaction?: boolean;
   selected: boolean;
+  /** Set when selected is false: why this finding stays visible (A3). */
+  leftVisibleReason?: LeftVisibleReason;
 }
 
 export type RedactionStyle = "blackout" | "whiteout" | "stamp";
