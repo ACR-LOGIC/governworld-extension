@@ -1505,12 +1505,34 @@ export function validateMessage(raw: unknown): ValidationResult {
       return { ok: true, message: { type, requestId } };
     case "POPUP_PENDING_DOWNLOAD_RETRY":
     case "POPUP_PENDING_DOWNLOAD_CANCEL":
-    case "POPUP_PENDING_DOWNLOAD_DISCARD":
-    case "POPUP_CONFIRM_FALLBACK_DOWNLOAD": {
+    case "POPUP_PENDING_DOWNLOAD_DISCARD": {
       if (typeof raw.copyId !== "string" || raw.copyId.length === 0 || raw.copyId.length > 128) {
         return { ok: false, error: "Invalid copyId" };
       }
       return { ok: true, message: { type, requestId, copyId: raw.copyId } };
+    }
+    case "POPUP_CONFIRM_FALLBACK_DOWNLOAD": {
+      if (typeof raw.copyId !== "string" || raw.copyId.length === 0 || raw.copyId.length > 128) {
+        return { ok: false, error: "Invalid copyId" };
+      }
+      if (raw.downloadId !== undefined && (typeof raw.downloadId !== "number" || !Number.isSafeInteger(raw.downloadId) || raw.downloadId < 0)) {
+        return { ok: false, error: "Invalid downloadId" };
+      }
+      return {
+        ok: true,
+        message: {
+          type,
+          requestId,
+          copyId: raw.copyId,
+          ...(typeof raw.downloadId === "number" ? { downloadId: raw.downloadId } : {}),
+        },
+      };
+    }
+    case "POPUP_DOC_RESUME": {
+      if (typeof raw.docId !== "string" || raw.docId.length === 0 || raw.docId.length > 128) {
+        return { ok: false, error: "Invalid docId" };
+      }
+      return { ok: true, message: { type, requestId, docId: raw.docId } };
     }
     case "POPUP_PENDING_DOWNLOADS_STATE": {
       if (!Array.isArray(raw.downloads)) return { ok: false, error: "Invalid downloads" };
