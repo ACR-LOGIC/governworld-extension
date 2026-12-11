@@ -158,6 +158,9 @@ function isTextAreaElement(node: unknown): node is HTMLTextAreaElement {
   return isHtmlElement(node) && (node as any).tagName === "TEXTAREA";
 }
 
+const CE_SELECTOR =
+  "[contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']";
+
 /** Insert text safely into input, textarea, or contenteditable targets */
 export function insertTextIntoElement(target: HTMLElement, text: string): boolean {
   target.focus?.();
@@ -194,7 +197,7 @@ export function insertTextIntoElement(target: HTMLElement, text: string): boolea
   // 2. Contenteditable element or child of contenteditable
   const editable = target.isContentEditable
     ? target
-    : (target.closest?.("[contenteditable='true'], [contenteditable='']") as HTMLElement | null);
+    : (target.closest?.(CE_SELECTOR) as HTMLElement | null);
 
   if (editable) {
     editable.focus();
@@ -235,19 +238,45 @@ export function getElementText(target: HTMLElement): string {
   }
   const editable = target.isContentEditable
     ? target
-    : (target.closest?.("[contenteditable='true'], [contenteditable='']") as HTMLElement | null);
+    : (target.closest?.(CE_SELECTOR) as HTMLElement | null);
   if (editable) {
     return editable.innerText ?? editable.textContent ?? "";
   }
   return "";
 }
 
-/** Replace the entire text content of an input, textarea, or contenteditable */
-export function replaceElementText(target: HTMLElement, text: string): boolean {
-  target.focus?.();
+/**
+ * Replace the entire text content of an input, textarea, or contenteditable.
+ *
+ * Inputs/textareas are written through the NATIVE prototype value setter,
+ * not `el.value = ...`: framework-controlled fields (React-style value
+ * tracking) install an own `value` descriptor that records every direct
+ * assignment as "already seen", so the input event that follows is ignored
+ * and framework state keeps the old — possibly raw sensitive — value for a
+ * state-driven submit. The native setter bypasses that tracking, so the
+ * dispatched input/change events sync framework state to the new value.
+ */
+export function replaceElementText(
+  target: HTMLElement,
+  text: string,
+  opts?: { focus?: boolean }
+): boolean {
+  if (opts?.focus !== false) target.focus?.();
   if (isInputElement(target) || isTextAreaElement(target)) {
     const el = target as HTMLInputElement | HTMLTextAreaElement;
-    el.value = text;
+    try {
+      // The element's own prototype carries the native setter (also the
+      // correct realm for iframe fields); a framework's tracking
+      // descriptor lives on the instance and is bypassed.
+      const setter = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(el),
+        "value"
+      )?.set;
+      if (setter) setter.call(el, text);
+      else el.value = text;
+    } catch {
+      el.value = text;
+    }
     if (typeof Event !== "undefined") {
       try {
         el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -260,7 +289,7 @@ export function replaceElementText(target: HTMLElement, text: string): boolean {
   }
   const editable = target.isContentEditable
     ? target
-    : (target.closest?.("[contenteditable='true'], [contenteditable='']") as HTMLElement | null);
+    : (target.closest?.(CE_SELECTOR) as HTMLElement | null);
   if (editable) {
     if (typeof editable.innerText === "string") {
       editable.innerText = text;
@@ -800,7 +829,20 @@ export function showPasteGuardDialog(
   };
 
   const handleKeydown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
+    if (e.key === "Tab") {
+      // aria-modal focus trap: Tab cycles the dialog's own actions instead
+      // of escaping into the page behind the backdrop.
+      e.preventDefault();
+      e.stopPropagation();
+      // Only appended buttons are in the dialog (raw/blocked variants).
+      const buttons = [btnSanitize, btnRaw, btnCancel].filter((b) => b.parentNode);
+      if (buttons.length === 0) return;
+      const idx = buttons.indexOf(shadow.activeElement as HTMLButtonElement);
+      const next = e.shiftKey
+        ? buttons[(idx <= 0 ? buttons.length : idx) - 1]
+        : buttons[(idx + 1) % buttons.length];
+      next.focus();
+    } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -1145,7 +1187,7 @@ export function isEditableElement(el: unknown): el is HTMLElement {
   if (isTextAreaElement(el)) return true;
   if (el.isContentEditable) return true;
   if (el.getAttribute?.("contenteditable") === "plaintext-only") return true;
-  if (typeof el.closest === "function" && el.closest("[contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']")) return true;
+  if (typeof el.closest === "function" && el.closest(CE_SELECTOR)) return true;
   if (el.ownerDocument && el.ownerDocument.designMode === "on") return true;
   return false;
 }
@@ -1224,7 +1266,23 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (cachedPriorityState === "unknown") return "Priority Items could not be checked (vault state unknown).";
     return null;
   };
+  const pageUrl = (): string =>
+    doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+  const pageOrigin = (): string =>
+    doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+  const pageHostname = (): string | undefined => doc.defaultView?.location?.hostname;
   let activeDialog: ActiveDialogHandle | null = null;
+  // Sensitive autofills detected while a dialog is already open: the raw
+  // value is quarantined out of the field immediately and the choice dialog
+  // is queued here, drained when the current dialog closes. Held values
+  // live only in this closure, never back in the page.
+  const pendingAutofillQueue: Array<{
+    target: HTMLElement;
+    trigger: "animationstart" | "input" | "change" | "focus" | "blur";
+    value: string;
+  }> = [];
+  let drainPendingAutofill: () => void = () => {};
+  const autofillTracker = new AutofillValueTracker();
   const attachedRoots = new WeakSet<Document | ShadowRoot>();
   const attachedList: Array<Document | ShadowRoot> = [];
   let observer: MutationObserver | null = null;
@@ -1276,17 +1334,20 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       onSanitize: () => {
         activeDialog = null;
         notedCallbacks.onSanitize();
+        drainPendingAutofill();
       },
       onRaw:
         typeof notedCallbacks.onRaw === "function"
           ? () => {
               activeDialog = null;
               notedCallbacks.onRaw?.();
+              drainPendingAutofill();
             }
           : undefined,
       onCancel: () => {
         activeDialog = null;
         notedCallbacks.onCancel();
+        drainPendingAutofill();
       },
     };
     try {
@@ -1298,7 +1359,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   const checkFullSiteBlock = (): boolean => {
-    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const currentUrl = pageUrl();
     const matchingBlockPolicy = findMatchingFullSiteBlockPolicy(cachedSitePolicies, currentUrl);
     if (matchingBlockPolicy) {
       renderFullSiteBlockShield(doc, matchingBlockPolicy);
@@ -1561,7 +1622,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
       showLoginModeIndicator(doc);
       notifyLoginModeBadge(true);
-      const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+      const origin = pageOrigin();
       void recordLoginModeAllowance(origin);
       return;
     }
@@ -1576,7 +1637,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       originalEvent.stopPropagation();
     }
 
-    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const currentUrl = pageUrl();
     const destination = classifyDestination(currentUrl);
     const complianceFindings = extractComplianceFindings(text, matches);
     const complianceEval = evaluateComplianceScore(complianceFindings, destination, "paste");
@@ -1590,7 +1651,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
-          host: doc.defaultView?.location?.hostname,
+          host: pageHostname(),
           policyId: policyEval.matchedPolicy?.id,
           policyAction: isPolicyBlocked ? "block" : "compliance_block",
           complianceScore: complianceEval.riskScore,
@@ -1638,7 +1699,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
-          host: doc.defaultView?.location?.hostname,
+          host: pageHostname(),
           policyId: policyEval.matchedPolicy?.id,
           policyAction: policyEval.action,
           outcome: "ok",
@@ -1821,7 +1882,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         }
         showLoginModeIndicator(doc);
         notifyLoginModeBadge(true);
-        const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+        const origin = pageOrigin();
         void recordLoginModeAllowance(origin);
         return;
       }
@@ -1854,7 +1915,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
-          host: doc.defaultView?.location?.hostname,
+          host: pageHostname(),
           policyId: blockingPolicy.id,
           policyAction: "block",
           destinationCategory: destCategory as any,
@@ -1916,7 +1977,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const editable = isEditableElement(rawTarget);
     const files = e.dataTransfer?.files;
     const hasFiles = Boolean(files && files.length > 0);
-    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const currentUrl = pageUrl();
     const { inspect, dest, matchingPolicies } = shouldInspectFileTransfer(currentUrl);
     if (isDialogActive()) {
       if (editable || (hasFiles && inspect)) {
@@ -2193,7 +2254,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
       showLoginModeIndicator(doc);
       notifyLoginModeBadge(true);
-      const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+      const origin = pageOrigin();
       void recordLoginModeAllowance(origin);
       return;
     }
@@ -2201,7 +2262,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     originalEvent.preventDefault();
     stopEventPropagation(originalEvent);
 
-    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const currentUrl = pageUrl();
     const destination = classifyDestination(currentUrl);
     const complianceFindings = extractComplianceFindings(text, matches);
     const complianceEval = evaluateComplianceScore(complianceFindings, destination, "paste");
@@ -2215,7 +2276,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
-          host: doc.defaultView?.location?.hostname,
+          host: pageHostname(),
           policyId: policyEval.matchedPolicy?.id,
           policyAction: isPolicyBlocked ? "block" : "compliance_block",
           complianceScore: complianceEval.riskScore,
@@ -2256,7 +2317,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
-          host: doc.defaultView?.location?.hostname,
+          host: pageHostname(),
           policyId: policyEval.matchedPolicy?.id,
           policyAction: policyEval.action,
           outcome: "ok",
@@ -2357,6 +2418,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     const foundMatches: RawMatch[] = [];
+    const sensitiveFields: Array<{
+      input: HTMLInputElement | HTMLTextAreaElement;
+      value: string;
+      matches: RawMatch[];
+    }> = [];
     let culpritElement: HTMLElement | null = null;
 
     for (const input of inputs) {
@@ -2373,11 +2439,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         if (loginAllowance.allowed) {
           showLoginModeIndicator(doc);
           notifyLoginModeBadge(true);
-          const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+          const origin = pageOrigin();
           void recordLoginModeAllowance(origin);
           continue;
         }
         foundMatches.push(...matches);
+        sensitiveFields.push({ input, value: val, matches });
         if (!culpritElement) culpritElement = input;
       }
     }
@@ -2391,7 +2458,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       e.stopPropagation();
     }
 
-    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const currentUrl = pageUrl();
     const destination = classifyDestination(currentUrl);
     const combinedFormText = inputs.map((i) => i.value || "").join("\n");
     const complianceFindings = extractComplianceFindings(combinedFormText, foundMatches);
@@ -2401,12 +2468,38 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
     const isComplianceBlocked = complianceEval.decision === "BLOCK";
 
+    // Quarantine before any dialog, same as autofill: the raw values leave
+    // the fields now (held only in this closure), so a programmatic
+    // form.submit() or page read during the dialog cannot leak them. The
+    // lone-login-email field is not in sensitiveFields and stays intact.
+    for (const field of sensitiveFields) {
+      autofillTracker.markInspected(field.input, "");
+      replaceElementText(field.input, "", { focus: false });
+    }
+    const resubmitApproved = (): void => {
+      // The user's explicit choice approves THIS resubmission; without the
+      // bypass, requestSubmit() would re-enter onSubmit, re-detect the
+      // restored raw value, and loop the dialog forever.
+      approvedSendForms.add(form);
+      try {
+        if (typeof form.requestSubmit === "function") {
+          form.requestSubmit();
+        } else {
+          form.submit();
+        }
+      } catch {
+        // ignore
+      } finally {
+        queueMicrotask(() => approvedSendForms.delete(form));
+      }
+    };
+
     if (isPolicyBlocked || isComplianceBlocked) {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
-          host: doc.defaultView?.location?.hostname,
+          host: pageHostname(),
           policyId: policyEval.matchedPolicy?.id,
           policyAction: isPolicyBlocked ? "block" : "compliance_block",
           complianceScore: complianceEval.riskScore,
@@ -2420,7 +2513,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       try {
         openDialog(culpritElement ?? form, foundMatches, {
           title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-          subtitle: `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits form submission containing ${policyEval.matchedCategories.join(", ")} on this site.`,
+          subtitle: `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits form submission containing ${policyEval.matchedCategories.join(", ")} on this site. Sensitive fields were cleared.`,
           policyBlocked: true,
           onSanitize: () => {},
           onCancel: () => {},
@@ -2447,7 +2540,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
-          host: doc.defaultView?.location?.hostname,
+          host: pageHostname(),
           policyId: policyEval.matchedPolicy?.id,
           policyAction: policyEval.action,
           outcome: "ok",
@@ -2458,27 +2551,27 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     try {
       openDialog(culpritElement ?? form, foundMatches, {
         title: "GovernWorld Form Shield",
-        subtitle: isRedactOnly
-          ? `Policy "${policyEval.matchedPolicy?.name}" enforces sanitization of ${policyEval.matchedCategories.join(", ")}.`
-          : isWarnOnly
-          ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data in form`
-          : `${foundMatches.length} sensitive item${foundMatches.length === 1 ? "" : "s"} detected before form submission`,
+        subtitle:
+          (isRedactOnly
+            ? `Policy "${policyEval.matchedPolicy?.name}" enforces sanitization of ${policyEval.matchedCategories.join(", ")}.`
+            : isWarnOnly
+            ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data in form.`
+            : `${foundMatches.length} sensitive item${foundMatches.length === 1 ? "" : "s"} detected before form submission.`) +
+          " Sensitive fields were cleared until you choose.",
         sanitizeLabel: "Sanitize & Submit",
         rawLabel: "Submit Unchanged",
         onSanitize: () => {
-          for (const input of inputs) {
-            const type = (input.type || "").toLowerCase();
-            if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) continue;
-            const matches = detectGuardFindings(input.value || "");
-            if (matches.length > 0) {
-              input.value = sanitizePastedText(input.value, matches, effectiveSettings.defaultStampText);
-              try {
-                input.dispatchEvent(new Event("input", { bubbles: true }));
-                input.dispatchEvent(new Event("change", { bubbles: true }));
-              } catch {
-                // ignore
-              }
-            }
+          // Only the quarantined sensitive fields are rewritten (native
+          // setter via replaceElementText, so framework state syncs);
+          // allowed fields such as a lone login email stay untouched.
+          for (const field of sensitiveFields) {
+            const sanitized = sanitizePastedText(
+              field.value,
+              field.matches,
+              effectiveSettings.defaultStampText
+            );
+            autofillTracker.markInspected(field.input, sanitized);
+            replaceElementText(field.input, sanitized, { focus: false });
           }
           if (effectiveSettings.notificationPrefs?.toastEnabled) {
             showToast({
@@ -2488,28 +2581,19 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
               durationMs: 3500,
             });
           }
-          try {
-            if (typeof form.requestSubmit === "function") {
-              form.requestSubmit();
-            } else {
-              form.submit();
-            }
-          } catch {
-            // ignore
-          }
+          resubmitApproved();
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
-          try {
-            if (typeof form.requestSubmit === "function") {
-              form.requestSubmit();
-            } else {
-              form.submit();
-            }
-          } catch {
-            // ignore
+          // Explicit approval: restore the raw values and submit once.
+          for (const field of sensitiveFields) {
+            autofillTracker.markInspected(field.input, field.value);
+            replaceElementText(field.input, field.value, { focus: false });
           }
+          resubmitApproved();
         },
-        onCancel: () => {},
+        onCancel: () => {
+          // Fields stay cleared; nothing raw is restored or submitted.
+        },
       });
     } catch {
       // fail closed
@@ -2523,7 +2607,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (!target || target.tagName !== "INPUT" || target.type !== "file" || !target.files || target.files.length === 0) {
       return;
     }
-    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    const currentUrl = pageUrl();
     const { inspect, dest, matchingPolicies } = shouldInspectFileTransfer(currentUrl);
     if (!inspect) return;
 
@@ -2564,7 +2648,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                     void recordAudit({
                       ts: new Date().toISOString(),
                       action: "policy_enforced",
-                      host: doc.defaultView?.location?.hostname,
+                      host: pageHostname(),
                       policyId: policyEval.matchedPolicy?.id,
                       policyAction: isPolicyBlocked ? "block" : "compliance_block",
                       complianceScore: complianceEval.riskScore,
@@ -2659,7 +2743,6 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
-  const autofillTracker = new AutofillValueTracker();
   const allowedLoginFields = new Map<HTMLFormElement, Set<HTMLInputElement>>();
   let lastNotifiedLoginBadge = false;
 
@@ -2704,24 +2787,43 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
+  /**
+   * Autofill enforcement, identical in outcome to paste: a sensitive fill
+   * is QUARANTINED — removed from the field immediately, held only in this
+   * closure — and comes back only as the sanitized value or through the
+   * explicit "Keep Unchanged" choice. It is never left raw in the field
+   * behind a warning dialog (page script could read it, form.submit()
+   * could send it, and the user would see it on screen).
+   *
+   * `held` carries a value quarantined earlier while another dialog was
+   * open (see pendingAutofillQueue); `cancelValue` is what the field held
+   * just before this dialog opened, restored on cancel for queued entries.
+   */
   const inspectPotentialAutofill = (
     target: HTMLElement,
-    trigger: "animationstart" | "input" | "change" | "focus" | "blur"
+    trigger: "animationstart" | "input" | "change" | "focus" | "blur",
+    held?: { value: string; cancelValue: string }
   ): void => {
-    if (isDialogActive() || cachedMode === "off") return;
-    if (!isInputElement(target) && !isTextAreaElement(target)) return;
-    const input = target as HTMLInputElement | HTMLTextAreaElement;
-    const type = ((input as HTMLInputElement).type || "").toLowerCase();
+    if (cachedMode === "off") return;
+    // If a dialog host was removed by the page, its close callback never
+    // ran; drain the queue now so queued choices are not stranded.
+    if (!held && pendingAutofillQueue.length > 0 && !isDialogActive()) {
+      drainPendingAutofill();
+    }
+    if (!isEditableElement(target)) return;
+    const type = ((target as HTMLInputElement).type || "").toLowerCase();
     // Never inspect or clear password fields (prevents breaking password-manager autofill).
     if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) return;
 
-    const val = input.value || "";
+    const val = held ? held.value : getElementText(target);
     if (val.length < 3) return;
-    if (!autofillTracker.hasChangedSinceInspection(target, val)) return;
+    if (!held && !autofillTracker.hasChangedSinceInspection(target, val)) return;
 
     const matches = detectGuardFindings(val);
     if (matches.length === 0) {
+      // A queued value that no longer matches (settings changed) goes back.
       autofillTracker.markInspected(target, val);
+      if (held) replaceElementText(target, val, { focus: false });
       return;
     }
 
@@ -2731,19 +2833,35 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     );
     if (loginAllowance.allowed) {
       autofillTracker.markInspected(target, val);
+      if (held) replaceElementText(target, val, { focus: false });
       if (loginAllowance.form && isInputElement(target)) {
         trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
       }
       showLoginModeIndicator(doc);
       notifyLoginModeBadge(true);
-      const origin = doc.defaultView?.location?.origin || (typeof location !== "undefined" ? location.origin : "");
+      const origin = pageOrigin();
       void recordLoginModeAllowance(origin);
       return;
     }
 
-    // Non-login form (or non-email sensitive PII): treat autofill identically to a paste!
-    autofillTracker.markInspected(target, val);
-    const currentUrl = doc.defaultView?.location?.href || (typeof location !== "undefined" ? location.href : "");
+    // Non-login form (or non-email sensitive PII): treat autofill
+    // identically to a paste. Quarantine FIRST: the raw value leaves the
+    // field now (native-setter write + input/change, so framework state
+    // syncs to empty), before any dialog. Marking inspected before the
+    // write keeps our own dispatched events from re-triggering inspection.
+    autofillTracker.markInspected(target, "");
+    replaceElementText(target, "", { focus: false });
+
+    if (!held && isDialogActive()) {
+      // Another dialog is pending: keep the value quarantined and queue
+      // this choice for when that dialog closes. Never leave it raw and
+      // never silently drop the decision.
+      pendingAutofillQueue.push({ target, trigger, value: val });
+      return;
+    }
+
+    const cancelValue = held?.cancelValue ?? "";
+    const currentUrl = pageUrl();
     const destination = classifyDestination(currentUrl);
     const complianceFindings = extractComplianceFindings(val, matches);
     const complianceEval = evaluateComplianceScore(complianceFindings, destination, "paste");
@@ -2753,23 +2871,28 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
 
     if (isPolicyBlocked || isComplianceBlocked) {
-      replaceElementText(target, "");
-      autofillTracker.markInspected(target, "");
+      // Already quarantined above; dismissing restores only what the field
+      // held before this fill (empty, or a queued entry's prior content).
       try {
         openDialog(target, matches, {
           title: isPolicyBlocked ? "GovernWorld — Autofill Blocked" : "GovernWorld — Compliance Blocked",
           subtitle: isPolicyBlocked
-            ? `Policy "${policyEval.matchedPolicy?.name}" blocked autofilled ${policyEval.matchedCategories.join(", ")} (${trigger}).`
+            ? `Policy "${policyEval.matchedPolicy?.name}" blocked autofilled ${policyEval.matchedCategories.join(", ")} (${trigger}). The field was cleared.`
             : complianceEval.reason,
           complianceScore: complianceEval.riskScore,
           complianceBand: complianceEval.riskBand,
           complianceReason: complianceEval.reason,
           policyBlocked: true,
           onSanitize: () => {},
-          onCancel: () => {},
+          onCancel: () => {
+            if (cancelValue) {
+              autofillTracker.markInspected(target, cancelValue);
+              replaceElementText(target, cancelValue, { focus: false });
+            }
+          },
         });
       } catch {
-        // fail closed
+        // fail closed: field stays cleared
       }
       return;
     }
@@ -2777,7 +2900,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     try {
       openDialog(target, matches, {
         title: "GovernWorld — Autofill Shield",
-        subtitle: `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} detected in autofilled field (${trigger}).`,
+        subtitle: `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} detected in autofilled field (${trigger}). The field was cleared until you choose.`,
         sanitizeLabel: "Sanitize Field",
         rawLabel: isRedactOnly || complianceEval.decision === "MASK" ? undefined : "Keep Unchanged",
         complianceScore: complianceEval.riskScore,
@@ -2785,21 +2908,39 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         complianceReason: complianceEval.reason,
         onSanitize: () => {
           const sanitized = sanitizePastedText(val, matches, effectiveSettings.defaultStampText);
-          replaceElementText(target, sanitized);
           autofillTracker.markInspected(target, sanitized);
+          replaceElementText(target, sanitized);
         },
         onRaw: isRedactOnly || complianceEval.decision === "MASK"
           ? undefined
-          : () => {},
+          : () => {
+              // The ONLY path that puts the raw value back: explicit choice.
+              autofillTracker.markInspected(target, val);
+              replaceElementText(target, val);
+            },
         onCancel: () => {
-          replaceElementText(target, "");
-          autofillTracker.markInspected(target, "");
+          autofillTracker.markInspected(target, cancelValue);
+          replaceElementText(target, cancelValue, { focus: false });
         },
       });
     } catch {
-      replaceElementText(target, "");
+      // fail closed: field stays cleared
       autofillTracker.markInspected(target, "");
     }
+  };
+
+  drainPendingAutofill = (): void => {
+    if (isDialogActive() || cachedMode === "off") return;
+    const next = pendingAutofillQueue.shift();
+    if (!next) return;
+    if (!next.target.isConnected) {
+      drainPendingAutofill();
+      return;
+    }
+    inspectPotentialAutofill(next.target, next.trigger, {
+      value: next.value,
+      cancelValue: getElementText(next.target),
+    });
   };
 
   const onAnimationStart = (e: Event): void => {
@@ -2809,29 +2950,41 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     inspectPotentialAutofill(e.target, "animationstart");
   };
 
+  /** Resolve an event target to the editable it belongs to (input,
+   * textarea, or the contenteditable ancestor of a child node). */
+  const resolveEditableTarget = (node: EventTarget | null): HTMLElement | null => {
+    if (!isHtmlElement(node)) return null;
+    if (isInputElement(node) || isTextAreaElement(node)) return node;
+    // Attribute selector alongside the property: some DOM implementations
+    // (and plaintext-only in older engines) lack isContentEditable.
+    return (node.closest?.(CE_SELECTOR) as HTMLElement | null) ??
+      (node.isContentEditable ? node : null);
+  };
+
   const onTrackKeystroke = (e: Event): void => {
-    if (!isHtmlElement(e.target)) return;
-    if (isInputElement(e.target) || isTextAreaElement(e.target)) {
-      autofillTracker.recordKeystroke(e.target);
-    }
+    const target = resolveEditableTarget(e.target);
+    if (!target) return;
+    autofillTracker.recordKeystroke(target, Date.now(), getElementText(target));
   };
 
   const onAutofillInputOrChange = (e: Event): void => {
-    if (isDialogActive() || cachedMode === "off") return;
-    if (!isHtmlElement(e.target)) return;
-    if (!isInputElement(e.target) && !isTextAreaElement(e.target)) return;
-    if (((e.target as HTMLInputElement).type || "").toLowerCase() === "file") return;
-    const val = (e.target as HTMLInputElement | HTMLTextAreaElement).value || "";
-    if (autofillTracker.detectNonUserFill(e.target, val)) {
-      inspectPotentialAutofill(e.target, e.type === "change" ? "change" : "input");
+    // No dialog-active early return: a fill landing while a dialog is open
+    // is quarantined and queued by inspectPotentialAutofill, never ignored.
+    if (cachedMode === "off") return;
+    const target = resolveEditableTarget(e.target);
+    if (!target) return;
+    if (((target as HTMLInputElement).type || "").toLowerCase() === "file") return;
+    const val = getElementText(target);
+    if (autofillTracker.detectNonUserFill(target, val)) {
+      inspectPotentialAutofill(target, e.type === "change" ? "change" : "input");
     }
   };
 
   const onFocusOrBlurCheck = (e: Event): void => {
-    if (isDialogActive() || cachedMode === "off") return;
+    if (cachedMode === "off") return;
     if (!isHtmlElement(e.target)) return;
     const form = e.target.closest?.("form") as HTMLFormElement | null;
-    if (e.type === "focus" && form) {
+    if (e.type === "focus" && form && !isDialogActive()) {
       const cls = classifyLoginForm(form, doc);
       if (cls.isLogin) {
         showLoginModeIndicator(doc);
@@ -2841,12 +2994,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         notifyLoginModeBadge(false);
       }
     }
-    if (isInputElement(e.target) || isTextAreaElement(e.target)) {
-      const val = (e.target as HTMLInputElement | HTMLTextAreaElement).value || "";
-      if (val.length >= 3 && autofillTracker.hasChangedSinceInspection(e.target, val)) {
+    const editable = resolveEditableTarget(e.target);
+    if (editable) {
+      const val = getElementText(editable);
+      if (val.length >= 3 && autofillTracker.hasChangedSinceInspection(editable, val)) {
         // Catches Chrome pre-fill on load becoming readable on first focus/blur interaction
-        if (autofillTracker.detectNonUserFill(e.target, val)) {
-          inspectPotentialAutofill(e.target, e.type === "focus" ? "focus" : "blur");
+        if (autofillTracker.detectNonUserFill(editable, val)) {
+          inspectPotentialAutofill(editable, e.type === "focus" ? "focus" : "blur");
         }
       }
     }
@@ -2967,6 +3121,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     activeDialog?.close();
     activeDialog = null;
     allowedLoginFields.clear();
+    // Queued quarantined values are dropped, never restored into the page.
+    pendingAutofillQueue.length = 0;
     removeFullSiteBlockShield(doc);
     removeAutofillDetectionStyle(doc);
     removeLoginModeIndicator(doc);

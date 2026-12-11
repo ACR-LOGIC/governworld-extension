@@ -4,6 +4,20 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
+- **Sensitive autofill is blocked/redacted, not warn-only:** when browser
+  or password-manager autofill puts sensitive data (for example an SSN, a
+  payment card, or a Priority Item) into a field, the raw value is removed
+  from the field immediately and held only in memory while you choose
+  **Sanitize Field**, **Keep Unchanged** (the only way the raw value comes
+  back), or **Cancel** — the same choices as paste. A second sensitive fill
+  landing while a dialog is open is cleared at once and queued for its own
+  choice, framework-controlled fields are written so page state syncs to
+  the cleared/redacted value, and a sensitive value caught at form submit
+  is cleared the same way before **Sanitize & Submit** / **Submit
+  Unchanged** / **Cancel**. Ordinary autofill (name, address, and a lone
+  email on a sign-in form) is untouched. Covered by simulated
+  password-manager fills; a real password-manager binary has not been
+  measured yet.
 - **Back/hash navigation stays protected by default:** rescan-on-navigation
   is now on by default, so returning to a protected page (back/forward,
   hash change, or in-page pushState/replaceState navigation) re-detects
