@@ -4,6 +4,8 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
+- **Manual live redaction (custom editing):** a named "Custom editing: cover anything" control in the popup and side panel opens an in-page editor — drag to draw cover boxes over anything (a picture, a name, a chart), cover the current text selection, remove individual covers, then Apply or Cancel (Escape cancels). Applied covers follow the page through scroll, resize, and layout shifts, coexist with scan masks labelled as manual covers (never findings), and live only in memory for the current page: nothing is saved, remembered, audited, or shown to an administrator, and reload/navigation/close removes them.
+
 ## [0.6.0] - 2026-12-11
 
 Changes merged since the v0.5.1 store release (2026-11-30), prepared for the v0.6.0 GitHub release and Chrome Web Store upload:
