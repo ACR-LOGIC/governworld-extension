@@ -4,9 +4,22 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
-Merged to `main` after the v0.6.0 release-preparation pass below and not yet
-published (no GitHub release or Chrome Web Store upload yet):
+Nothing yet. The 0.6.0 changes below are merged to `main` and held from
+publication: no GitHub release and no Chrome Web Store upload yet.
 
+## [0.6.0] - Unreleased (on hold)
+
+Version 0.6.0 is the version in code on `main`. It has not been published:
+there is no v0.6.0 GitHub release or tag, and the Chrome Web Store listing
+is still v0.5.1. Changes merged since v0.5.1 (Chrome Web Store listing
+live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
+
+- **Priority scanning:** encrypted local priority-item vault (AES-256-GCM, PBKDF2) protected by a user-set password/passphrase/passcode, boundary-safe priority matching on top of regular detection, custom client profiles with run modes and schedules, Scan for Names and Scan for Medical Terms (pages and documents), always-scan-on-upload settings, configurable document chunk sizes (20/40/60/80 pages), pre-export "I understand" verification, live scan masks, and stale-coverage hiding on navigation.
+- **Security hardening:** JWT verification enforced on admin/billing edge functions; heartbeat requests now require a fresh nonce (older paired versions receive HTTP 400 on heartbeat until they update); admin invite email calls capped with a 10-second timeout so a hung send cannot leave a grant stuck.
+- **Repository hygiene:** the `supabase/` backend and internal architecture documents were removed from this public repository (and from its history); the extension runtime is unchanged and still pairs through the deployed backend. Shared pure modules moved into `src/shared/`.
+- **Accessibility:** focus-visible outlines, reduced-motion support, and larger touch targets ported into the popup/side panel, plus a null guard in the content script.
+- **Docs:** deep links to ACR LOGIC insights and the vendor audit; documentation currency passes syncing README, privacy (v2.4.0), legal (v2.2.0), and store copy to current behavior.
+- **Dependencies/tooling:** cross-spawn, minimatch, eslint, upload-artifact, and dev-dependency group updates; CI test harness no longer uses `new Function`.
 - **Input guard re-arms after reload/navigation:** a tab where you activated
   the paste/submit guard stays guarded after the page reloads or navigates.
   Armed tabs are remembered by origin only in session storage; if protection
@@ -61,18 +74,7 @@ published (no GitHub release or Chrome Web Store upload yet):
   output path, and CI installs with plain `npm ci` so lockfile drift fails
   loudly instead of being masked by a fallback install.
 
-## [0.6.0] - 2026-12-11
-
-Changes merged since the v0.5.1 store release (2026-11-30), prepared for the v0.6.0 GitHub release and Chrome Web Store upload:
-
-- **Priority scanning:** encrypted local priority-item vault (AES-256-GCM, PBKDF2) protected by a user-set password/passphrase/passcode, boundary-safe priority matching on top of regular detection, custom client profiles with run modes and schedules, Scan for Names (pages and documents), Scan for Medical Terms (documents), always-scan-on-upload settings, configurable document chunk sizes (20/40/60/80 pages), pre-export "I understand" verification, live scan masks, and stale-coverage hiding on navigation.
-- **Security hardening:** JWT verification enforced on admin/billing edge functions; heartbeat requests now require a fresh nonce (older paired versions receive HTTP 400 on heartbeat until they update); admin invite email calls capped with a 10-second timeout so a hung send cannot leave a grant stuck.
-- **Repository hygiene:** the `supabase/` backend and internal architecture documents were removed from this public repository (and from its history); the extension runtime is unchanged and still pairs through the deployed backend. Shared pure modules moved into `src/shared/`.
-- **Accessibility:** focus-visible outlines, reduced-motion support, and larger touch targets ported into the popup/side panel, plus a null guard in the content script.
-- **Docs:** deep links to ACR LOGIC insights and the vendor audit; documentation currency pass (privacy/legal/store copy synced to current behavior).
-- **Dependencies/tooling:** cross-spawn, minimatch, eslint, upload-artifact, and dev-dependency group updates; CI test harness no longer uses `new Function`.
-
-## [0.5.1] - 2026-11-30 — Chrome Web Store MV3 Remote-Code Hardening (`tesseract.js` Offline-Only Build)
+## [0.5.1] — Chrome Web Store listing updated 2026-12-01 (no GitHub release) — MV3 Remote-Code Hardening (`tesseract.js` Offline-Only Build)
 
 - **Removed `tesseract.js` CDN defaults & Blob `importScripts` loader (Chrome Web Store "Blue Argon" fix)**:
   - Added build-time `tesseractOfflineOnlyPlugin()` in `scripts/lib/esbuild-plugins.mjs` (enabled in `build.mjs`, `scripts/build-firefox.mjs`, and `scripts/build-safari.mjs`) to strip the default `https://cdn.jsdelivr.net/npm/tesseract.js@.../dist/worker.min.js` `workerPath` from `tesseract.js/src/worker/browser/defaultOptions.js` and replace `tesseract.js/src/worker/browser/spawnWorker.js` (`new Blob(["importScripts(...)"])`) with an extension-origin-guarded `new Worker(workerPath)`.
