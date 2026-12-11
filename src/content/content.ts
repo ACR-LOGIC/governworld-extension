@@ -356,6 +356,10 @@ if (g.__gwRedactionContentLoaded !== true) {
       // Tier 1 & Tier 2 bare-name detection (dictionary awaited at the gate).
       const bareMatches = detectTieredBareNames(text, {
         strictMode: false,
+        // Dictionary first name + unknown Title-Case surname surfaces as a
+        // review-only candidate on pages too, not just documents: invented
+        // or rare surnames must not be silently missed.
+        unknownSurnameReview: true,
         existingSpans: baseMatches,
       });
       matches.push(...bareMatches);
@@ -1112,15 +1116,20 @@ if (g.__gwRedactionContentLoaded !== true) {
     // green status so the popup, banner, exports and audit all agree that a
     // class of data was not inspected.
     const reduction = coverageIsReduced(settings);
+    const priorityLocked = settings.priorityItemsEnabled === true && settings.priorityItemsLocked === true;
     if (
-      reduction.reduced &&
+      (reduction.reduced || priorityLocked) &&
       (coverageStatus === "FULLY_SCANNED" || coverageStatus === "NO_SENSITIVE_DATA_DETECTED")
     ) {
       coverageStatus = "PARTIALLY_SCANNED";
       coverageWarnings.push({
         cause: "category_off",
-        count: reduction.disabledCategories.length + reduction.raisedThresholds.length,
-        detail: [...reduction.disabledCategories, ...reduction.raisedThresholds].join(", "),
+        count: reduction.disabledCategories.length + reduction.raisedThresholds.length + (priorityLocked ? 1 : 0),
+        detail: [
+          ...reduction.disabledCategories,
+          ...reduction.raisedThresholds,
+          ...(priorityLocked ? ["Priority Items (vault locked)"] : []),
+        ].join(", "),
       });
     }
 
@@ -1924,6 +1933,14 @@ if (g.__gwRedactionContentLoaded !== true) {
             if (navigator.clipboard?.writeText) {
               await navigator.clipboard.writeText(redacted);
             }
+            // Same honesty as the export verification gate: deterministic
+            // detection can miss, so say so at the moment of copying.
+            showToast({
+              title: "GovernWorld — Redacted selection copied",
+              message: "Detection is deterministic and can miss sensitive data. Verify the copied text before sharing.",
+              level: "warning",
+              durationMs: 5000,
+            });
             // Counts only. The redacted text is the product of this action — it
             // belongs on the clipboard, which is where the user asked for it —
             // and returning it to the worker only put page-derived content on a
@@ -2367,6 +2384,7 @@ interface ScanSettings {
   clinicMode?: import("../shared/types.js").ClinicMode;
   priorityItemsEnabled?: boolean;
   priorityItems?: import("../shared/priorityItems.js").PriorityItem[];
+  priorityItemsLocked?: boolean;
   alwaysScanNames?: boolean;
   alwaysScanMedicalTerms?: boolean;
   rescanOnNavigation?: boolean;

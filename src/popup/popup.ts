@@ -549,7 +549,10 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     retryBtn.textContent = dl.canResume ? "Resume download" : dl.downloadId === null ? "Download" : "Retry download";
     retryBtn.setAttribute("data-pending-export", dl.copyId);
     retryBtn.addEventListener("click", () => {
-      void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_RETRY", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
+      void (async () => {
+        if (!(await requestExportVerification())) return;
+        void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_RETRY", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
+      })();
     });
 
     const cancelBtn = document.createElement("button");
@@ -567,7 +570,10 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     discardBtn.textContent = "Discard";
     discardBtn.setAttribute("data-pending-discard", dl.copyId);
     discardBtn.addEventListener("click", () => {
-      void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_DISCARD", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
+      void (async () => {
+        if (!(await requestConfirmAction("Discard this saved redacted copy? It cannot be recovered."))) return;
+        void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_DISCARD", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
+      })();
     });
 
     actions.append(retryBtn, cancelBtn, discardBtn);
@@ -654,11 +660,14 @@ function showDocResumeDialog(doc: { docId: string; fileKey: string; name: string
     exportBtn.title = pending ? `Download ${pending.filename}` : "Redact the document first to export a copy";
     exportBtn.onclick = () => {
       if (!pending) return;
-      void chrome.runtime.sendMessage({
+      void (async () => {
+        if (!(await requestExportVerification())) return;
+        void chrome.runtime.sendMessage({
         type: "POPUP_PENDING_DOWNLOAD_RETRY",
         requestId: requestId(),
         copyId: pending.copyId,
-      }).catch(() => undefined);
+        }).catch(() => undefined);
+      })();
     };
   }
   if (resumeBtn) {
@@ -670,6 +679,8 @@ function showDocResumeDialog(doc: { docId: string; fileKey: string; name: string
   }
   if (deleteBtn) {
     deleteBtn.onclick = () => {
+      void (async () => {
+        if (!(await requestConfirmAction("Delete this staged document? This cannot be undone."))) return;
       void chrome.runtime.sendMessage({
         type: "POPUP_DOC_CLEAR",
         requestId: requestId(),
@@ -678,8 +689,9 @@ function showDocResumeDialog(doc: { docId: string; fileKey: string; name: string
       }).catch(() => undefined);
       dialog.close();
       // Keeps any waiting redacted copy; Discard on its banner deletes that.
-      clearDocUi({ keepRedacted: true });
-      void renderPendingDownloadsFromStorage();
+        clearDocUi({ keepRedacted: true });
+        void renderPendingDownloadsFromStorage();
+      })();
     };
   }
   if (typeof dialog.showModal === "function") dialog.showModal();
@@ -2299,6 +2311,26 @@ async function exportFindings(findings: Finding[], format: "csv" | "json"): Prom
   URL.revokeObjectURL(url);
 }
 
+/** In-app confirmation for destructive actions (native confirm is banned). */
+async function requestConfirmAction(message: string): Promise<boolean> {
+  const dialog = document.getElementById("confirm-action-dialog") as HTMLDialogElement | null;
+  const desc = document.getElementById("confirm-action-desc");
+  const cancel = document.getElementById("confirm-action-cancel") as HTMLButtonElement | null;
+  const confirmBtn = document.getElementById("confirm-action-confirm") as HTMLButtonElement | null;
+  if (!dialog || !desc || !cancel || !confirmBtn) return false;
+  desc.textContent = message;
+  return await new Promise<boolean>((resolve) => {
+    const finish = (approved: boolean): void => {
+      dialog.close();
+      resolve(approved);
+    };
+    cancel.addEventListener("click", () => finish(false), { once: true });
+    confirmBtn.addEventListener("click", () => finish(true), { once: true });
+    dialog.addEventListener("cancel", () => finish(false), { once: true });
+    dialog.showModal();
+  });
+}
+
 /** Every extension-controlled output must pass this explicit acknowledgment. */
 async function requestExportVerification(): Promise<boolean> {
   const dialog = document.getElementById("verify-dialog") as HTMLDialogElement | null;
@@ -2333,6 +2365,8 @@ interface DocUiState {
   pageOffset?: number;
   /** True when a Word document was cut at the character cap. */
   truncated?: boolean;
+  /** Priority Items enabled but vault locked for this pass: not checked. */
+  priorityItemsLocked?: boolean;
   /**
    * True when the bytes came from a screen capture rather than the original
    * file, so OCR quality is bounded by the on-screen size. Carried into the
@@ -2789,6 +2823,24 @@ function renderTextLimitWarning(truncated: boolean): void {
   });
 }
 
+/**
+ * Disclose that Priority Items were not checked in this document pass
+ * because the vault was locked. Without this, a finished redaction implies
+ * the user's own priority values were searched when they could not be.
+ */
+function renderPriorityLockedWarning(locked: boolean): void {
+  const banner = document.getElementById("doc-priority-locked-warning") as HTMLElement | null;
+  const text = document.getElementById("doc-priority-locked-warning-text") as HTMLElement | null;
+  if (!banner || !text) return;
+  if (!locked) {
+    banner.hidden = true;
+    text.textContent = "";
+    return;
+  }
+  banner.hidden = false;
+  text.textContent = "Priority Items are locked and were not checked in this document. Unlock the vault in Settings \u2192 Protection and scan again to check them.";
+}
+
 const overlayRedrawers: (() => void)[] = [];
 
 export function redrawAllOverlays(): void {
@@ -2976,6 +3028,7 @@ function renderDoc(state: DocUiState): void {
   if (docPageCount) docPageCount.textContent = pageCountLabel(state);
   renderWindowWarning(state.totalPages ?? state.pages.length, state.pageOffset ?? 0, state.pages.length);
   renderTextLimitWarning(state.truncated === true);
+  renderPriorityLockedWarning(state.priorityItemsLocked === true);
   if (workspace) workspace.hidden = false;
 
   if (thumbs) {
@@ -3180,6 +3233,7 @@ function clearDocUi(options?: { keepRedacted?: boolean }): void {
   const textLimitText = document.getElementById("doc-text-limit-warning-text") as HTMLElement | null;
   if (textLimitBanner) textLimitBanner.hidden = true;
   if (textLimitText) textLimitText.textContent = "";
+  renderPriorityLockedWarning(false);
 }
 
 /** Wire tab navigation and contextual guidance links. */
@@ -3333,6 +3387,27 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
       const pageId = btn.dataset.settingsPage;
       if (pageId) switchSettingsPage(pageId, true);
     });
+  });
+
+  // Settings search: filter the section list by the text inside each
+  // settings page, so a setting can be found by name without opening
+  // every section. Clearing the search restores the full list.
+  const settingsSearchInput = document.getElementById("settings-search-input") as HTMLInputElement | null;
+  const settingsSearchEmpty = document.getElementById("settings-search-empty") as HTMLElement | null;
+  settingsSearchInput?.addEventListener("input", () => {
+    const query = settingsSearchInput.value.trim().toLowerCase();
+    let anyVisible = false;
+    settingsNavBtns.forEach((btn) => {
+      const pageId = btn.dataset.settingsPage;
+      const page = pageId
+        ? Array.from(settingsPages).find((el) => el.dataset.settingsPage === pageId) ?? null
+        : null;
+      const haystack = `${btn.textContent ?? ""} ${page?.textContent ?? ""}`.toLowerCase();
+      const visible = query.length === 0 || haystack.includes(query);
+      btn.hidden = !visible;
+      if (visible) anyVisible = true;
+    });
+    if (settingsSearchEmpty) settingsSearchEmpty.hidden = anyVisible;
   });
 
   document.getElementById("settings-back-btn")?.addEventListener("click", () => {
@@ -3924,7 +3999,10 @@ export async function initPopup(): Promise<void> {
     const current = await loadSettings();
     speakAnnouncement(t(current.language, "speech_masks_applied", { count: ids.length }), current);
     if (current.autoCopySanitized && ids.length > 0) {
-      void sendMessage({ type: "POPUP_COPY_REDACTED", requestId: requestId(), findingIds: ids });
+      // Auto-copy is still an export: same verification gate as manual copy.
+      if (await requestExportVerification()) {
+        void sendMessage({ type: "POPUP_COPY_REDACTED", requestId: requestId(), findingIds: ids });
+      }
     }
   });
 
@@ -4301,7 +4379,8 @@ export async function initPopup(): Promise<void> {
     });
   });
 
-  docClearBtn?.addEventListener("click", () => {
+  docClearBtn?.addEventListener("click", async () => {
+    if (!(await requestConfirmAction("Start over and delete this document job? This cannot be undone."))) return;
     const targetDocId = lastDoc?.docId || undefined;
     const targetFileKey = lastDoc?.fileKey ?? activeDocFileKey ?? undefined;
     if (targetDocId || targetFileKey) {
@@ -6140,6 +6219,7 @@ export async function initPopup(): Promise<void> {
         delBtn.textContent = "Delete";
         delBtn.addEventListener("click", () => {
           void (async () => {
+            if (!(await requestConfirmAction(`Delete profile "${p.name}"? This cannot be undone.`))) return;
             if (editingProfileId === p.id) resetProfileForm();
             await deleteCustomNameProfile(p.id);
             await renderCustomNameProfilesUi();
@@ -6315,6 +6395,7 @@ export async function initPopup(): Promise<void> {
       remove.textContent = "Delete";
       remove.addEventListener("click", () => {
         void (async () => {
+          if (!(await requestConfirmAction(`Delete Priority Item "${item.label}"? The stored value cannot be recovered.`))) return;
           if (!priorityVault?.unlocked) return;
           priorityItems = priorityItems.filter((candidate) => candidate.id !== item.id);
           await priorityVault.put("priority-items", "items", priorityItems);
@@ -6517,6 +6598,7 @@ export async function initPopup(): Promise<void> {
       rmBtn.textContent = "Remove";
       rmBtn.addEventListener("click", () => {
         void (async () => {
+          if (!(await requestConfirmAction(`Remove community source "${s.name}"?`))) return;
           await removeCommunityPackSource(s.id);
           await renderCommunitySourcesUi();
         })();
@@ -7189,6 +7271,7 @@ export async function initPopup(): Promise<void> {
       speakAnnouncement("No personal logic rules to export", current);
       return;
     }
+    if (!(await requestExportVerification())) return;
     const json = JSON.stringify(patterns, null, 2);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -7288,11 +7371,14 @@ export async function initPopup(): Promise<void> {
       delBtn.className = "btn btn--ghost btn--sm";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", () => {
-        void chrome.runtime.sendMessage({
+        void (async () => {
+          if (!(await requestConfirmAction(`Delete custom rule "${pat.name}"? This cannot be undone.`))) return;
+          void chrome.runtime.sendMessage({
           type: "POPUP_CUSTOM_PATTERN_DELETE",
           requestId: requestId(),
-          patternId: pat.id,
-        });
+            patternId: pat.id,
+          });
+        })();
       });
 
       if (pat.contributionStatus === "submitted" || pat.contributionStatus === "accepted") {
@@ -7495,6 +7581,7 @@ export async function initPopup(): Promise<void> {
       delBtn.className = "btn btn--ghost btn--sm";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
+        if (!(await requestConfirmAction(`Delete site policy "${pol.name}"? This cannot be undone.`))) return;
         const updated = await deleteSitePolicy(pol.id);
         await recordAudit({
           ts: new Date().toISOString(),
@@ -7644,6 +7731,7 @@ export async function initPopup(): Promise<void> {
       speakAnnouncement("No site policies to export", current);
       return;
     }
+    if (!(await requestExportVerification())) return;
     const json = JSON.stringify(policies, null, 2);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -7970,6 +8058,7 @@ export async function initPopup(): Promise<void> {
       doc.totalPages = message.totalPages ?? message.pages.length;
       doc.pageOffset = message.pageOffset ?? 0;
       doc.truncated = message.truncated === true;
+      doc.priorityItemsLocked = message.priorityItemsLocked === true;
       renderDoc(doc);
       if (previousChecked && previousKnownIds) {
         for (const page of doc.pages) {

@@ -1269,6 +1269,80 @@ describe("Paste Guard - Locked Vault Disclosure (Item 4)", () => {
     teardown();
   });
 
+  it("clears file input and discloses when the vault is locked and the file has no detector match", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const fileInput = createMockElement("input", {
+      type: "file",
+      value: "C:\\fakepath\\notes.txt",
+      files: [
+        {
+          name: "notes.txt",
+          type: "text/plain",
+          text: async () => "Hello world, no sensitive identifiers here.",
+        },
+      ],
+    });
+    doc.body.appendChild(fileInput);
+    let replayed = 0;
+    fileInput.addEventListener("change", () => { replayed += 1; });
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "locked",
+    });
+    doc.dispatchEvent({
+      type: "change",
+      target: fileInput,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+
+    await vi.waitFor(() => {
+      expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    });
+    expect(fileInput.value).toBe("");
+    expect(replayed).toBe(0);
+    teardown();
+  });
+
+  it("discloses a clean file dropped on a non-editable zone when the vault is locked", async () => {
+    const doc = createMockDocument();
+    doc.defaultView.location = { href: "https://chatgpt.com/", hostname: "chatgpt.com" };
+    const dropOverlay = createMockElement("div", { isContentEditable: false });
+    doc.body.appendChild(dropOverlay);
+
+    const teardown = initPasteGuard(doc, {
+      initialSettings: normalizeSettings({ priorityItemsEnabled: true }),
+      initialPriorityState: "locked",
+    });
+    const preventDefault = vi.fn();
+    doc.dispatchEvent({
+      type: "drop",
+      target: dropOverlay,
+      dataTransfer: {
+        getData: () => "",
+        files: [
+          {
+            name: "notes.txt",
+            type: "text/plain",
+            text: async () => "Hello world, no sensitive identifiers here.",
+          },
+        ],
+      },
+      preventDefault,
+      stopPropagation: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+
+    expect(preventDefault).toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(doc.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+    });
+    teardown();
+  });
+
   it("does not re-intercept a user-approved 'Paste Unchanged' insertion", () => {
     const doc = createMockDocument();
     const target = createMockElement("input", { type: "text" });

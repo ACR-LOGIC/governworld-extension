@@ -80,6 +80,7 @@
         <strong id="pinned-target-title" class="pinned-target__title" data-i18n="pinned_target_none">No target tab pinned</strong>
         <span id="pinned-target-domain" class="pinned-target__domain"></span>
       </div>
+      <p class="footnote pinned-target__note">Scans and masks apply to the pinned tab. Pin the tab you are reviewing so results never land on the wrong page.</p>
       <div id="pinned-target-controls" class="pinned-target__controls">
         <select id="pinned-tab-select" class="preset-select pinned-target__select" aria-label="Change target tab">
           <option value="" data-i18n="pinned_target_select_placeholder">— Change target tab —</option>
@@ -723,6 +724,9 @@
         <div id="doc-text-limit-warning" class="summary summary--warn" hidden role="status" aria-live="polite">
           <p id="doc-text-limit-warning-text" class="summary__note"></p>
         </div>
+        <div id="doc-priority-locked-warning" class="summary summary--warn" hidden role="status" aria-live="polite">
+          <p id="doc-priority-locked-warning-text" class="summary__note"></p>
+        </div>
 
         <footer class="doc-footer">
           <span class="protection-footer__icon" aria-hidden="true">
@@ -747,6 +751,11 @@
         <button type="button" class="help-link help-link--sm" data-guide="guide-settings" data-i18n="info_btn" data-i18n-aria-label="guide-settings" aria-label="Info: Settings">Info ↗</button>
       </div>
       <p class="footnote" data-i18n="settings_subtitle">Customize your extension experience.</p>
+      <div class="settings-search">
+        <label class="sr-only" for="settings-search-input">Search settings</label>
+        <input id="settings-search-input" type="search" placeholder="Search settings…" autocomplete="off" />
+        <p id="settings-search-empty" class="footnote" hidden>No settings match your search.</p>
+      </div>
 
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="Settings sections" role="navigation">
@@ -1884,6 +1893,16 @@
     <div class="dialog-actions">
       <button id="copy-cancel" class="btn btn--ghost btn--sm" type="button" data-i18n="dialog_cancel">Cancel</button>
       <button id="copy-confirm" class="btn btn--primary btn--sm" type="button" data-i18n="dialog_copy_btn">Copy Redacted</button>
+    </div>
+  </dialog>
+
+
+  <dialog id="confirm-action-dialog" class="dialog" aria-modal="true" aria-labelledby="confirm-action-title">
+    <h3 id="confirm-action-title">Are you sure?</h3>
+    <p id="confirm-action-desc" class="footnote"></p>
+    <div class="dialog-actions">
+      <button id="confirm-action-cancel" class="btn btn--ghost btn--sm" type="button">Cancel</button>
+      <button id="confirm-action-confirm" class="btn btn--primary btn--sm" type="button">Confirm</button>
     </div>
   </dialog>
 

@@ -841,6 +841,10 @@ export function coverageIsReduced(settings: CoverageReductionSettings): Coverage
   const disabledCategories: FindingCategory[] = [];
   const raisedThresholds: FindingCategory[] = [];
   for (const c of ALL_CATEGORIES) {
+    // "custom" is the user's own patterns, not a built-in detector class:
+    // default settings omit it, and its absence is not reduced checking.
+    // Counting it would make every default scan report partial coverage.
+    if (c === "custom") continue;
     // eslint-disable-next-line security/detect-object-injection
     if (!settings.enabledCategories.includes(c)) disabledCategories.push(c);
     // eslint-disable-next-line security/detect-object-injection

@@ -4156,3 +4156,22 @@ html[data-surface="sidepanel"] .doc-thumbs {
   gap: 8px;
   margin-top: 12px;
 }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.pinned-target__note {
+  margin: 4px 0 0;
+}
+.settings-search {
+  margin: 8px 0 12px;
+}
+.settings-search input {
+  width: 100%;
+  box-sizing: border-box;
+}

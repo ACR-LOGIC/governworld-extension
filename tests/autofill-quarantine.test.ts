@@ -326,6 +326,21 @@ describe("autofill quarantine (block/redact, never warn-only)", () => {
     expect(acct.value).toBe("[REDACTED]");
   });
 
+  it("locked vault: autofill with no detector match is quarantined and disclosed, not silent", () => {
+    document.body.innerHTML = `<form><input id="acct" name="acct" type="text" /></form>`;
+    const acct = document.getElementById("acct") as HTMLInputElement;
+    cleanup = initPasteGuard(document, {
+      initialSettings: normalizeSettings({ ...DEFAULT_SETTINGS, priorityItemsEnabled: true }),
+      initialPriorityState: "locked",
+    });
+
+    managerFill(acct, "00123456789");
+    // Priority Items could not be checked: value leaves the field and a
+    // disclosure dialog appears instead of the fill passing silently.
+    expect(shield()).not.toBeNull();
+    expect(acct.value).toBe("");
+  });
+
   it("silent fill caught on submit: field cleared, sanitize resubmits clean", () => {
     document.body.innerHTML = `
       <form action="/apply" id="apply-form">

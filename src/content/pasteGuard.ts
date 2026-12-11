@@ -1260,6 +1260,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           ? cachedPriorityItems
           : undefined,
     });
+  // Locked OR unknown both mean Priority Items were not checked; neither
+  // may pass silently. (A refresh transport failure flips locked to
+  // unknown, which must not become a silent-pass state.)
+  const priorityUnchecked = (): boolean =>
+    cachedSettings.priorityItemsEnabled &&
+    (cachedPriorityState === "locked" || cachedPriorityState === "unknown");
   const priorityUncheckedNote = (): string | null => {
     if (!cachedSettings.priorityItemsEnabled) return null;
     if (cachedPriorityState === "locked") return "Priority Items are locked and were not checked.";
@@ -1594,12 +1600,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
    * continue with its own flow after the dialog is shown.
    */
   const showLockedVaultDialog = (target: HTMLElement, onProceed: () => void): void => {
-    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    const priorityLocked = priorityUnchecked();
     if (!priorityLocked) return;
     try {
       openDialog(target, [], {
         title: "GovernWorld — Priority Items locked",
-        subtitle: "Priority Items are locked and were not checked. Unlock the vault in Settings → Protection, or proceed anyway.",
+        subtitle: `${priorityUncheckedNote() ?? "Priority Items were not checked."} Unlock the vault in Settings → Protection, or proceed anyway.`,
         sanitizeLabel: "Open Settings",
         rawLabel: "Proceed anyway",
         onSanitize: () => {
@@ -1630,7 +1636,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a paste must not pass silently: intercept and
     // disclose, offering an explicit proceed-anyway or unlock path.
-    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    const priorityLocked = priorityUnchecked();
     if (matches.length === 0 && !priorityLocked) return;
     if (matches.length === 0 && priorityLocked) {
       originalEvent.preventDefault();
@@ -2107,6 +2113,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           return;
         }
       }
+      // No detector match, but a locked vault means Priority Items were not
+      // checked. The drop is already blocked; disclose why instead of
+      // silently swallowing it. Proceed-anyway cannot replay a drop, so the
+      // file stays local either way until the user unlocks and re-drops.
+      if (priorityUnchecked()) {
+        showLockedVaultDialog(anchor, () => {});
+      }
       return;
     }
 
@@ -2304,7 +2317,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a prompt submission must not pass silently:
     // intercept and disclose, offering an explicit proceed-anyway or unlock.
-    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    const priorityLocked = priorityUnchecked();
     if (matches.length === 0 && !priorityLocked) return;
     if (matches.length === 0 && priorityLocked) {
       originalEvent.preventDefault();
@@ -2535,7 +2548,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a form submission must not pass silently:
     // intercept and disclose, offering an explicit proceed-anyway or unlock.
-    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    const priorityLocked = priorityUnchecked();
     if (foundMatches.length === 0 && !priorityLocked) return;
     if (foundMatches.length === 0 && priorityLocked) {
       e.preventDefault();
@@ -2851,6 +2864,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     if (!intercepted) {
+      // Locked vault: Priority Items were not checked in this file, so the
+      // upload must not proceed silently. Clear the input (a file input
+      // cannot be restored programmatically) and disclose; the user
+      // unlocks and re-selects, or re-selects to proceed knowingly.
+      if (priorityUnchecked()) {
+        target.value = "";
+        showLockedVaultDialog(target, () => {});
+        return;
+      }
       replayApprovedChange(target);
     }
   };
@@ -2933,6 +2955,18 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     const matches = detectGuardFindings(val);
     if (matches.length === 0) {
+      // Locked vault: Priority Items could not be checked, so even a fill
+      // with no detector match must not pass silently. Quarantine it and
+      // disclose; it returns only on the explicit proceed-anyway choice.
+      if (priorityUnchecked()) {
+        autofillTracker.markInspected(target, "");
+        replaceElementText(target, "", { focus: false });
+        showLockedVaultDialog(target, () => {
+          autofillTracker.markInspected(target, val);
+          replaceElementText(target, val, { focus: false });
+        });
+        return;
+      }
       // A queued value that no longer matches (settings changed) goes back.
       autofillTracker.markInspected(target, val);
       if (held) replaceElementText(target, val, { focus: false });

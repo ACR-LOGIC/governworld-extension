@@ -157,6 +157,12 @@ describe("coverageIsReduced (category-off coverage honesty)", () => {
     expect(r.raisedThresholds).toEqual([]);
   });
 
+  it("reports no reduction for default settings (custom omitted by default)", () => {
+    const r = coverageIsReduced(normalizeSettings({}));
+    expect(r.reduced).toBe(false);
+    expect(r.disabledCategories).toEqual([]);
+  });
+
   it("reports reduction and names the disabled category", () => {
     const s = normalizeSettings({ enabledCategories: ALL_CATEGORIES.filter((c) => c !== "ssn") });
     const r = coverageIsReduced(s);
