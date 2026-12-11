@@ -216,7 +216,8 @@ export type CoverageWarningCause =
   | "truncated"
   | "cross_origin_iframe"
   | "closed_shadow_root"
-  | "canvas_only";
+  | "canvas_only"
+  | "category_off";
 
 export interface CoverageWarning {
   cause: CoverageWarningCause;

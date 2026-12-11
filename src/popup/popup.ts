@@ -2111,6 +2111,10 @@ function renderCoverage(state: PopupState): void {
           li.textContent = t(currentLang, "coverage_warn_canvas_only", {
             count: String(w.count),
           });
+        } else if (w.cause === "category_off") {
+          li.textContent = t(currentLang, "coverage_warn_category_off", {
+            detail: w.detail || "",
+          });
         }
         warningsListEl.appendChild(li);
       }

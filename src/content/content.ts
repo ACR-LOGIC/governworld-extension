@@ -33,7 +33,7 @@ import { initPasteGuard } from "./pasteGuard.js";
 import { showToast } from "./toast.js";
 import { validateMessage, DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudget } from "../shared/messages.js";
 import { isMedicalEntityType, type Finding, type FindingCategory, type IncompleteWindowInfo, type Rect, type WorkerMessage } from "../shared/types.js";
-import { ALL_CATEGORIES, normalizeSettings, SETTINGS_KEY } from "../shared/settings.js";
+import { ALL_CATEGORIES, coverageIsReduced, normalizeSettings, SETTINGS_KEY } from "../shared/settings.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
 import { detectPriorityItems, mergeUserEntryMatches } from "../shared/priorityItems.js";
@@ -1104,6 +1104,23 @@ if (g.__gwRedactionContentLoaded !== true) {
       coverageWarnings.push({
         cause: "canvas_only",
         count: inventory!.canvases,
+      });
+    }
+
+    // Honest coverage: never report "Full" when a category, threshold,
+    // preset or policy removes a class of data from checking. Downgrade any
+    // green status so the popup, banner, exports and audit all agree that a
+    // class of data was not inspected.
+    const reduction = coverageIsReduced(settings);
+    if (
+      reduction.reduced &&
+      (coverageStatus === "FULLY_SCANNED" || coverageStatus === "NO_SENSITIVE_DATA_DETECTED")
+    ) {
+      coverageStatus = "PARTIALLY_SCANNED";
+      coverageWarnings.push({
+        cause: "category_off",
+        count: reduction.disabledCategories.length + reduction.raisedThresholds.length,
+        detail: [...reduction.disabledCategories, ...reduction.raisedThresholds].join(", "),
       });
     }
 
