@@ -32,8 +32,20 @@ export const CATEGORY_LABELS: Record<string, string> = {
   financial: "Salary / Compensation",
 };
 
-/** Specific secret label resolver to make the preview dialog crystal clear */
-export function getFindingDisplayName(category: FindingCategory, value?: string): string {
+/**
+ * Specific label resolver to make the preview dialog crystal clear.
+ * Medical dictionary findings carry the medical_record_number category, so
+ * without the entity type a drug or condition was labelled "Medical Record
+ * Number (MRN)" in this dialog (B8). A real MRN keeps the MRN label.
+ */
+export function getFindingDisplayName(category: FindingCategory, value?: string, entityType?: string): string {
+  if (entityType) {
+    const norm = entityType.toLowerCase();
+    if (norm === "medical_condition" || norm === "diagnosis") return "Medical Condition";
+    if (norm === "medication" || norm === "prescription" || norm.startsWith("medication:")) return "Medication";
+    if (norm === "medical_procedure") return "Medical Procedure";
+    if (norm === "medical_term" || norm.startsWith("medical_abbrev:")) return "Medical Term";
+  }
   if (category === "secrets" && value) {
     if (/^sk-ant-/.test(value)) return "Anthropic API Key";
     if (/^sk-[A-Za-z0-9]/.test(value)) return "OpenAI API Key";
