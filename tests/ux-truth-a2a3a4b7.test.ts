@@ -156,6 +156,21 @@ describe("A2/A3/B7 content-script UX truth", () => {
     }
   });
 
+  // Order matters: earlier content-module instances keep their window
+  // listeners, so the rescan-off case must run before any rescan-on scan.
+  it("B7: popstate with rescanOnNavigation off clears masks (no stale protected state)", async () => {
+    document.body.innerHTML = "<p>SSN 219-09-9999 on this page.</p>";
+    env = setupEnv();
+    await import("../src/content/content.js");
+    await env.dispatch({
+      type: "SCAN_PAGE", requestId: "req-b7-off", sessionId: "sess-b7-off", mode: "local",
+      settings: settings({ rescanOnNavigation: false }),
+    });
+    expect(maskLabels(env).length).toBeGreaterThan(0);
+    window.dispatchEvent(new Event("popstate"));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(maskLabels(env)).toEqual([]);
+  });
   it("B7: hash navigation with rescanOnNavigation re-detects and re-masks automatically", async () => {
     document.body.innerHTML = "<p>First page, routine status only.</p>";
     env = setupEnv();
@@ -180,19 +195,6 @@ describe("A2/A3/B7 content-script UX truth", () => {
     expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
   });
 
-  it("B7: popstate with rescanOnNavigation off clears masks (no stale protected state)", async () => {
-    document.body.innerHTML = "<p>SSN 219-09-9999 on this page.</p>";
-    env = setupEnv();
-    await import("../src/content/content.js");
-    await env.dispatch({
-      type: "SCAN_PAGE", requestId: "req-b7-off", sessionId: "sess-b7-off", mode: "local",
-      settings: settings({ rescanOnNavigation: false }),
-    });
-    expect(maskLabels(env).length).toBeGreaterThan(0);
-    window.dispatchEvent(new Event("popstate"));
-    await new Promise((r) => setTimeout(r, 300));
-    expect(maskLabels(env)).toEqual([]);
-  });
 });
 
 describe("A4 count truth", () => {
