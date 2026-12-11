@@ -93,6 +93,14 @@ describe("P6 / D4 — Chunked Windowed Full-Page Scanning", () => {
     };
 
     await import("../src/content/content.js");
+    // Count Range geometry calls: buildFindings computes each finding's
+    // rects once, and scan-completion overlay paint must reuse them instead
+    // of recomputing fresh rects for every finding a second time. That
+    // duplicate pass was ~half the scan's wall time on a 10,000-node page
+    // (Range.getClientRects walks the document in happy-dom) and pushed
+    // this test past its 45s timeout under full-suite load.
+    const rangeProto = Object.getPrototypeOf(document.createRange()) as Range;
+    const rectSpy = vi.spyOn(rangeProto, "getClientRects");
     const handler = listeners[listeners.length - 1]!;
     await new Promise<void>((resolve) => {
       handler(
@@ -144,6 +152,10 @@ describe("P6 / D4 — Chunked Windowed Full-Page Scanning", () => {
     expect(validateMessage(finalMsg).ok).toBe(true);
     delivered.push(...finalMsg.findings);
     expect(delivered).toHaveLength(300);
+    // One geometry pass over the 300 findings, not two.
+    expect(rectSpy.mock.calls.length).toBeGreaterThan(0);
+    expect(rectSpy.mock.calls.length).toBeLessThanOrEqual(300);
+    rectSpy.mockRestore();
   }, 45_000);
 
   it("chunkFindingsByByteBudget keeps every serialized chunk within 64 KB MAX_MESSAGE_BYTES", () => {

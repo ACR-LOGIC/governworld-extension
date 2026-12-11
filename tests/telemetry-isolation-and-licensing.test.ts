@@ -574,29 +574,38 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
         codeInput.value = "12345678";
 
         (document.getElementById("office-pair-btn") as HTMLButtonElement).click();
-        await new Promise((r) => setTimeout(r, 40));
 
-        // Pre-pairing consent warning dialog must appear before any network request fires
+        // Pre-pairing consent warning dialog must appear before any network request fires.
+        // Wait for the condition, not a fixed sleep: under full-suite load on a
+        // shared CPU a 40-60ms sleep can expire before the async handler runs.
         const consentDialog = document.getElementById("pairing-consent-dialog") as HTMLDialogElement;
-        expect(consentDialog.open).toBe(true);
+        await vi.waitFor(() => expect(consentDialog.open).toBe(true), { timeout: 10_000, interval: 10 });
         expect(fetchMock).not.toHaveBeenCalled();
 
         (document.getElementById("pairing-consent-confirm") as HTMLButtonElement).click();
-        await new Promise((r) => setTimeout(r, 50));
-        expect(consentDialog.open).toBe(false);
 
         const conflictDialog = document.getElementById("pairing-conflict-dialog") as HTMLDialogElement;
-        expect(conflictDialog.open).toBe(true);
+        await vi.waitFor(
+          () => {
+            expect(consentDialog.open).toBe(false);
+            expect(conflictDialog.open).toBe(true);
+          },
+          { timeout: 10_000, interval: 10 },
+        );
         expect(document.getElementById("pairing-conflict-desc")?.textContent).toContain(
           "Do you want to unpair and reset the previous instance to default, or cancel?",
         );
 
         // Confirm replacement -> closes dialog, retries with confirm_replace: true, and activates admin lock
         (document.getElementById("pairing-conflict-confirm") as HTMLButtonElement).click();
-        await new Promise((r) => setTimeout(r, 60));
-
-        expect(conflictDialog.open).toBe(false);
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.waitFor(
+          () => {
+            expect(conflictDialog.open).toBe(false);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect((document.getElementById("office-admin-lock-notice") as HTMLElement).hidden).toBe(false);
+          },
+          { timeout: 10_000, interval: 10 },
+        );
         const [redeemUrl, redeemInit] = fetchMock.mock.calls[1];
         expect(redeemUrl).toBe(`${SUPABASE_URL}/functions/v1/pairing-code-redeem`);
         const retryBody = JSON.parse(redeemInit.body as string);
