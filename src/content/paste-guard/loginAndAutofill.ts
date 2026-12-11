@@ -396,9 +396,10 @@ export interface KeystrokeTrackerState {
 export class AutofillValueTracker {
   private readonly states = new WeakMap<HTMLElement, KeystrokeTrackerState>();
 
-  recordKeystroke(el: HTMLElement, now = Date.now()): void {
+  recordKeystroke(el: HTMLElement, now = Date.now(), currentValue?: string): void {
     const prev = this.states.get(el);
-    const val = (el as HTMLInputElement).value ?? "";
+    // Contenteditable elements have no `value`; callers pass their text.
+    const val = currentValue ?? (el as HTMLInputElement).value ?? "";
     this.states.set(el, {
       lastValue: prev?.lastValue ?? val,
       lastKeystrokeAt: now,
