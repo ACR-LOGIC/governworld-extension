@@ -1558,6 +1558,34 @@ async function handlePopupRemoveMasks(requestId: string, explicitTabId?: number)
   return true;
 }
 
+/**
+ * Start manual live redaction (custom editing) on the target tab.
+ * Deliberately no scan session, no session write, and no audit record:
+ * manual covers are page-lifetime, in-memory only in the content script,
+ * and nothing about them is stored or reported anywhere.
+ */
+async function handlePopupManualRedactStart(
+  requestId: string,
+  labels: import("../shared/types.js").ManualRedactLabels,
+  explicitTabId?: number
+): Promise<boolean> {
+  await refreshPinnedTargetInfo();
+  const tab = await resolveTargetTab(explicitTabId);
+  const settings = await loadSettings();
+  if (!tab?.id) {
+    notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, null, { code: "NO_TAB", userMessage: "Open a web page first, then start custom editing." }) });
+    return false;
+  }
+  try {
+    const response = await sendToTab(tab.id, { type: "MANUAL_REDACT_START", requestId, labels });
+    if (!maskCommandOk(response)) throw new Error("Manual redaction did not start");
+  } catch {
+    notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, null, { code: "MANUAL_REDACT_UNAVAILABLE", userMessage: "Custom editing could not start on this page. Browser pages and the web store do not allow it." }) });
+    return false;
+  }
+  return true;
+}
+
 async function handlePopupCopyRedacted(findingIds: string[], requestId: string, explicitTabId?: number): Promise<void> {
   await refreshPinnedTargetInfo();
   const tab = await resolveTargetTab(explicitTabId);
@@ -4217,6 +4245,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         break;
       case "POPUP_REMOVE_MASKS":
         await handlePopupRemoveMasks(msg.requestId, msg.tabId);
+        break;
+      case "POPUP_MANUAL_REDACT_START":
+        await handlePopupManualRedactStart(msg.requestId, msg.labels, msg.tabId);
         break;
       case "POPUP_COPY_REDACTED":
         await handlePopupCopyRedacted(msg.findingIds, msg.requestId, msg.tabId);

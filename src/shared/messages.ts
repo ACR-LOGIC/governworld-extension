@@ -777,6 +777,27 @@ export function normalizeRedactionOptions(value: unknown): RedactionOptions | un
   };
 }
 
+const MANUAL_REDACT_LABEL_KEYS = [
+  "title",
+  "instructions",
+  "apply",
+  "cancel",
+  "coverSelection",
+  "removeCover",
+  "coverLabel",
+  "coverCount",
+  "noSelection",
+] as const;
+
+function isManualRedactLabels(value: unknown): value is import("./types.js").ManualRedactLabels {
+  if (!isRecord(value)) return false;
+  return MANUAL_REDACT_LABEL_KEYS.every((key) => {
+    // eslint-disable-next-line security/detect-object-injection
+    const v = value[key];
+    return typeof v === "string" && v.length > 0 && v.length <= 300;
+  });
+}
+
 export function validateMessage(raw: unknown): ValidationResult {
   if (!isRecord(raw)) return { ok: false, error: "Message must be an object" };
   if (!withinSizeLimit(raw)) return { ok: false, error: "Message exceeds size limit" };
@@ -843,6 +864,11 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (!isStringArray(raw.findingIds)) return { ok: false, error: "Invalid findingIds" };
       if (raw.tabId !== undefined && (typeof raw.tabId !== "number" || !Number.isSafeInteger(raw.tabId) || raw.tabId <= 0)) return { ok: false, error: "Invalid tabId" };
       return { ok: true, message: { type, requestId, findingIds: raw.findingIds, ...(typeof raw.tabId === "number" ? { tabId: raw.tabId } : {}) } };
+    }
+    case "POPUP_MANUAL_REDACT_START": {
+      if (!isManualRedactLabels(raw.labels)) return { ok: false, error: "Invalid labels" };
+      if (raw.tabId !== undefined && (typeof raw.tabId !== "number" || !Number.isSafeInteger(raw.tabId) || raw.tabId <= 0)) return { ok: false, error: "Invalid tabId" };
+      return { ok: true, message: { type, requestId, labels: raw.labels, ...(typeof raw.tabId === "number" ? { tabId: raw.tabId } : {}) } };
     }
     case "POPUP_REMOVE_MASKS":
     case "POPUP_CLEAR_DATA":
@@ -1081,6 +1107,10 @@ export function validateMessage(raw: unknown): ValidationResult {
           ...(raw.settings !== undefined ? { settings: raw.settings } : {}),
         },
       };
+    }
+    case "MANUAL_REDACT_START": {
+      if (!isManualRedactLabels(raw.labels)) return { ok: false, error: "Invalid labels" };
+      return { ok: true, message: { type, requestId, labels: raw.labels } };
     }
     case "POPUP_STATE": {
       const state = normalizePopupState(raw.state);

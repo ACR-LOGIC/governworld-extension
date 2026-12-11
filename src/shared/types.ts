@@ -315,6 +315,24 @@ export interface PinnedTargetInfo {
 export type SupabasePairingState = "local_only" | "redeeming" | "paired" | "paired_offline";
 export type OwningBackend = "supabase" | "azure";
 
+/**
+ * Labels for the in-page manual-redaction ("custom editing") toolbar.
+ * Sent from the popup (which owns the UI language) through the worker to
+ * the content script, so the content bundle needs no i18n dictionary.
+ * Strings only — cover geometry/content never travels in a message.
+ */
+export interface ManualRedactLabels {
+  title: string;
+  instructions: string;
+  apply: string;
+  cancel: string;
+  coverSelection: string;
+  removeCover: string;
+  coverLabel: string;
+  coverCount: string;
+  noSelection: string;
+}
+
 export type PopupMessage =
   | { type: "POPUP_SCAN"; requestId: string; mode: ScanMode; tabId?: number; selectedProfileIds?: string[] }
   | { type: "POPUP_SET_PRIORITY_ITEMS_SESSION"; requestId: string; items: PriorityItem[] }
@@ -322,6 +340,7 @@ export type PopupMessage =
   | { type: "POPUP_PIN_TAB"; requestId: string; tabId: number | null; pinCurrent?: boolean }
   | { type: "POPUP_APPLY_MASKS"; requestId: string; findingIds: string[]; tabId?: number }
   | { type: "POPUP_REMOVE_MASKS"; requestId: string; tabId?: number }
+  | { type: "POPUP_MANUAL_REDACT_START"; requestId: string; tabId?: number; labels: ManualRedactLabels }
   | { type: "POPUP_COPY_REDACTED"; requestId: string; findingIds: string[]; tabId?: number }
   | { type: "POPUP_CLEAR_DATA"; requestId: string; tabId?: number }
   | { type: "POPUP_GET_STATE"; requestId: string; tabId?: number }
@@ -486,6 +505,7 @@ export type WorkerMessage =
   | { type: "COPY_REDACTED_TEXT_RESULT"; requestId: string; sessionId: string; text: string }
   | { type: "CONTEXT_REDACT_SELECTION"; requestId: string; selectionText?: string; settings?: ScanSettingsMessage }
   | { type: "CONTEXT_MASK_SELECTION"; requestId: string; selectionText?: string; settings?: ScanSettingsMessage }
+  | { type: "MANUAL_REDACT_START"; requestId: string; labels: ManualRedactLabels }
   /** Async OCR/PDF findings from a visual-capture queue item (content → SW). */
   | { type: "SCAN_PAGE_VISUAL_RESULT"; requestId: string; sessionId: string; sourceId: string; findings: Finding[] }
   | { type: "CONTENT_SHOW_TOAST"; requestId: string; level?: "info" | "success" | "warning" | "danger"; title: string; message: string; durationMs?: number; actionLabel?: string }
@@ -874,6 +894,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_PIN_TAB",
   "POPUP_APPLY_MASKS",
   "POPUP_REMOVE_MASKS",
+  "POPUP_MANUAL_REDACT_START",
   "POPUP_COPY_REDACTED",
   "POPUP_CLEAR_DATA",
   "POPUP_GET_STATE",
@@ -904,6 +925,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "COPY_REDACTED_TEXT_RESULT",
   "CONTEXT_REDACT_SELECTION",
   "CONTEXT_MASK_SELECTION",
+  "MANUAL_REDACT_START",
   "POPUP_STATE",
   "POPUP_SCAN_PROGRESS",
   "POPUP_STATE_CHUNK",
