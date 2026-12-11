@@ -7739,9 +7739,10 @@ export async function initPopup(): Promise<void> {
         switchTab("document");
         // Return to a staged document: resume/delete/export first, with the
         // workspace (and worker sandbox) locked until Resume (partial #8).
-        void renderPendingDownloadsFromStorage().then(() => {
+        void (async () => {
+          await renderPendingDownloadsFromStorage();
           showDocResumeDialog({ docId: doc.docId, fileKey: doc.fileKey, name: doc.name });
-        });
+        })();
       }
       void refreshStagedStorageAudit();
       void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
