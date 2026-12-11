@@ -174,19 +174,29 @@ const rearmChains = new Map<number, Promise<GuardRearmOutcome>>();
  * protection that cannot be restored must not keep claiming to exist.
  * Never throws.
  */
-export function rearmGuardOnNavigation(
+export async function rearmGuardOnNavigation(
   tabId: number,
   changeInfo: { status?: string; url?: string },
   tabUrl: string | undefined,
   deps: GuardRearmDeps = {}
 ): Promise<GuardRearmOutcome> {
-  const prior = rearmChains.get(tabId) ?? Promise.resolve<GuardRearmOutcome>("not-armed");
-  const run = prior.then(() => rearmOnce(tabId, changeInfo, tabUrl, deps));
+  const prior = rearmChains.get(tabId);
+  const run = (async (): Promise<GuardRearmOutcome> => {
+    if (prior) {
+      try {
+        await prior;
+      } catch {
+        // A prior attempt's fault must not block this navigation's re-arm.
+      }
+    }
+    return rearmOnce(tabId, changeInfo, tabUrl, deps);
+  })();
   rearmChains.set(tabId, run);
-  void run.finally(() => {
+  try {
+    return await run;
+  } finally {
     if (rearmChains.get(tabId) === run) rearmChains.delete(tabId);
-  });
-  return run;
+  }
 }
 
 async function rearmOnce(
