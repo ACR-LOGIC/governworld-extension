@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { ALL_CATEGORIES } from "../src/shared/settings.js";
+import { ALL_CATEGORIES, normalizeSettings } from "../src/shared/settings.js";
 import { authoritativeFindingCount, leftVisibleLabelKey, maskTruth } from "../src/shared/scanTruth.js";
 import { validateMessage } from "../src/shared/messages.js";
 import type { Finding } from "../src/shared/types.js";
@@ -192,6 +192,102 @@ describe("A2/A3/B7 content-script UX truth", () => {
     );
     expect(nav).toBeDefined();
     // Re-masked with no manual rescan and no Apply click.
+    expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
+  });
+
+  // The default install/profile: rescan-on-navigation comes from the
+  // untouched defaults (on), so back/hash/pushState navigation re-masks
+  // without the user ever finding a toggle.
+  const defaultRescan = normalizeSettings({}).rescanOnNavigation;
+
+  it("default: popstate (back) clears stale masks immediately, then re-masks", async () => {
+    expect(defaultRescan).toBe(true);
+    document.body.innerHTML = "<p>First page SSN 219-09-1111 here.</p>";
+    env = setupEnv();
+    await import("../src/content/content.js");
+    await env.dispatch({
+      type: "SCAN_PAGE", requestId: "req-nav-default", sessionId: "sess-nav-default", mode: "local",
+      settings: settings({ rescanOnNavigation: defaultRescan }),
+    });
+    expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
+    env.sent.length = 0;
+
+    document.body.innerHTML = "<p>Back page SSN 219-09-2222 visible.</p>";
+    window.dispatchEvent(new Event("popstate"));
+    // Stale masks never stand over the new content, even before the rescan.
+    expect(maskLabels(env)).toEqual([]);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
+    const nav = env.sent.find(
+      (m) => m.type === "SCAN_RESULT" && String(m.requestId).startsWith("navigation_")
+    );
+    expect(nav).toBeDefined();
+    expect(scanResult(env).findings.some((f) => f.category === "ssn" && f.selected)).toBe(true);
+  });
+
+  it("default: pushState and replaceState re-detect and re-mask", async () => {
+    document.body.innerHTML = "<p>Routine status only.</p>";
+    env = setupEnv();
+    await import("../src/content/content.js");
+    await env.dispatch({
+      type: "SCAN_PAGE", requestId: "req-push", sessionId: "sess-push", mode: "local",
+      settings: settings({ rescanOnNavigation: defaultRescan }),
+    });
+    expect(maskLabels(env)).toEqual([]);
+
+    document.body.innerHTML = "<p>Pushed page SSN 219-09-3333 visible.</p>";
+    history.pushState({}, "", "#pushed");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
+
+    document.body.innerHTML = "<p>Replaced page SSN 219-09-4444 visible.</p>";
+    history.replaceState({}, "", "#replaced");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
+  });
+
+  it("worker NAVIGATION_RESCAN nudge rescans once and dedupes repeats for the same URL", async () => {
+    document.body.innerHTML = "<p>Routine status only.</p>";
+    env = setupEnv();
+    await import("../src/content/content.js");
+    await env.dispatch({
+      type: "SCAN_PAGE", requestId: "req-nudge", sessionId: "sess-nudge", mode: "local",
+      settings: settings({ rescanOnNavigation: defaultRescan }),
+    });
+    env.sent.length = 0;
+
+    // Page-world pushState swapped content; only the worker saw the URL.
+    document.body.innerHTML = "<p>Nudged page SSN 219-09-5555 visible.</p>";
+    const nudge = {
+      type: "NAVIGATION_RESCAN",
+      requestId: "navigation_nudge",
+      mode: "local",
+      url: window.location.href,
+      settings: settings({ rescanOnNavigation: defaultRescan }),
+    };
+    const first = (await env.dispatch(nudge)) as { ok: boolean; started?: boolean };
+    expect(first.ok).toBe(true);
+    expect(first.started).toBe(true);
+    const second = (await env.dispatch(nudge)) as { ok: boolean; deduped?: boolean };
+    expect(second.deduped).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 700));
+    expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
+    const navResults = env.sent.filter(
+      (m) => m.type === "SCAN_RESULT" && String(m.requestId).startsWith("navigation_")
+    );
+    expect(navResults.length).toBe(1);
+  });
+
+  it("manual rescan after navigation applies masks with no Apply step", async () => {
+    document.body.innerHTML = "<p>Manual page SSN 219-09-6666 visible.</p>";
+    env = setupEnv();
+    await import("../src/content/content.js");
+    await env.dispatch({
+      type: "SCAN_PAGE", requestId: "req-manual", sessionId: "sess-manual", mode: "local",
+      settings: settings({ rescanOnNavigation: false }),
+    });
+    // Scan completion itself paints masks (no 0-mask-until-Apply confusion).
     expect(maskLabels(env).some((l) => l.startsWith("ssn:"))).toBe(true);
   });
 

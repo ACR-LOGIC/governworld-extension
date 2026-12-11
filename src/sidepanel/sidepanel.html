@@ -1079,10 +1079,10 @@
             </select>
           </div>
           <label class="toggle-row">
-            <input id="rescan-on-navigation-toggle" type="checkbox" switch role="switch" aria-checked="false" />
-            <span>Rescan when returning to a page or changing its hash</span>
+            <input id="rescan-on-navigation-toggle" type="checkbox" switch role="switch" aria-checked="true" checked />
+            <span>Rescan and re-mask when returning to a page or changing its hash</span>
           </label>
-          <p class="footnote">Off by default. When enabled, navigation rescans are debounced and old results cannot replace the current page.</p>
+          <p class="footnote">On by default, so going back or changing the hash never leaves a protected page unmasked. Rescans are debounced, old counts are hidden until the fresh scan lands, and turning this off is remembered. If you turned it off in an earlier version, check this setting once: earlier versions could not tell a deliberate choice from the old untouched default, so it was switched on one time.</p>
           <div class="form-row">
             <label for="default-doc-style-select" data-i18n="default_style_label">Default redaction style</label>
             <select id="default-doc-style-select" class="preset-select">

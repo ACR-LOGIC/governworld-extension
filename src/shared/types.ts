@@ -467,6 +467,16 @@ export interface ScanSettingsMessage {
 
 export type WorkerMessage =
   | { type: "SCAN_PAGE"; requestId: string; mode: ScanMode; sessionId: string; settings: ScanSettingsMessage; selectedProfileIds?: string[] }
+  /**
+   * Service-worker nudge after a same-document URL change (pushState /
+   * replaceState / hash / back) on a tab that had an active scan session.
+   * The content script's own history patch cannot see page-world
+   * pushState calls from its isolated world, so the worker (which sees
+   * every tabs.onUpdated URL change) asks it to re-run the navigation
+   * rescan. The content script dedupes against a hash/popstate rescan it
+   * already scheduled for the same URL.
+   */
+  | { type: "NAVIGATION_RESCAN"; requestId: string; mode: ScanMode; url: string; settings: ScanSettingsMessage; selectedProfileIds?: string[] }
   | {
       type: "SCAN_PROGRESS";
       requestId: string;
@@ -915,6 +925,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_DOC_STATUS",
   "POPUP_DOC_DELIVERY_REPORT",
   "SCAN_PAGE",
+  "NAVIGATION_RESCAN",
   "SCAN_PROGRESS",
   "SCAN_RESULT_CHUNK",
   "SCAN_RESULT",

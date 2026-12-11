@@ -33,7 +33,7 @@ import { initPasteGuard } from "./pasteGuard.js";
 import { showToast } from "./toast.js";
 import { validateMessage, DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudget } from "../shared/messages.js";
 import { isMedicalEntityType, type Finding, type FindingCategory, type IncompleteWindowInfo, type Rect, type WorkerMessage } from "../shared/types.js";
-import { ALL_CATEGORIES } from "../shared/settings.js";
+import { ALL_CATEGORIES, normalizeSettings, SETTINGS_KEY } from "../shared/settings.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
 import { detectPriorityItems, mergeUserEntryMatches } from "../shared/priorityItems.js";
@@ -1280,6 +1280,78 @@ if (g.__gwRedactionContentLoaded !== true) {
     }
   });
 
+  // Same-document navigation (hash change, back/forward, pushState /
+  // replaceState) ends the page the last scan described: masks and counts
+  // from that page must never stand over the new content. Clear first,
+  // then — when rescan-on-navigation is on (the default) and protection
+  // was active on this tab — re-detect and re-mask automatically, with no
+  // manual rescan and no Apply step. A deliberate opt-out is respected:
+  // the session clears and the page stays honestly unscanned.
+  let lastNavigationUrl = "";
+  let lastNavigationAt = 0;
+  const invalidateOnNavigation = (override?: {
+    settings: ScanSettings;
+    mode: "local" | "cloud";
+    selectedProfileIds?: string[];
+  }): boolean => {
+    const settings = override?.settings ?? currentSettings;
+    // No scan ever ran in this document and the worker did not authorize a
+    // rescan: navigation alone never starts scanning a fresh page.
+    if (!settings) return false;
+    const shouldRescan = settings.rescanOnNavigation === true;
+    if (navigationRescanTimer !== null) clearTimeout(navigationRescanTimer);
+    const selectedProfiles = override?.selectedProfileIds
+      ? [...override.selectedProfileIds]
+      : lastSelectedProfileIds
+        ? [...lastSelectedProfileIds]
+        : undefined;
+    const mode = override?.mode ?? lastScanMode;
+    lastNavigationUrl = typeof location !== "undefined" ? location.href : "";
+    lastNavigationAt = Date.now();
+    clearSession();
+    if (!shouldRescan) return false;
+    navigationRescanTimer = setTimeout(() => {
+      navigationRescanTimer = null;
+      const nextSession = crypto.randomUUID();
+      sessionId = nextSession;
+      pageTargetId = createScanId("page");
+      void handleScan(mode, `navigation_${Date.now()}`, settings, selectedProfiles);
+    }, 200);
+    return true;
+  };
+  window.addEventListener("popstate", () => invalidateOnNavigation());
+  window.addEventListener("hashchange", () => invalidateOnNavigation());
+  // Best-effort only: this patch lives in the isolated world, so page-world
+  // pushState/replaceState calls do not pass through it. The service worker
+  // sees those URL changes via tabs.onUpdated and nudges this script with
+  // NAVIGATION_RESCAN instead (handled below, deduped by URL).
+  const pushState = history.pushState;
+  const replaceState = history.replaceState;
+  history.pushState = function (...args: unknown[]) {
+    pushState.apply(this, args as Parameters<typeof pushState>);
+    invalidateOnNavigation();
+  };
+  history.replaceState = function (...args: unknown[]) {
+    replaceState.apply(this, args as Parameters<typeof replaceState>);
+    invalidateOnNavigation();
+  };
+  // A toggle flipped after the scan must govern the next navigation, not
+  // the settings snapshot the scan started with.
+  try {
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area !== "local" || !currentSettings) return;
+      // eslint-disable-next-line security/detect-object-injection
+      const change = changes[SETTINGS_KEY];
+      if (!change) return;
+      currentSettings = {
+        ...currentSettings,
+        rescanOnNavigation: normalizeSettings(change.newValue).rescanOnNavigation,
+      };
+    });
+  } catch {
+    // Storage events unavailable (test harness): scan-time settings stand.
+  }
+
   chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
     if (sender && sender.id && sender.id !== chrome.runtime.id) {
       sendResponse({ ok: false, error: "Unauthorized sender" });
@@ -1706,7 +1778,33 @@ if (g.__gwRedactionContentLoaded !== true) {
             sendResponse({ ok: true });
             break;
           }
+          case "NAVIGATION_RESCAN": {
+            // Worker nudge for a same-document URL change. Ignore a stale
+            // nudge for a URL we already left, and dedupe against a
+            // hash/popstate rescan already scheduled for this exact URL so
+            // one navigation never runs two competing scans.
+            const here = typeof location !== "undefined" ? location.href : "";
+            const alreadyHandled =
+              here === msg.url &&
+              lastNavigationUrl === msg.url &&
+              Date.now() - lastNavigationAt < 2000;
+            if (here !== msg.url || alreadyHandled) {
+              sendResponse({ ok: true, deduped: true });
+              break;
+            }
+            const started = invalidateOnNavigation({
+              settings: msg.settings,
+              mode: msg.mode,
+              selectedProfileIds: msg.selectedProfileIds,
+            });
+            sendResponse({ ok: true, started });
+            break;
+          }
           case "SCAN_PAGE": {
+            if (navigationRescanTimer !== null) {
+              clearTimeout(navigationRescanTimer);
+              navigationRescanTimer = null;
+            }
             clearSession();
             sessionId = msg.sessionId;
             pageTargetId = createScanId("page");
@@ -1966,34 +2064,6 @@ if (g.__gwRedactionContentLoaded !== true) {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") clearSession();
   });
-
-  const invalidateOnNavigation = () => {
-    const settings = currentSettings;
-    const shouldRescan = settings?.rescanOnNavigation === true;
-    if (navigationRescanTimer !== null) clearTimeout(navigationRescanTimer);
-    const selectedProfiles = lastSelectedProfileIds ? [...lastSelectedProfileIds] : undefined;
-    clearSession();
-    if (!shouldRescan) return;
-    navigationRescanTimer = setTimeout(() => {
-      navigationRescanTimer = null;
-      const nextSession = crypto.randomUUID();
-      sessionId = nextSession;
-      pageTargetId = createScanId("page");
-      void handleScan(lastScanMode, `navigation_${Date.now()}`, settings, selectedProfiles);
-    }, 200);
-  };
-  window.addEventListener("popstate", invalidateOnNavigation);
-  window.addEventListener("hashchange", invalidateOnNavigation);
-  const pushState = history.pushState;
-  const replaceState = history.replaceState;
-  history.pushState = function (...args: unknown[]) {
-    pushState.apply(this, args as Parameters<typeof pushState>);
-    invalidateOnNavigation();
-  };
-  history.replaceState = function (...args: unknown[]) {
-    replaceState.apply(this, args as Parameters<typeof replaceState>);
-    invalidateOnNavigation();
-  };
 
   async function appendAndDetectNode(sourceNode: Element | Text, settings: ScanSettings): Promise<void> {
     const newNodeIds = new Map<string, Node>();

@@ -485,6 +485,8 @@ describe("V5 #7: popup settings toggles reflect and persist stored values", () =
     rescan.dispatchEvent(new Event("change", { bubbles: true }));
     await flushAsync();
     expect(stored().rescanOnNavigation).toBe(false);
+    // The toggle marks the choice deliberate, so the opt-out sticks.
+    expect(stored().rescanOnNavigationExplicit).toBe(true);
 
     chunk.value = "full";
     chunk.dispatchEvent(new Event("change", { bubbles: true }));

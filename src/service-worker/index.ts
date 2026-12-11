@@ -284,6 +284,14 @@ interface SessionState {
   };
   scannedAt: number;
   scanning: boolean;
+  /**
+   * True for the placeholder written while a same-document navigation
+   * rescan is in flight: findings/counts are empty (stale results hidden)
+   * and scanning is true (loading shown) until the fresh result lands.
+   */
+  navigationRescan?: boolean;
+  /** Custom profile selection the scan ran with, carried across navigation rescans. */
+  selectedProfileIds?: string[];
   /** Stack of previously-applied finding-id sets for undo. Newest last. */
   maskHistory?: string[][];
   /** Finding IDs currently painted on the page overlay (used to snapshot prior state for undo). */
@@ -1433,6 +1441,9 @@ export async function handlePopupScan(
     },
     scannedAt: Date.now(),
     scanning: true,
+    ...(selectedProfileIds && selectedProfileIds.length > 0
+      ? { selectedProfileIds: [...selectedProfileIds] }
+      : {}),
   });
 
   const message: WorkerMessage = {
@@ -2539,7 +2550,10 @@ async function handleContentScanResultSerialized(
       });
       await writeSession(tabId, {
         sessionId: message.sessionId,
-        mode: settingsNav.mode,
+        mode: existing?.mode ?? settingsNav.mode,
+        ...(existing?.selectedProfileIds && existing.selectedProfileIds.length > 0
+          ? { selectedProfileIds: [...existing.selectedProfileIds] }
+          : {}),
         findings: navFindings,
         stats: navStats,
         scannedAt: Date.now(),
@@ -3357,8 +3371,16 @@ chrome.windows?.onRemoved?.addListener(() => {
 
 // OAuth callback capture: when the provider redirects to chromiumapp.org,
 // extract the authorization code and state, then close the tab.
+const navigationRescanTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "loading") {
+    // A full navigation supersedes any pending same-document rescan nudge.
+    const pendingNudge = navigationRescanTimers.get(tabId);
+    if (pendingNudge) {
+      clearTimeout(pendingNudge);
+      navigationRescanTimers.delete(tabId);
+    }
     clearBadgeForTab(tabId);
     // A new page is not the sign-in page the flag described; the content
     // script re-reports login mode if the new page is one.
@@ -3367,24 +3389,145 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
   // A4/B7 UX-truth: a URL change (full navigation, hash, back/forward,
   // pushState) means the stored session describes a page that is no longer
-  // shown. Clear it so counts/coverage/"protected" claims reset instead of
-  // standing stale beside the new page. If rescanOnNavigation is on, the
-  // content script's navigation rescan writes a fresh session (accepted
-  // above); if off, the popup honestly returns to unscanned.
+  // shown. Its counts/coverage/"protected" claims must never stand stale
+  // beside the new page.
+  //
+  // Same-document change (no loading status) on a tab that had an active
+  // scan, with rescan-on-navigation on (the default): write an empty
+  // scanning placeholder so stale numbers are hidden and loading shows,
+  // then nudge the content script to re-detect and re-mask. The nudge is
+  // what covers page-world pushState/replaceState, which the content
+  // script's isolated-world history patch cannot see; hash/popstate
+  // rescans the content script already scheduled are deduped there by URL.
+  //
+  // Deliberate opt-out, or a full navigation: clear the session and the
+  // popup honestly returns to unscanned. A tab that was never scanned is
+  // left alone — navigation alone never starts a scan.
   if (changeInfo.url) {
+    const nextUrl = changeInfo.url;
+    const sameDocument = changeInfo.status !== "loading";
     void (async () => {
       const stale = await readSession(tabId);
-      if (!stale || stale.scanning) return;
-      await clearSession(tabId);
+      if (!stale) return;
+      if (stale.scanning && !stale.navigationRescan) return;
+      const settings = await loadSettings();
       const storedPin = await readPinnedTarget();
-      if (storedPin?.pinnedTabId === tabId) {
-        const settings = await loadSettings();
+      const popupShowsThisTab =
+        storedPin?.pinnedTabId === tabId || (!storedPin?.pinnedTabId && tab.active === true);
+      if (!sameDocument || !settings.rescanOnNavigation) {
+        const pendingNudge = navigationRescanTimers.get(tabId);
+        if (pendingNudge) {
+          clearTimeout(pendingNudge);
+          navigationRescanTimers.delete(tabId);
+        }
+        await clearSession(tabId);
+        if (popupShowsThisTab) {
+          notifyPopup({
+            type: "POPUP_STATE",
+            requestId: "navigation-session-cleared",
+            state: buildPopupState(settings, null),
+          });
+        }
+        return;
+      }
+      const placeholder: SessionState = {
+        sessionId: crypto.randomUUID(),
+        mode: stale.mode,
+        findings: [],
+        stats: {
+          visibleChars: 0,
+          truncated: false,
+          findingsTruncated: false,
+          totalFindings: 0,
+          imageCandidates: undefined,
+          coverageStatus: undefined,
+          deferredMediaCount: 0,
+        },
+        scannedAt: Date.now(),
+        scanning: true,
+        navigationRescan: true,
+        ...(stale.selectedProfileIds && stale.selectedProfileIds.length > 0
+          ? { selectedProfileIds: [...stale.selectedProfileIds] }
+          : {}),
+      };
+      // A hash/popstate rescan may have already landed while we read
+      // settings; never overwrite a fresh result with the placeholder.
+      const recheck = await readSession(tabId);
+      if (
+        recheck &&
+        recheck.sessionId !== stale.sessionId &&
+        !recheck.navigationRescan &&
+        recheck.scannedAt >= stale.scannedAt
+      ) {
+        return;
+      }
+      await writeSession(tabId, placeholder);
+      clearBadgeForTab(tabId);
+      if (popupShowsThisTab) {
         notifyPopup({
           type: "POPUP_STATE",
-          requestId: "navigation-session-cleared",
-          state: buildPopupState(settings, null),
+          requestId: "navigation-rescan-started",
+          state: buildPopupState(settings, placeholder),
         });
       }
+      const priorTimer = navigationRescanTimers.get(tabId);
+      if (priorTimer) clearTimeout(priorTimer);
+      // Debounce: let the SPA render the new content, and coalesce rapid
+      // back/forward/hash hops into one rescan of the final page.
+      const timer = setTimeout(() => {
+        navigationRescanTimers.delete(tabId);
+        void (async () => {
+          const current = await readSession(tabId);
+          if (!current || current.sessionId !== placeholder.sessionId) return;
+          const liveTab = await chrome.tabs.get(tabId).catch(() => undefined);
+          if (!liveTab || liveTab.url !== nextUrl) return;
+          try {
+            await sendToFrame(tabId, 0, {
+              type: "NAVIGATION_RESCAN",
+              requestId: `navigation_${Date.now()}`,
+              mode: placeholder.mode,
+              url: nextUrl,
+              settings: await buildEffectiveScanSettingsMessage(settings),
+              ...(placeholder.selectedProfileIds
+                ? { selectedProfileIds: placeholder.selectedProfileIds }
+                : {}),
+            } satisfies WorkerMessage);
+          } catch {
+            // Content script gone (page replaced under us): fall back to
+            // honest unscanned instead of a scanning placeholder forever.
+            const after = await readSession(tabId);
+            if (after && after.sessionId === placeholder.sessionId) {
+              await clearSession(tabId);
+              if (popupShowsThisTab) {
+                notifyPopup({
+                  type: "POPUP_STATE",
+                  requestId: "navigation-session-cleared",
+                  state: buildPopupState(settings, null),
+                });
+              }
+            }
+            return;
+          }
+          // If no fresh result ever lands, do not leave "scanning" up
+          // forever: clear the placeholder after the normal scan timeout.
+          setTimeout(() => {
+            void (async () => {
+              const after = await readSession(tabId);
+              if (after && after.sessionId === placeholder.sessionId) {
+                await clearSession(tabId);
+                if (popupShowsThisTab) {
+                  notifyPopup({
+                    type: "POPUP_STATE",
+                    requestId: "navigation-session-cleared",
+                    state: buildPopupState(settings, null),
+                  });
+                }
+              }
+            })().catch(() => undefined);
+          }, SCAN_TIMEOUT_MS);
+        })().catch(() => undefined);
+      }, 300);
+      navigationRescanTimers.set(tabId, timer);
     })().catch(() => undefined);
   }
   // Fix A1: a reload/navigation destroys the injected input guard. If the

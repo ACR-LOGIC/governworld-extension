@@ -4858,7 +4858,13 @@ export async function initPopup(): Promise<void> {
     rescanOnNavigationToggle.addEventListener("change", async () => {
       rescanOnNavigationToggle.setAttribute("aria-checked", rescanOnNavigationToggle.checked ? "true" : "false");
       const current = await loadSettings();
-      await saveSettings({ ...current, rescanOnNavigation: rescanOnNavigationToggle.checked });
+      // Mark the choice as deliberate so a later default change or the
+      // one-time migration never overrides this user's opt-out/opt-in.
+      await saveSettings({
+        ...current,
+        rescanOnNavigation: rescanOnNavigationToggle.checked,
+        rescanOnNavigationExplicit: true,
+      });
     });
   }
 
@@ -5003,7 +5009,7 @@ export async function initPopup(): Promise<void> {
     }
     if (rescanOnNavigationToggle) {
       rescanOnNavigationToggle.checked = defaults.rescanOnNavigation;
-      rescanOnNavigationToggle.setAttribute("aria-checked", "false");
+      rescanOnNavigationToggle.setAttribute("aria-checked", defaults.rescanOnNavigation ? "true" : "false");
     }
     if (alwaysScanNamesToggle) {
       alwaysScanNamesToggle.checked = defaults.alwaysScanNames;
