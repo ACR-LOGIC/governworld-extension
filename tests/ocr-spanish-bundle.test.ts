@@ -12,7 +12,7 @@ vi.mock("tesseract.js", () => ({
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-describe("Item 9: Bundled Spanish OCR traineddata & bilingual eng+spa", () => {
+describe("Item 9: Bundled Spanish OCR traineddata & bilingual spa+eng", () => {
   beforeEach(() => {
     createWorkerMock.mockReset();
     vi.stubGlobal("chrome", {
@@ -37,19 +37,22 @@ describe("Item 9: Bundled Spanish OCR traineddata & bilingual eng+spa", () => {
     expect(raw.byteLength).toBeGreaterThan(10_000_000);
   });
 
-  it("exposes three picker options (eng, spa, eng+spa) backed by two bundled files", async () => {
+  it("exposes three picker options (eng, spa, spa+eng) backed by two bundled files", async () => {
     const { BUNDLED_OCR_LANGUAGES, OCR_LANGUAGE_OPTIONS, parseOcrLanguageComponents, traineddataFilesForSelection } =
       await import("../src/shared/ocrLanguages.js");
 
     expect(BUNDLED_OCR_LANGUAGES.map((l) => l.code)).toEqual(["eng", "spa"]);
-    expect(OCR_LANGUAGE_OPTIONS.map((o) => o.code)).toEqual(["eng", "spa", "eng+spa"]);
-    expect(parseOcrLanguageComponents("eng+spa")).toEqual(["eng", "spa"]);
-    expect(traineddataFilesForSelection("eng+spa")).toEqual(["eng.traineddata.gz", "spa.traineddata.gz"]);
+    // Bilingual is Spanish-first: measured, eng+spa dropped diacritics on a
+    // Spanish page and spa alone mangled "@"; spa+eng read both languages
+    // exactly. Legacy eng+spa still parses and normalizes to spa+eng.
+    expect(OCR_LANGUAGE_OPTIONS.map((o) => o.code)).toEqual(["eng", "spa", "spa+eng"]);
+    expect(parseOcrLanguageComponents("spa+eng")).toEqual(["spa", "eng"]);
+    expect(traineddataFilesForSelection("spa+eng")).toEqual(["spa.traineddata.gz", "eng.traineddata.gz"]);
     expect(parseOcrLanguageComponents("eng+fra")).toBeNull();
     expect(parseOcrLanguageComponents("")).toBeNull();
   });
 
-  it("lazy-loads spa on selection and supports eng+spa in a single pass without CDN URLs", async () => {
+  it("lazy-loads spa on selection and supports spa+eng in a single pass without CDN URLs", async () => {
     const reinitialize = vi.fn().mockResolvedValue(undefined);
     const terminate = vi.fn().mockResolvedValue(undefined);
     createWorkerMock.mockResolvedValue({ reinitialize, terminate });
@@ -73,9 +76,16 @@ describe("Item 9: Bundled Spanish OCR traineddata & bilingual eng+spa", () => {
     await getWorker("spa");
     expect(reinitialize).toHaveBeenCalledWith("spa", 1);
 
-    // Selecting bilingual eng+spa runs as one combined language pass
+    // Selecting bilingual runs Spanish-first as one combined pass, and a
+    // legacy stored "eng+spa" request is normalized to the same order.
+    await getWorker("spa+eng");
+    expect(reinitialize).toHaveBeenCalledWith("spa+eng", 1);
+
+    // A legacy stored "eng+spa" request normalizes to Spanish-first too.
+    const ocr = await import("../src/document-pipeline/ocr.js");
+    await ocr.resetOcr();
     await getWorker("eng+spa");
-    expect(reinitialize).toHaveBeenCalledWith("eng+spa", 1);
+    expect(createWorkerMock.mock.calls.at(-1)?.[0]).toBe("spa+eng");
   });
 
   it("fails closed if spa.traineddata.gz is missing — never silently falls back to English", async () => {
@@ -89,7 +99,7 @@ describe("Item 9: Bundled Spanish OCR traineddata & bilingual eng+spa", () => {
 
     const { getWorker, verifyBundledOcrAssets } = await import("../src/document-pipeline/ocr.js");
     await expect(getWorker("spa")).rejects.toThrow(/Spanish.*missing/i);
-    await expect(getWorker("eng+spa")).rejects.toThrow(/Spanish.*missing/i);
+    await expect(getWorker("spa+eng")).rejects.toThrow(/Spanish.*missing/i);
     expect(createWorkerMock).not.toHaveBeenCalled();
 
     const check = await verifyBundledOcrAssets();

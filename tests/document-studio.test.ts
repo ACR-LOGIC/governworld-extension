@@ -156,7 +156,7 @@ describe("Multi-Language OCR Architecture", () => {
     expect(s1.ocrLanguage).toBe("spa");
 
     const sDual = normalizeSettings({ ocrLanguage: "eng+spa" });
-    expect(sDual.ocrLanguage).toBe("eng+spa");
+    expect(sDual.ocrLanguage).toBe("spa+eng"); // legacy order normalized Spanish-first
 
     const sDead = normalizeSettings({ ocrLanguage: "jpn" });
     expect(sDead.ocrLanguage).toBe("eng");

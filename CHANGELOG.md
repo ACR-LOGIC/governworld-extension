@@ -4,6 +4,19 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
+- **Spanish OCR reads and redacts Spanish documents:** the bilingual OCR
+  option is now Spanish-first (`spa+eng`, was `eng+spa`) — measured on a
+  Spanish intake page, the old order dropped diacritics and Spanish-only
+  mangled "@", while Spanish-first read Spanish and English pages both
+  exactly; a stored `eng+spa` selection is converted automatically. Narrow
+  pages (150dpi renders, phone photos/screenshots) are upscaled 2x before
+  recognition, which fixed mangled emails/SSN digits on small images.
+  Spanish field labels in documents — Nombre del paciente, Fecha de
+  nacimiento, Número de miembro, Número de expediente, Diagnóstico,
+  Medicamentos, Dirección — now produce findings like their English
+  counterparts (previously only email/phone/SSN were caught on a Spanish
+  page). Real printed-sheet scan proof is still outstanding.
+
 - **Sensitive autofill is blocked/redacted, not warn-only:** when browser
   or password-manager autofill puts sensitive data (for example an SSN, a
   payment card, or a Priority Item) into a field, the raw value is removed

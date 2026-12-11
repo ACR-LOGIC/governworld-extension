@@ -4056,7 +4056,7 @@ export async function initPopup(): Promise<void> {
 
   // Populate the language selectors from the bundled set at runtime, and drop any
   // option whose data is not in the package. Deriving single-language options from
-  // BUNDLED_OCR_LANGUAGES and combined bilingual options (eng+spa) from
+  // BUNDLED_OCR_LANGUAGES and combined bilingual options (spa+eng) from
   // OCR_LANGUAGE_OPTIONS guarantees the selector can never advertise a language
   // the extension cannot read offline.
   for (const select of [ocrLangSelect, docOcrLangSelect]) {

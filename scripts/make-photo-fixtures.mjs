@@ -185,6 +185,29 @@ const ordinary = await renderDocument({
   ]
 });
 
+// Spanish intake page: same geometry/noise as the English PII fixture, with
+// accented labels and values. Synthetic values only (same test SSN/email
+// domain as above). Used by scripts/verify-offline-ocr.mjs (spa+eng must
+// read diacritics and "@" exactly) and the Spanish-label detection tests.
+const spanish = await renderDocument({
+  background: '#f7f5f0',
+  noise: true,
+  blocks: [
+    { kind: 'line', text: 'SERVICIOS DE SALUD ACME', y: 200, size: 44, weight: 700 },
+    { kind: 'line', text: 'RESUMEN DE INGRESO DEL PACIENTE', y: 270, size: 30, weight: 700 },
+    { kind: 'line', text: 'Nombre del paciente: José Hernández', y: 340, size: 30 },
+    { kind: 'line', text: 'Fecha de nacimiento: 14/03/1975', y: 410, size: 30 },
+    { kind: 'line', text: 'Correo electrónico: jose.hernandez@example.test', y: 480, size: 30 },
+    { kind: 'line', text: 'Teléfono: 210-555-0147', y: 550, size: 30 },
+    { kind: 'line', text: 'Número de miembro: 4471-8820-33', y: 620, size: 30 },
+    { kind: 'line', text: 'Número de seguro social: 219-09-9999', y: 690, size: 30 },
+    { kind: 'line', text: 'Diagnóstico: diabetes tipo 2', y: 760, size: 30 },
+    { kind: 'line', text: 'Dirección: 123 Calle Principal, San Antonio', y: 830, size: 30 }
+  ]
+});
+writeFileSync(join(fixturesDir, 'photo-spanish.png'), spanish.png);
+console.log(`photo-spanish.png    ${(spanish.png.length / 1024).toFixed(1)} KB  ${WIDTH}x${HEIGHT}`);
+
 writeFileSync(join(fixturesDir, 'photo-pii.png'), pii.png);
 writeFileSync(join(fixturesDir, 'photo-ordinary.png'), ordinary.png);
 

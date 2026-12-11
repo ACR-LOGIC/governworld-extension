@@ -7,6 +7,7 @@ import { detectCustomProfileEntries } from "../shared/nameProfiles.js";
 import { maskContext, maskValue, type RawMatch } from "../content/detect.js";
 import { detect } from "../content/detect.js";
 import { detectMedicalDictionaryTerms } from "../content/detectors/medicalDictionary.js";
+import { detectSpanishLabelledFields } from "./spanishLabels.js";
 import { detectPriorityItems, mergePriorityMatches } from "../shared/priorityItems.js";
 import { isMedicalEntityType } from "../shared/types.js";
 import type { PriorityItem } from "../shared/priorityItems.js";
@@ -148,6 +149,13 @@ export function findingsFromOcrPages(
     const spans = tokenSpans(page.tokens);
     type AnnotatedMatch = RawMatch & { reviewOnly?: boolean; customIdPrefix?: boolean; priorityItemId?: string; priorityAction?: "mask" | "review"; source?: string };
     let matches: AnnotatedMatch[] = detect(page.fullText, enabledCategories, customPatterns);
+    // Spanish label-bound fields (Nombre del paciente:, Fecha de
+    // nacimiento:, ...): the base detectors key on English labels, so a
+    // perfectly OCR'd Spanish page kept those values visible.
+    for (const hit of detectSpanishLabelledFields(page.fullText, enabledCategories)) {
+      if (matches.some((m) => hit.start < m.end && hit.end > m.start)) continue;
+      matches.push(hit);
+    }
     const occupied: Array<{ start: number; end: number }> = matches.map((m) => ({ start: m.start, end: m.end }));
     const overlapsOccupied = (s: number, e: number): boolean =>
       occupied.some((o) => s < o.end && e > o.start);
