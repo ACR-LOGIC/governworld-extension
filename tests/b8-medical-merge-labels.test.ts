@@ -143,7 +143,7 @@ describe("B8: medical merge + toggle on pages", () => {
       (globalThis as Record<string, unknown>).chrome = prevChrome;
       delete (globalThis as Record<string, unknown>).__gwRedactionContentLoaded;
     };
-    document.body.innerHTML = `<p>Diagnosis: type 2 diabetes. Patient prescribed metformin 500mg BID.</p>`;
+    document.body.innerHTML = `<p>Diagnosis: type 2 diabetes</p><p>Patient prescribed metformin 500mg BID.</p>`;
     vi.resetModules();
     await import("../src/content/content.js");
     const handler = listeners[listeners.length - 1];
