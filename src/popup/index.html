@@ -179,6 +179,10 @@
       </div>
 
       <div class="protection-actions">
+        <div id="login-mode-banner" class="login-mode-banner" hidden role="status" aria-live="polite">
+          <span aria-hidden="true">✓</span>
+          <span data-i18n="login_mode_indicator">Sign-in page — your email is allowed here. Other sensitive data is still blocked.</span>
+        </div>
         <div id="selected-profiles-bar" class="selected-profiles-bar" hidden role="group" aria-label="Optional name profiles for this scan"></div>
         <button id="scan-btn" class="btn btn--primary btn--block" type="button" data-i18n="scan_page_btn">Scan This Page</button>
         <div class="action-row">
@@ -326,8 +330,8 @@
         <div class="howto-card__body">
           <ol class="howto-steps">
             <li>
-              <strong data-i18n="howto_logic_step1_title">1. Personal Detection Wizard (4 Steps):</strong>
-              <span data-i18n="howto_logic_step1_desc">Click + Create Personal Logic → Step 1: Enter 2+ positive examples (or import a .txt/.csv file) and optional negative examples → Step 2: Pick a generated regex proposal → Step 3: Test live against sample text → Step 4: Set rule name, category, confidence, optional nearby Context Cues, and Min/Max length.</span>
+              <strong data-i18n="howto_logic_step1_title">1. Personal Logic — Rule Builder or Logic Wizard:</strong>
+              <span data-i18n="howto_logic_step1_desc">Click + Create Personal Logic for the plain-language rule builder: name the rule, add condition rows, check Live preview, then Save as Draft or Save &amp; Enable. Or click Logic Wizard — learn from examples for the 4-step wizard: Step 1: Enter 2+ positive examples (or click Import File ↗) and optional negative examples, then Analyze → Step 2: Pick a generated proposal, then Next → Step 3: Test live against sample text, then Next → Step 4: Set rule name, category, confidence, optional Context Cues, and Min/Max length, then Save Rule.</span>
             </li>
             <li>
               <strong data-i18n="howto_logic_step2_title">2. Location-Aware Document Rules:</strong>
@@ -342,6 +346,7 @@
       </details>
       <div class="logic-actions">
         <button id="open-wizard-btn-2" class="btn btn--primary" type="button" data-i18n="create_custom_rule">+ Create Personal Logic</button>
+        <button id="open-wizard-examples-btn" class="btn btn--ghost" type="button" data-i18n="open_wizard_examples_btn">Logic Wizard — learn from examples</button>
         <details class="overflow-menu">
           <summary class="btn btn--ghost btn--sm" data-i18n="more_tools_title">More Tools</summary>
           <div class="overflow-menu__body">
@@ -522,6 +527,16 @@
           <button id="doc-resume-btn" class="btn btn--primary btn--sm" type="button">Resume</button>
           <button id="doc-resume-export-btn" class="btn btn--ghost btn--sm" type="button">Export redacted copy</button>
           <button id="doc-resume-delete-btn" class="btn btn--ghost btn--sm" type="button">Delete staged document</button>
+        </div>
+      </dialog>
+      <dialog id="doc-profile-prompt-dialog" class="doc-profile-prompt-dialog" aria-modal="true" aria-labelledby="doc-profile-prompt-title">
+        <h3 id="doc-profile-prompt-title" data-i18n="doc_profile_prompt_title">Which profile applies to this document?</h3>
+        <p class="footnote" data-i18n="doc_profile_prompt_desc">Pick any saved profile that should also run on this document, or scan with no profile. Profiles set to always run still run either way. Dismissing this scans with your current selection.</p>
+        <div id="doc-profile-prompt-options" class="doc-profile-prompt-options" role="group" aria-label="Profiles for this document"></div>
+        <div class="doc-profile-prompt-dialog__actions">
+          <button id="doc-profile-prompt-use-btn" class="btn btn--primary btn--sm" type="button" data-i18n="doc_profile_prompt_use_btn">Scan with this choice</button>
+          <button id="doc-profile-prompt-none-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="doc_profile_prompt_none_btn">No profile — default scan</button>
+          <button id="doc-profile-prompt-dismiss-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="doc_profile_prompt_dismiss_btn">Dismiss</button>
         </div>
       </dialog>
       <div id="doc-workspace" class="doc-workspace" hidden>
@@ -1676,10 +1691,10 @@
               <div id="guide-wizard" class="guide-card">
                 <h4 data-i18n="guide-wizard">Wizard — Creating Custom Detection Rules</h4>
                 <ol class="guide-steps footnote">
-                  <li>Go to the <strong>Logic</strong> tab and click <strong>+ Create Personal Logic</strong>.</li>
-                  <li><strong>Step 1:</strong> Paste 2 or more positive examples (one per line, e.g. <code>EMP-104928</code>) or click <strong>Import File ↗</strong>, plus optional negative examples that should NOT match, then click <strong>Analyze</strong>.</li>
-                  <li><strong>Step 2 &amp; 3:</strong> Select a proposed regular expression and test it live against sample text.</li>
-                  <li><strong>Step 4:</strong> Enter a Rule Name, Category, Confidence threshold (0–1), optional <strong>Context Cues</strong> (nearby keywords), and Min/Max length, then click <strong>Save Rule</strong>.</li>
+                  <li>Go to the <strong>Logic</strong> tab. Click <strong>+ Create Personal Logic</strong> for the plain-language rule builder (name the rule, add condition rows, check <strong>Live preview</strong>, then <strong>Save as Draft</strong> or <strong>Save &amp; Enable</strong>), or click <strong>Logic Wizard — learn from examples</strong> for the 4-step wizard below. Each dialog also has a button to switch to the other.</li>
+                  <li><strong>Wizard Step 1:</strong> Paste 2 or more positive examples (one per line, e.g. <code>EMP-104928</code>) or click <strong>Import File ↗</strong>, plus optional negative examples that should NOT match, then click <strong>Analyze</strong>.</li>
+                  <li><strong>Wizard Step 2:</strong> Select a proposed pattern, then click <strong>Next</strong>. <strong>Step 3:</strong> Test it live against sample text, then click <strong>Next</strong>.</li>
+                  <li><strong>Wizard Step 4:</strong> Enter a Rule Name, Category, Confidence threshold (0–1), optional <strong>Context Cues</strong> (nearby keywords), and Min/Max length, then click <strong>Save Rule</strong>.</li>
                 </ol>
               </div>
               <div id="guide-categories" class="guide-card">
@@ -1856,6 +1871,7 @@
         <button id="rb-close-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="dialog_cancel">Cancel</button>
       </div>
       <p class="footnote">Pick what to match in plain language — no regular expressions required. New rules start as drafts until you review the live preview.</p>
+      <button id="rb-open-wizard-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="open_wizard_examples_btn">Logic Wizard — learn from examples</button>
 
       <div id="rb-templates" class="rb-templates" role="group" aria-label="One-step exact value templates">
         <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="exact-email">Block exact email</button>
@@ -1937,7 +1953,8 @@
       </div>
     </div>
 
-    <div class="wizard-steps" hidden>
+    <div id="wizard-steps-panel" class="wizard-steps" hidden>
+      <button id="wizard-open-rule-builder-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="create_custom_rule">+ Create Personal Logic</button>
       <div id="wizard-step-1" class="wizard-step" hidden>
         <h3 data-i18n="wizard_step1_title">What are you trying to protect?</h3>
         <p class="footnote" data-i18n="wizard_step1_desc">Provide examples of sensitive content. All processing happens locally.</p>

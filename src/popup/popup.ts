@@ -89,6 +89,8 @@ import {
   deleteCustomNameProfile,
   ensureDefaultCustomNameProfile,
   loadCustomNameProfiles,
+  resolveDocumentProfilePromptChoice,
+  selectableProfilesForDocumentPrompt,
   upsertCustomNameProfile,
   type CustomNameProfile,
   type ProfileRunMode,
@@ -104,6 +106,7 @@ import {
   type CommunityPackSource,
 } from "../service-worker/communityPackService.js";
 import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
+import { loginModeSessionKey } from "../shared/loginMode.js";
 import { MAX_DOC_PAGES, MAX_DOC_BYTES, MAX_DOC_BYTES_LABEL, MAX_DOCX_CHARS, resolvePageWindow, pageWindowLabel } from "../shared/docLimits.js";
 import type { AccountView } from "../shared/account.js";
 import type {
@@ -2551,6 +2554,76 @@ function getSelectedProfileIdsFromBar(): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Answer to the document-open profile prompt (V6), consumed by the next
+ * startPreview. Null means no prompt answer is pending and the profile bar
+ * selection applies, exactly as before the prompt existed.
+ */
+let docProfilePromptChoice: string[] | null = null;
+
+/**
+ * Ask which saved profile applies to the document just opened, then continue
+ * to the scan. Only profiles set to run "only if selected" are offered —
+ * they are the ones that otherwise stay invisible in the Document tab (the
+ * only selector was the profile bar on the Protection tab). When no such
+ * profile exists there is no choice to make, so the scan starts at once.
+ * Dismissing (button or Escape) never blocks: the scan proceeds with the
+ * current profile-bar selection. "No profile" is an explicit empty choice.
+ */
+async function promptForDocumentProfile(continuation: () => void): Promise<void> {
+  let selectable: CustomNameProfile[] = [];
+  try {
+    selectable = selectableProfilesForDocumentPrompt(await loadCustomNameProfiles());
+  } catch {
+    selectable = [];
+  }
+  const dialog = document.getElementById("doc-profile-prompt-dialog") as HTMLDialogElement | null;
+  const options = document.getElementById("doc-profile-prompt-options");
+  if (selectable.length === 0 || !dialog || !options || dialog.open) {
+    continuation();
+    return;
+  }
+  const selectableIds = selectable.map((p) => p.id);
+  const fallbackIds = getSelectedProfileIdsFromBar();
+  options.replaceChildren();
+  for (const profile of selectable) {
+    const label = document.createElement("label");
+    label.className = "selected-profile-chip";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = profile.id;
+    cb.checked = fallbackIds.includes(profile.id);
+    const span = document.createElement("span");
+    span.textContent = t(currentLang, "doc_profile_prompt_include", { name: profile.name });
+    label.append(cb, span);
+    options.appendChild(label);
+  }
+  let answered = false;
+  const answer = (choice: string[] | null): void => {
+    if (answered) return;
+    answered = true;
+    docProfilePromptChoice = resolveDocumentProfilePromptChoice(choice, selectableIds, fallbackIds);
+    if (dialog.open) dialog.close();
+    continuation();
+  };
+  const useBtn = document.getElementById("doc-profile-prompt-use-btn") as HTMLButtonElement | null;
+  const noneBtn = document.getElementById("doc-profile-prompt-none-btn") as HTMLButtonElement | null;
+  const dismissBtn = document.getElementById("doc-profile-prompt-dismiss-btn") as HTMLButtonElement | null;
+  if (useBtn) {
+    useBtn.onclick = () =>
+      answer(
+        [...options.querySelectorAll<HTMLInputElement>("input[type='checkbox']:checked")].map(
+          (el) => el.value
+        )
+      );
+  }
+  if (noneBtn) noneBtn.onclick = () => answer([]);
+  if (dismissBtn) dismissBtn.onclick = () => answer(null);
+  dialog.oncancel = () => answer(null);
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
 /** Scan one window of the staged document. */
 let documentChunkModeSetting: Settings["documentChunkMode"] = 20;
 
@@ -2570,7 +2643,8 @@ function startPreview(pageOffset: number, totalPages?: number): void {
   beginDocSession({ fileKey, name, mimeType, kind, degraded });
   const reqId = requestId();
   activeDocRequestId = reqId;
-  const selectedProfileIds = getSelectedProfileIdsFromBar();
+  const selectedProfileIds = docProfilePromptChoice ?? getSelectedProfileIdsFromBar();
+  docProfilePromptChoice = null;
   void sendDocMessage({
     type: "POPUP_DOC_PREVIEW",
     requestId: reqId,
@@ -3468,12 +3542,14 @@ export async function refreshProtectionStatus(): Promise<ProtectionStatusSnapsho
     else autoMaskEl.removeAttribute("title");
   }
 
-  const openWiz = document.getElementById("open-wizard-btn-2") as HTMLButtonElement | null;
-  if (openWiz) {
-    const customLocked = isLocked && !isFeatureUnlockedForUser("customRules", policy);
-    openWiz.disabled = customLocked;
-    if (customLocked) openWiz.title = t(lang, "managed_lock_notice");
-    else openWiz.removeAttribute("title");
+  for (const wizId of ["open-wizard-btn-2", "open-wizard-examples-btn"]) {
+    const openWiz = document.getElementById(wizId) as HTMLButtonElement | null;
+    if (openWiz) {
+      const customLocked = isLocked && !isFeatureUnlockedForUser("customRules", policy);
+      openWiz.disabled = customLocked;
+      if (customLocked) openWiz.title = t(lang, "managed_lock_notice");
+      else openWiz.removeAttribute("title");
+    }
   }
 
   await renderCategories({
@@ -5437,6 +5513,11 @@ export async function initPopup(): Promise<void> {
 
   // ---------- Redaction Wizard & Custom Rules Controller ----------
   const openWizardBtn = document.getElementById("open-wizard-btn-2") as HTMLButtonElement | null;
+  const openWizardExamplesBtn = document.getElementById("open-wizard-examples-btn") as HTMLButtonElement | null;
+  const ruleBuilderPanel = document.getElementById("rule-builder-panel") as HTMLDivElement | null;
+  const wizardStepsPanel = document.getElementById("wizard-steps-panel") as HTMLDivElement | null;
+  const rbOpenWizardBtn = document.getElementById("rb-open-wizard-btn") as HTMLButtonElement | null;
+  const wizardOpenRuleBuilderBtn = document.getElementById("wizard-open-rule-builder-btn") as HTMLButtonElement | null;
   const customPatternsList = document.getElementById("custom-patterns-list") as HTMLUListElement | null;
   const noCustomPatterns = document.getElementById("no-custom-patterns") as HTMLParagraphElement | null;
   const exportCustomRulesBtn = document.getElementById("export-custom-rules-btn") as HTMLButtonElement | null;
@@ -5492,6 +5573,18 @@ export async function initPopup(): Promise<void> {
     wizardStep2.hidden = step !== 2;
     wizardStep3.hidden = step !== 3;
     wizardStep4.hidden = step !== 4;
+  }
+
+  /**
+   * B3: the dialog holds two tools — the plain-language rule builder and
+   * the 4-step Logic Wizard. Exactly one panel is visible, chosen by the
+   * button the user clicked; each panel carries a switch to the other so
+   * neither tool is reachable only by knowing it exists.
+   */
+  function showWizardDialogMode(mode: "builder" | "wizard"): void {
+    if (ruleBuilderPanel) ruleBuilderPanel.hidden = mode !== "builder";
+    if (wizardStepsPanel) wizardStepsPanel.hidden = mode !== "wizard";
+    if (mode === "wizard") showWizardStep(1);
   }
 
   const wizardStep1Error = document.getElementById("wizard-step1-error") as HTMLParagraphElement | null;
@@ -6719,6 +6812,7 @@ export async function initPopup(): Promise<void> {
   openWizardBtn?.addEventListener("click", () => {
     if (!wizardDialog) return;
     resetRuleBuilder();
+    showWizardDialogMode("builder");
     wizardDialog.showModal();
     void (async () => {
       try {
@@ -6732,6 +6826,19 @@ export async function initPopup(): Promise<void> {
 
   // Preserve legacy wizard reset helper for any programmatic callers
   void (openWizardBtn && wizardPosInput && wizardNegInput && wizardRegexInput && wizardTestSample && wizardRuleName && wizardRuleConfidence && wizardRuleCues && wizardRuleGroup && wizardRuleMinLen && wizardRuleMaxLen && wizardStep1Error && wizardStep4Error && wizardImportStatus && currentProposals && selectedProposalIndex && showWizardStep);
+
+  openWizardExamplesBtn?.addEventListener("click", () => {
+    if (!wizardDialog) return;
+    showWizardDialogMode("wizard");
+    wizardDialog.showModal();
+  });
+
+  rbOpenWizardBtn?.addEventListener("click", () => showWizardDialogMode("wizard"));
+
+  wizardOpenRuleBuilderBtn?.addEventListener("click", () => {
+    resetRuleBuilder();
+    showWizardDialogMode("builder");
+  });
 
   wizardCancel1?.addEventListener("click", () => wizardDialog?.close());
 
@@ -7680,12 +7787,17 @@ export async function initPopup(): Promise<void> {
       // rather than silently dropping everything past the cap.
       hideDocProgress();
       const total = message.totalPages;
-      if (total <= MAX_DOC_PAGES) {
-        startPreview(0, total);
-      } else if (pendingCountFile) {
-        windowTotalPages = total;
-        openWindowDialog(total, 1);
-      }
+      // V6: before the first scan of an opened document, ask which saved
+      // profile applies. The answer (or a dismiss) drives the scan below;
+      // with no selectable profile this continues immediately.
+      void promptForDocumentProfile(() => {
+        if (total <= MAX_DOC_PAGES) {
+          startPreview(0, total);
+        } else if (pendingCountFile) {
+          windowTotalPages = total;
+          openWindowDialog(total, 1);
+        }
+      });
       return;
     }
     if (message.type === "POPUP_DOC_CAPTURE_READY") {
@@ -8164,6 +8276,33 @@ export async function initPopup(): Promise<void> {
   }
 
   const initialTab = await getActiveWebTab().catch(() => undefined);
+  // B2: plain sign-in banner for this tab, fed by the worker's per-tab
+  // login-mode flag. Read once on open, then follow session-storage changes
+  // so focusing/leaving a login form updates the banner without a reopen.
+  const refreshLoginModeBanner = async (): Promise<void> => {
+    const banner = document.getElementById("login-mode-banner");
+    if (!banner) return;
+    let active = false;
+    try {
+      if (initialTab?.id && typeof chrome !== "undefined" && chrome.storage?.session) {
+        const key = loginModeSessionKey(initialTab.id);
+        const raw = (await chrome.storage.session.get(key)) as Record<string, unknown>;
+        // eslint-disable-next-line security/detect-object-injection
+        active = raw?.[key] === true;
+      }
+    } catch {
+      active = false;
+    }
+    banner.hidden = !active;
+  };
+  void refreshLoginModeBanner();
+  try {
+    chrome.storage?.onChanged?.addListener((_changes, area) => {
+      if (area === "session") void refreshLoginModeBanner();
+    });
+  } catch {
+    // Banner still reflects the state at open.
+  }
   void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId(), ...(initialTab?.id ? { tabId: initialTab.id } : {}) });
   // Listener is registered by now, so this request's broadcast cannot be lost;
   // the direct storage render above already showed any waiting copy.
@@ -8199,7 +8338,7 @@ export async function initPopup(): Promise<void> {
 
       // 2. Open the Wizard modal to Step 1
       if (wizardDialog && !wizardDialog.open) {
-        showWizardStep(1);
+        showWizardDialogMode("wizard");
         wizardDialog.showModal();
       }
 

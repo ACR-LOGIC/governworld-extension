@@ -132,6 +132,12 @@ import {
   type TrackedFrame,
 } from "./frameScanner.js";
 import { getInstallationId } from "../api/config.js";
+import {
+  DEFAULT_ACTION_TITLE,
+  LOGIN_MODE_BADGE_TEXT,
+  loginModeSessionKey,
+} from "../shared/loginMode.js";
+import { t } from "../shared/i18n.js";
 
 /**
  * Scan settings with admin-mandated categories merged in. Page scans must not
@@ -3243,7 +3249,13 @@ chrome.windows?.onRemoved?.addListener(() => {
 // OAuth callback capture: when the provider redirects to chromiumapp.org,
 // extract the authorization code and state, then close the tab.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === "loading") clearBadgeForTab(tabId);
+  if (changeInfo.status === "loading") {
+    clearBadgeForTab(tabId);
+    // A new page is not the sign-in page the flag described; the content
+    // script re-reports login mode if the new page is one.
+    void chrome.storage.session.remove(loginModeSessionKey(tabId)).catch(() => undefined);
+    void chrome.action?.setTitle?.({ tabId, title: DEFAULT_ACTION_TITLE }).catch(() => undefined);
+  }
   // A4/B7 UX-truth: a URL change (full navigation, hash, back/forward,
   // pushState) means the stored session describes a page that is no longer
   // shown. Clear it so counts/coverage/"protected" claims reset instead of
@@ -4183,9 +4195,18 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         if (typeof tabId === "number") {
           try {
             if (msg.active) {
-              void chrome.action?.setBadgeText?.({ tabId, text: "LOG" }).catch(() => undefined);
+              // B2: badge space cannot hold the sentence, so the badge is a
+              // check mark and the plain statement is the toolbar title
+              // (hover) plus the popup banner fed by this session flag.
+              const settings = await loadSettings().catch(() => null);
+              const title = t(settings?.language ?? "en", "login_mode_indicator");
+              void chrome.action?.setBadgeText?.({ tabId, text: LOGIN_MODE_BADGE_TEXT }).catch(() => undefined);
               void chrome.action?.setBadgeBackgroundColor?.({ tabId, color: "#0284C7" }).catch(() => undefined);
+              void chrome.action?.setTitle?.({ tabId, title }).catch(() => undefined);
+              await chrome.storage.session.set({ [loginModeSessionKey(tabId)]: true }).catch(() => undefined);
             } else {
+              void chrome.action?.setTitle?.({ tabId, title: DEFAULT_ACTION_TITLE }).catch(() => undefined);
+              await chrome.storage.session.remove(loginModeSessionKey(tabId)).catch(() => undefined);
               void restoreFindingBadge(tabId);
             }
           } catch {
@@ -4664,6 +4685,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   clearPendingScan(tabId);
   clearPendingChunksForTab(tabId);
   void chrome.storage.session.remove(sessionKey(tabId));
+  void chrome.storage.session.remove(loginModeSessionKey(tabId));
   void (async () => {
     const stored = await readPinnedTarget();
     if (stored && stored.pinnedTabId === tabId) {
