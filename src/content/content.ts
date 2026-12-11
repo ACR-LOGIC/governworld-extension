@@ -477,7 +477,18 @@ if (g.__gwRedactionContentLoaded !== true) {
     });
   }
 
-  function getOverlayItems(padding: number): Array<{ kind: "highlight" | "mask"; label: string; placeholder?: string; x: number; y: number; width: number; height: number }> {
+  function getOverlayItems(
+    padding: number,
+    // Scan completion only: buildFindings computed every finding's rects in
+    // this same synchronous pass and nothing layout-affecting ran between
+    // there and the overlay paint, so recomputing fresh Range rects here
+    // would repeat the single most expensive geometry step of a large-page
+    // scan (measured: ~10.7s of a ~24s 10,000-node scan in happy-dom, where
+    // each Range.getClientRects() walks the document; the duplicate pass
+    // was the other ~10.7s). Scroll/resize/selection recalculations keep
+    // the default fresh-rect behaviour.
+    reuseCurrentRects = false
+  ): Array<{ kind: "highlight" | "mask"; label: string; placeholder?: string; x: number; y: number; width: number; height: number }> {
     const items: Array<{ kind: "highlight" | "mask"; label: string; placeholder?: string; x: number; y: number; width: number; height: number }> = [];
     for (const finding of findings) {
       if (!finding.selected) continue;
@@ -487,7 +498,9 @@ if (g.__gwRedactionContentLoaded !== true) {
           finding.rects = [];
           continue;
         }
-        if (finding.startOffset >= 0 && finding.endOffset > finding.startOffset) {
+        if (reuseCurrentRects) {
+          // Rects already computed by buildFindings in this pass; keep them.
+        } else if (finding.startOffset >= 0 && finding.endOffset > finding.startOffset) {
           const fresh = findingRects(finding.startOffset, finding.endOffset);
           finding.rects = fresh;
         } else if (mappedNode.nodeType === Node.ELEMENT_NODE) {
@@ -545,7 +558,7 @@ if (g.__gwRedactionContentLoaded !== true) {
     return items;
   }
 
-  function recomputeOverlay(padding: number) {
+  function recomputeOverlay(padding: number, reuseCurrentRects = false) {
     if (overlay && overlay.isConnected && !overlay.isConnected()) {
       overlay.destroy();
       overlay = null;
@@ -555,7 +568,7 @@ if (g.__gwRedactionContentLoaded !== true) {
     } else {
       overlay.setRecalculator?.(() => getOverlayItems(padding));
     }
-    const items = getOverlayItems(padding);
+    const items = getOverlayItems(padding, reuseCurrentRects);
     overlay.render(items);
 
     // Deterministic render-state reconciliation: if active findings fall inside
@@ -1127,7 +1140,7 @@ if (g.__gwRedactionContentLoaded !== true) {
     // popup already said "Scan Complete / Action: BLOCK" over a fully
     // readable page. Selected = hidden, immediately, or not claimed.
     if (findings.some((f) => f.selected)) {
-      recomputeOverlay(4);
+      recomputeOverlay(4, true);
     } else {
       overlay?.clear();
     }

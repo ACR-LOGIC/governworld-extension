@@ -596,9 +596,19 @@ export function analyzeExamples(
 export function testPattern(
   patternSource: string,
   flags: string,
-  testCases: string[]
+  testCases: string[],
+  // Wall-clock budget for the whole batch. The 50ms default is the product
+  // behaviour (a pattern test must never stall the wizard); it is injectable
+  // so tests can assert matching behaviour deterministically instead of
+  // racing the scheduler on a loaded machine, and can assert budget expiry
+  // with a zero budget instead of relying on elapsed time.
+  options?: { timeBudgetMs?: number }
 ): PatternTestResult[] {
   if (!isSafeRegex(patternSource, flags)) {
+    return testCases.map((_, i) => ({ caseIndex: i, matched: false, matchCount: 0 }));
+  }
+  const timeBudgetMs = options?.timeBudgetMs ?? 50;
+  if (timeBudgetMs <= 0) {
     return testCases.map((_, i) => ({ caseIndex: i, matched: false, matchCount: 0 }));
   }
 
@@ -611,7 +621,7 @@ export function testPattern(
     return testCases.map((_, i) => ({ caseIndex: i, matched: false, matchCount: 0 }));
   }
 
-  const TIME_BUDGET_MS = 50;
+  const TIME_BUDGET_MS = timeBudgetMs;
   const startTime = Date.now();
   const results: PatternTestResult[] = [];
   for (let caseIndex = 0; caseIndex < testCases.length; caseIndex++) {

@@ -18,13 +18,20 @@ export default defineConfig({
     // here already use; jsdom is used only where a test needs jsdom's specific
     // behaviour (see tests/page-inventory.test.ts for why).
     pool: "forks",
-    // jsdom's boot is slow enough that, under a fully parallel run on a loaded
-    // machine, one worker could miss Vitest's internal 60s start deadline and
-    // take the whole suite down with "Timeout waiting for worker to respond".
-    // This only governs how many files boot at once.
-    maxWorkers: 4,
+    // Two workers, measured 2026-12-11 on a 1.5-shared-CPU VM (which reports
+    // 4 CPUs, so parallelism detection cannot see the real budget): with 4
+    // workers the suite took 118.8s and the CPU-heaviest test (10,000-node
+    // windowed scan) took 26.9s of its 45s timeout under contention, after
+    // timing out at 52.8s before the duplicate-geometry fix; with 2 workers
+    // the suite took 117.7s (no slower — the extra workers only timesliced
+    // the same CPU) and that test took 12.7s. Oversubscription also starves
+    // wall-clock budgets inside the product (e.g. the 50ms pattern-test
+    // budget) and jsdom worker boot, which previously risked Vitest's 60s
+    // "Timeout waiting for worker to respond". Fewer, fatter time slices
+    // keep per-test wall time close to isolated time on loaded machines.
+    maxWorkers: 2,
     forks: {
-      maxForks: 4,
+      maxForks: 2,
     },
     testTimeout: 20000,
   },

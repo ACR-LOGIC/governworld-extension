@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { detect } from "../src/content/detect.js";
 import { normalizeUnicodeWithMapping, mapNormalizedToOriginalOffset } from "../src/content/normalization/unicode.js";
 import { isSafeRegex, testPattern } from "../src/shared/wizardAnalyzer.js";
-import { runCustomPatterns } from "../src/content/detect.js";
+import { runCustomPatterns, runCustomPatternsWithStatus } from "../src/content/detect.js";
 
 describe("Adversarial Unicode & Astral Surrogate Stress Tests", () => {
   it("tests emoji + Plane 1 math digits SSN (exposes offset truncation bug)", () => {
@@ -177,13 +177,21 @@ describe("Adversarial ReDoS Stress Tests", () => {
   });
 
   it("returns a result for every case within the time budget", () => {
-    // A safe pattern on simple input should evaluate every case well within
-    // the 50ms budget on any machine. Asserting result count (not timing)
-    // keeps this deterministic across fast and slow CI runners.
+    // The product default budget is 50ms of wall clock for the whole batch.
+    // Asserting every case matched under that default races the scheduler:
+    // isolated this batch takes ~6ms, but under full-suite load on a shared
+    // CPU the process can be descheduled past 50ms and the remaining cases
+    // correctly report unmatched (budget expiry), flaking the suite.
+    // Inject a generous budget to assert matching behaviour deterministically,
+    // and assert budget expiry itself with a zero budget.
     const manyCases = Array.from({ length: 5000 }, (_, i) => `Case test number ${i} with 123456 and padding`);
-    const results = testPattern("\\d+", "g", manyCases);
+    const results = testPattern("\\d+", "g", manyCases, { timeBudgetMs: 60_000 });
     expect(results).toHaveLength(manyCases.length);
     expect(results.every((r) => r.matched)).toBe(true);
+
+    const expired = testPattern("\\d+", "g", manyCases, { timeBudgetMs: 0 });
+    expect(expired).toHaveLength(manyCases.length);
+    expect(expired.every((r) => !r.matched && r.matchCount === 0)).toBe(true);
   });
 
   it("rejects an unsafe pattern immediately without evaluating cases", () => {
@@ -223,9 +231,17 @@ describe("Adversarial ReDoS Stress Tests", () => {
       contributionStatus: "local_only" as const,
     }));
     const longText = "TOKEN1-1234 other text ".repeat(1000);
-    const start = Date.now();
-    const results = runCustomPatterns(longText, patterns);
-    const elapsed = Date.now() - start;
-    expect(elapsed).toBeLessThan(200);
+    // Deterministic budget assertions instead of a wall-clock elapsed check,
+    // which flakes when the process is descheduled under full-suite load:
+    // a generous budget scans fully and finds the tokens; a zero budget
+    // stops immediately and honestly reports a partial scan.
+    const full = runCustomPatternsWithStatus(longText, patterns, { budgetMs: 60_000 });
+    expect(full.partiallyScanned).toBe(false);
+    expect(full.matches.length).toBeGreaterThan(0);
+    expect(full.matches.every((m) => m.value === "TOKEN1-1234")).toBe(true);
+
+    const expired = runCustomPatternsWithStatus(longText, patterns, { budgetMs: 0 });
+    expect(expired.partiallyScanned).toBe(true);
+    expect(expired.matches).toEqual([]);
   });
 });
