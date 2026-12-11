@@ -96,6 +96,26 @@ export interface DocSession {
 }
 
 const sessions = new Map<string, DocSession>();
+/**
+ * Sandbox lock (partial #8): a session rebuilt after the worker was recycled
+ * (its idle timeout), or left idle past the limit, is locked until the user
+ * explicitly resumes it from the resume/delete/export popup. Locking never
+ * deletes anything; it only refuses redaction/export work while locked.
+ */
+export const STAGED_SANDBOX_IDLE_LOCK_MS = 30 * 60 * 1000;
+const lockedDocIds = new Set<string>();
+export function isSessionLocked(docId: string): boolean {
+  return lockedDocIds.has(docId);
+}
+export function lockSession(docId: string): void {
+  if (sessions.has(docId)) lockedDocIds.add(docId);
+}
+export function lockAllSessions(): void {
+  for (const docId of sessions.keys()) lockedDocIds.add(docId);
+}
+export function unlockSession(docId: string): boolean {
+  return lockedDocIds.delete(docId);
+}
 const inFlightFileKeys = new Set<string>();
 const cancelledFileKeys = new Set<string>();
 let lastDocId: string | null = null;
@@ -142,11 +162,25 @@ export async function deleteFile(fileKey: string): Promise<void> {
  * file replacing the old one) call it directly.
  */
 export async function clearAllFiles(): Promise<void> {
-  await docClearFiles();
+  // A waiting redacted copy outranks lifecycle housekeeping (A5): the session
+  // marker is gone after a browser restart, but the durable copy and its
+  // original must survive until the download is confirmed or discarded.
+  const pending = await loadPendingRedactedDownloads().catch(() => []);
+  const pendingRoots = new Set(pending.map((d) => d.fileKey).filter(Boolean));
+  if (pendingRoots.size > 0) {
+    const keys = await docListKeys().catch(() => [] as string[]);
+    const roots = new Set(keys.map((k) => k.split("::")[0] || k));
+    for (const root of roots) {
+      if (!pendingRoots.has(root)) await docDeleteByPrefix(root).catch(() => 0);
+    }
+  } else {
+    await docClearFiles();
+  }
   await chrome.storage.session.remove(LAST_DOC_KEY);
   await clearStagedMarker();
   forgetPersistedSession();
   sessions.clear();
+  lockedDocIds.clear();
   lastDocId = null;
 }
 
@@ -178,6 +212,8 @@ interface PersistedSession {
   pageLimit?: number;
   /** Absent in a record from a build before the character cap was disclosed. */
   truncated?: boolean;
+  /** Last activity, for the sandbox idle lock. Absent in older records. */
+  lastActivityAt?: number;
 }
 
 /** Record enough to rebuild the session after the worker is recycled. */
@@ -195,6 +231,7 @@ function persistSession(session: DocSession): void {
     totalPages: session.totalPages,
     pageLimit: session.pageLimit,
     truncated: session.truncated,
+    lastActivityAt: Date.now(),
   };
   void chrome.storage.session.set({ [LAST_SESSION_KEY]: record }).catch(() => undefined);
 }
@@ -268,6 +305,9 @@ export async function restoreLastSession(): Promise<DocSession | null> {
   };
   sessions.set(session.docId, session);
   setLastDocId(session.docId);
+  // Rebuilt after a worker recycle/idle timeout: locked until the user
+  // resumes it explicitly (partial #8). Nothing is deleted by locking.
+  lockedDocIds.add(session.docId);
   return session;
 }
 
@@ -279,9 +319,14 @@ export async function clearSession(docId?: string, fileKey?: string): Promise<vo
   const targetFileKey = session?.fileKey ?? fileKey;
   const targetDocId = session?.docId ?? docId;
 
-  if (targetDocId) sessions.delete(targetDocId);
+  if (targetDocId) {
+    sessions.delete(targetDocId);
+    lockedDocIds.delete(targetDocId);
+  }
   if (targetFileKey) {
-    await docDeleteByPrefix(targetFileKey).catch(() => undefined);
+    // Keep any waiting redacted copy: clearing the staged original must not
+    // retire a copy whose download is not yet confirmed (A5).
+    await docDeleteByPrefix(targetFileKey, { keepRedacted: true }).catch(() => undefined);
   }
   const persisted = await chrome.storage.session.get([LAST_DOC_KEY, LAST_SESSION_KEY]).catch(() => ({} as Record<string, unknown>));
   // eslint-disable-next-line security/detect-object-injection
@@ -317,7 +362,7 @@ export async function cancelDocument(docId?: string, fileKey?: string): Promise<
   }
   await clearSession(docId, targetKey);
   if (targetKey) {
-    await docDeleteByPrefix(targetKey).catch(() => undefined);
+    await docDeleteByPrefix(targetKey, { keepRedacted: true }).catch(() => undefined);
   }
 }
 
@@ -374,7 +419,11 @@ export async function purgeOrphanedStagedKeys(): Promise<number> {
  * documents (popup previews, redaction outputs) are meant to be short-lived;
  * this bounds how long they can linger in IndexedDB after cleanup fails.
  */
-/** Unclaimed local document jobs expire after 24 hours. */
+/**
+ * Unclaimed staged jobs (no live session, no waiting redacted copy) expire
+ * after 24 hours. A root with an un-downloaded redacted copy is live by
+ * definition and is never TTL-deleted (A5 retention).
+ */
 export const STAGED_DOCUMENT_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface ExpiredDocumentPurgeResult {
@@ -401,7 +450,14 @@ export async function purgeExpiredDocuments(
   } catch {
     return { roots: [], deletedKeys: 0, failures: ["Could not list expired document records."] };
   }
-  const liveRoots = await collectLiveStagedRoots().catch(() => new Set<string>());
+  let liveRoots: Set<string>;
+  try {
+    liveRoots = await collectLiveStagedRoots();
+  } catch {
+    // Fail closed: if we cannot prove a root has no waiting redacted copy,
+    // delete nothing this sweep.
+    return { roots: [], deletedKeys: 0, failures: ["Could not verify live staged documents; expiry skipped."] };
+  }
   const expired = roots.filter((root) => root.length > 0 && !liveRoots.has(root));
 
   const deletedRoots: string[] = [];
@@ -456,12 +512,21 @@ export async function purgeStagedData(options?: {
 }): Promise<PurgeStagedDataResult> {
   const includeIdle = options?.includeIdleSession !== false;
   const before = await docGetStagedStats().catch(() => ({ keyCount: 0, totalBytes: 0, byPrefix: {} }));
-  const protectedRoots = includeIdle ? new Set(inFlightFileKeys) : await collectLiveStagedRoots();
+  // Waiting redacted copies are protected from every purge, including the
+  // manual full purge: Discard on the waiting banner is the only way to
+  // delete one before its download is confirmed (A5).
+  const pendingRoots = new Set(
+    (await loadPendingRedactedDownloads().catch(() => [])).map((d) => d.fileKey).filter(Boolean)
+  );
+  const protectedRoots = includeIdle
+    ? new Set([...inFlightFileKeys, ...pendingRoots])
+    : await collectLiveStagedRoots();
 
   if (includeIdle) {
     for (const [docId, s] of [...sessions.entries()]) {
       if (!protectedRoots.has(s.fileKey)) {
         sessions.delete(docId);
+        lockedDocIds.delete(docId);
       }
     }
     if (inFlightFileKeys.size === 0) {
@@ -609,7 +674,7 @@ export async function previewDocument(
       throw new DocumentCancelledError();
     }
   } catch (error) {
-    await docDeleteByPrefix(fileKey).catch(() => undefined);
+    await docDeleteByPrefix(fileKey, { keepRedacted: true }).catch(() => undefined);
     await clearStagedMarker().catch(() => undefined);
     throw error;
   } finally {
@@ -617,7 +682,7 @@ export async function previewDocument(
   }
   if (cancelledFileKeys.has(fileKey)) {
     cancelledFileKeys.delete(fileKey);
-    await docDeleteByPrefix(fileKey).catch(() => undefined);
+    await docDeleteByPrefix(fileKey, { keepRedacted: true }).catch(() => undefined);
     await clearStagedMarker().catch(() => undefined);
     throw new DocumentCancelledError();
   }
@@ -835,6 +900,9 @@ export async function redactDocument(
   const session = sessions.get(docId);
   if (!session || session.fileKey !== fileKey || session.kind !== kind || session.name !== name) {
     throw new Error("This document is no longer loaded. Please re-open it.");
+  }
+  if (lockedDocIds.has(docId)) {
+    throw new Error("This staged document is locked. Resume it first, then redact.");
   }
   // Require the original document bytes: if they changed since the preview,
   // the boxes describe a different file and redacting now would paint them
