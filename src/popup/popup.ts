@@ -89,6 +89,8 @@ import {
   deleteCustomNameProfile,
   ensureDefaultCustomNameProfile,
   loadCustomNameProfiles,
+  resolveDocumentProfilePromptChoice,
+  selectableProfilesForDocumentPrompt,
   upsertCustomNameProfile,
   type CustomNameProfile,
   type ProfileRunMode,
@@ -2551,6 +2553,76 @@ function getSelectedProfileIdsFromBar(): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Answer to the document-open profile prompt (V6), consumed by the next
+ * startPreview. Null means no prompt answer is pending and the profile bar
+ * selection applies, exactly as before the prompt existed.
+ */
+let docProfilePromptChoice: string[] | null = null;
+
+/**
+ * Ask which saved profile applies to the document just opened, then continue
+ * to the scan. Only profiles set to run "only if selected" are offered —
+ * they are the ones that otherwise stay invisible in the Document tab (the
+ * only selector was the profile bar on the Protection tab). When no such
+ * profile exists there is no choice to make, so the scan starts at once.
+ * Dismissing (button or Escape) never blocks: the scan proceeds with the
+ * current profile-bar selection. "No profile" is an explicit empty choice.
+ */
+async function promptForDocumentProfile(continuation: () => void): Promise<void> {
+  let selectable: CustomNameProfile[] = [];
+  try {
+    selectable = selectableProfilesForDocumentPrompt(await loadCustomNameProfiles());
+  } catch {
+    selectable = [];
+  }
+  const dialog = document.getElementById("doc-profile-prompt-dialog") as HTMLDialogElement | null;
+  const options = document.getElementById("doc-profile-prompt-options");
+  if (selectable.length === 0 || !dialog || !options || dialog.open) {
+    continuation();
+    return;
+  }
+  const selectableIds = selectable.map((p) => p.id);
+  const fallbackIds = getSelectedProfileIdsFromBar();
+  options.replaceChildren();
+  for (const profile of selectable) {
+    const label = document.createElement("label");
+    label.className = "selected-profile-chip";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = profile.id;
+    cb.checked = fallbackIds.includes(profile.id);
+    const span = document.createElement("span");
+    span.textContent = t(currentLang, "doc_profile_prompt_include", { name: profile.name });
+    label.append(cb, span);
+    options.appendChild(label);
+  }
+  let answered = false;
+  const answer = (choice: string[] | null): void => {
+    if (answered) return;
+    answered = true;
+    docProfilePromptChoice = resolveDocumentProfilePromptChoice(choice, selectableIds, fallbackIds);
+    if (dialog.open) dialog.close();
+    continuation();
+  };
+  const useBtn = document.getElementById("doc-profile-prompt-use-btn") as HTMLButtonElement | null;
+  const noneBtn = document.getElementById("doc-profile-prompt-none-btn") as HTMLButtonElement | null;
+  const dismissBtn = document.getElementById("doc-profile-prompt-dismiss-btn") as HTMLButtonElement | null;
+  if (useBtn) {
+    useBtn.onclick = () =>
+      answer(
+        [...options.querySelectorAll<HTMLInputElement>("input[type='checkbox']:checked")].map(
+          (el) => el.value
+        )
+      );
+  }
+  if (noneBtn) noneBtn.onclick = () => answer([]);
+  if (dismissBtn) dismissBtn.onclick = () => answer(null);
+  dialog.oncancel = () => answer(null);
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
 /** Scan one window of the staged document. */
 let documentChunkModeSetting: Settings["documentChunkMode"] = 20;
 
@@ -2570,7 +2642,8 @@ function startPreview(pageOffset: number, totalPages?: number): void {
   beginDocSession({ fileKey, name, mimeType, kind, degraded });
   const reqId = requestId();
   activeDocRequestId = reqId;
-  const selectedProfileIds = getSelectedProfileIdsFromBar();
+  const selectedProfileIds = docProfilePromptChoice ?? getSelectedProfileIdsFromBar();
+  docProfilePromptChoice = null;
   void sendDocMessage({
     type: "POPUP_DOC_PREVIEW",
     requestId: reqId,
@@ -7680,12 +7753,17 @@ export async function initPopup(): Promise<void> {
       // rather than silently dropping everything past the cap.
       hideDocProgress();
       const total = message.totalPages;
-      if (total <= MAX_DOC_PAGES) {
-        startPreview(0, total);
-      } else if (pendingCountFile) {
-        windowTotalPages = total;
-        openWindowDialog(total, 1);
-      }
+      // V6: before the first scan of an opened document, ask which saved
+      // profile applies. The answer (or a dismiss) drives the scan below;
+      // with no selectable profile this continues immediately.
+      void promptForDocumentProfile(() => {
+        if (total <= MAX_DOC_PAGES) {
+          startPreview(0, total);
+        } else if (pendingCountFile) {
+          windowTotalPages = total;
+          openWindowDialog(total, 1);
+        }
+      });
       return;
     }
     if (message.type === "POPUP_DOC_CAPTURE_READY") {
