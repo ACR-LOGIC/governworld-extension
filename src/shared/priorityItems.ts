@@ -153,25 +153,29 @@ export function detectPriorityItems(text: string, items: readonly PriorityItem[]
 export type PriorityMatch = RawMatch & { priorityItemId: string; priorityAction: PriorityAction };
 
 /**
- * Merge Priority Item hits into detector matches without ever shrinking
- * coverage. A mask-action hit replaces every match it overlaps with the
- * union span: the labelled-account failure was a base detector matching only
- * a sub-span (e.g. the last four digits) and the full priority value then
- * being discarded for overlapping it, leaving the rest visible. A
- * review-action hit is added unless existing matches already cover it
- * completely, so the review choice is preserved without duplicating a span
- * that is already protected.
+ * Merge user-entry hits (Priority Items, custom name profiles/watchlists)
+ * into detector matches without ever shrinking coverage, and without ever
+ * stacking a second finding/mask over a span another finding already
+ * covers: one occurrence, one reviewable finding, one mask — deselecting
+ * that finding removes the mask over the occurrence, and counts never
+ * double-count an overlap. A mask-action hit replaces every match it
+ * overlaps with the union span: the labelled-account failure was a base
+ * detector matching only a sub-span (e.g. the last four digits) and the
+ * full priority value then being discarded for overlapping it, leaving the
+ * rest visible. A review-action hit is added unless existing matches
+ * already cover it completely, so the review choice is preserved without
+ * duplicating a span that is already protected.
  */
-export function mergePriorityMatches<T extends RawMatch>(
+export function mergeUserEntryMatches<T extends RawMatch, H extends RawMatch & { action: "mask" | "review" }>(
   text: string,
   base: readonly T[],
-  hits: readonly PriorityMatch[]
-): Array<T | PriorityMatch> {
-  const merged: Array<T | PriorityMatch> = [...base];
+  hits: readonly H[]
+): Array<T | H> {
+  const merged: Array<T | H> = [...base];
   const ordered = [...hits].sort((a, b) => (b.end - b.start) - (a.end - a.start));
   for (const hit of ordered) {
     const overlapping = merged.filter((m) => hit.start < m.end && hit.end > m.start);
-    if (hit.priorityAction === "review") {
+    if (hit.action === "review") {
       const covered =
         overlapping.length > 0 &&
         overlapping.some((m) => m.start <= hit.start && m.end >= hit.end);
@@ -191,4 +195,16 @@ export function mergePriorityMatches<T extends RawMatch>(
     });
   }
   return merged.sort((a, b) => a.start - b.start || b.end - a.end);
+}
+
+export function mergePriorityMatches<T extends RawMatch>(
+  text: string,
+  base: readonly T[],
+  hits: readonly PriorityMatch[]
+): Array<T | PriorityMatch> {
+  return mergeUserEntryMatches(
+    text,
+    base,
+    hits.map((hit) => ({ ...hit, action: hit.priorityAction }))
+  );
 }
