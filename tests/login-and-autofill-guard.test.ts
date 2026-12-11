@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AUTOFILL_ANIMATION_NAME,
   LOGIN_ALLOWANCE_STORAGE_KEY,
@@ -8,6 +11,14 @@ import {
   classifyLoginForm,
   initPasteGuard,
 } from "../src/content/pasteGuard.js";
+import {
+  LOGIN_MODE_BADGE_TEXT,
+  LOGIN_MODE_INDICATOR_TEXT,
+  loginModeSessionKey,
+} from "../src/shared/loginMode.js";
+import { UI_TRANSLATIONS, SUPPORTED_LANGUAGES } from "../src/shared/i18n.js";
+
+const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("Items 3 & 7: Login-aware input guard & three-layer autofill detection", () => {
   let localStore: Record<string, unknown>;
@@ -134,6 +145,10 @@ describe("Items 3 & 7: Login-aware input guard & three-layer autofill detection"
     expect(document.getElementById("__governworld-paste-guard-host")).toBeNull();
     // Visible inline indicator & badge notification
     expect(document.getElementById(LOGIN_INDICATOR_HOST_ID)).not.toBeNull();
+    // B2: the visible indicator states the allowance in plain language.
+    expect(document.getElementById(LOGIN_INDICATOR_HOST_ID)?.getAttribute("aria-label")).toBe(
+      "Sign-in page — your email is allowed here. Other sensitive data is still blocked."
+    );
     expect(sentMessages.some((m) => m.type === "CONTENT_LOGIN_MODE_STATE" && m.active === true)).toBe(true);
 
     // Wait a tick for local audit write; verify email value is NEVER stored
@@ -221,5 +236,38 @@ describe("Items 3 & 7: Login-aware input guard & three-layer autofill detection"
     notes.dispatchEvent(new Event("input", { bubbles: true }));
 
     expect(document.getElementById("__governworld-paste-guard-host")).not.toBeNull();
+  });
+});
+
+describe("B2: login-aware badge and popup banner", () => {
+  it("badge is a check mark with the plain sentence as title/banner, never \"LOG\"", () => {
+    expect(LOGIN_MODE_BADGE_TEXT).toBe("✓");
+    expect(LOGIN_MODE_INDICATOR_TEXT).toContain("your email is allowed here");
+    expect(loginModeSessionKey(42)).toBe("loginMode:42");
+
+    const sw = readFileSync(join(extRoot, "src/service-worker/index.ts"), "utf8");
+    expect(sw).not.toContain('text: "LOG"');
+    expect(sw).toContain("LOGIN_MODE_BADGE_TEXT");
+    expect(sw).toContain('t(settings?.language ?? "en", "login_mode_indicator")');
+    expect(sw).toContain("chrome.action?.setTitle");
+    expect(sw).toContain("loginModeSessionKey(tabId)");
+
+    for (const page of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
+      const html = readFileSync(join(extRoot, page), "utf8");
+      expect(html, page).toContain('id="login-mode-banner"');
+      expect(html, page).toContain(
+        "Sign-in page — your email is allowed here. Other sensitive data is still blocked."
+      );
+    }
+    const popup = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
+    expect(popup).toContain("refreshLoginModeBanner");
+    expect(popup).toContain("loginModeSessionKey(initialTab.id)");
+  });
+
+  it("login indicator string exists in every locale", () => {
+    for (const { code } of SUPPORTED_LANGUAGES) {
+      expect(UI_TRANSLATIONS[code].login_mode_indicator, code).toBeTruthy();
+    }
+    expect(UI_TRANSLATIONS.en.login_mode_indicator).toBe(LOGIN_MODE_INDICATOR_TEXT);
   });
 });
