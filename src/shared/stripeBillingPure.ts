@@ -1,3 +1,11 @@
+// Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
+/**
+ * Stripe billing plan catalog and parsing helpers.
+ * Moved from supabase/functions/_shared/stripeBillingPure.ts so the extension
+ * test suite can import it without the supabase/ folder being tracked in the public repo.
+ * Pure functions: no Deno, no network, no secrets.
+ */
+
 export type BillingTier = "free" | "starter" | "growth" | "enterprise";
 export type PaidPlanId = "starter" | "growth" | "enterprise";
 export type OrgSubscriptionStatus =

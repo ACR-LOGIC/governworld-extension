@@ -26,7 +26,7 @@ import {
   mapStripeSubscriptionStatus,
   resolveSafeBillingReturnUrl,
   sanitizeHostedInvoiceUrl,
-} from "../supabase/functions/_shared/stripeBillingPure.js";
+} from "../src/shared/stripeBillingPure.js";
 // @ts-expect-error untyped ESM script imported purely for payload contract verification
 import { buildPortalConfigurationPayload, buildWebhookEndpointPayload, CATALOG_TIERS, encodeStripeFormBody, resolveProvisionCatalog, STRIPE_WEBHOOK_EVENTS } from "../scripts/provision-stripe-billing.mjs";
 
@@ -285,22 +285,6 @@ describe("Stripe Live Provisioning Script & Migration 5 SQL Contracts", () => {
     }
   });
 
-  it("enforces RLS, search_path hardening, idempotency, and 402/410 parity in Migration 5 SQL", () => {
-    const sql = readFileSync(
-      join(ROOT, "supabase/migrations/20261204000100_stripe_billing_subscriptions_and_idempotency.sql"),
-      "utf8",
-    );
-    expect(sql).toMatch(/CREATE TABLE IF NOT EXISTS internal\.stripe_webhook_events/i);
-    expect(sql).toMatch(/ENABLE ROW LEVEL SECURITY/i);
-    expect(sql).toMatch(/FORCE ROW LEVEL SECURITY/i);
-    expect(sql).toMatch(/ON CONFLICT \(event_id\) DO NOTHING/i);
-    expect(sql).toMatch(/internal\.is_org_subscription_lapsed/i);
-    expect(sql).toMatch(/SET search_path = ''/i);
-    expect(sql).toMatch(/paid_seat_count = v_next_seats/);
-    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION internal\.deliver_policy_for_seat/i);
-    expect(sql).toMatch(/'http_status',\s*402/);
-    expect(sql).toMatch(/'http_status',\s*410/);
-  });
 });
 
 describe("Service Worker Checkout Return URLs & Billing Portal Flow", () => {

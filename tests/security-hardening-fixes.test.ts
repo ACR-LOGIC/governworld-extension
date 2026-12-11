@@ -50,7 +50,7 @@ interface PolicySignerModule {
 
 async function loadPolicySignerModule(): Promise<PolicySignerModule> {
   const result = await esbuildBuild({
-    entryPoints: [join(process.cwd(), "supabase/functions/_shared/policySigner.ts")],
+    entryPoints: [join(process.cwd(), "src/shared/supabasePolicySigner.ts")],
     bundle: true,
     format: "cjs",
     platform: "neutral",
@@ -387,6 +387,8 @@ describe("PolicySigner & ManagedPolicy Hardening Fixes", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    delete process.env.GW_POLICY_SIGNING_PRIVATE_KEY_JWK;
+    delete process.env.GW_POLICY_SIGNING_KEY_ID;
   });
 
   it("enforces rule count caps, pattern length limits, regex syntax, and nested/adjacent quantifier rejection", () => {
@@ -444,15 +446,8 @@ describe("PolicySigner & ManagedPolicy Hardening Fixes", () => {
     const privateJwk = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
     const publicJwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
 
-    vi.stubGlobal("Deno", {
-      env: {
-        get: (name: string) => {
-          if (name === "GW_POLICY_SIGNING_PRIVATE_KEY_JWK") return JSON.stringify(privateJwk);
-          if (name === "GW_POLICY_SIGNING_KEY_ID") return "v2";
-          return undefined;
-        },
-      },
-    });
+    process.env.GW_POLICY_SIGNING_PRIVATE_KEY_JWK = JSON.stringify(privateJwk);
+    process.env.GW_POLICY_SIGNING_KEY_ID = "v2";
 
     const signed = await buildAndSignManagedPolicyEnvelope({
       policy: {

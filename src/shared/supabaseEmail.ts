@@ -1,6 +1,15 @@
+// Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
+/**
+ * Resend email delivery for Supabase Edge Functions (pairing tokens, admin grants).
+ * Moved from supabase/functions/_shared/email.ts so the extension test suite
+ * can import it without the supabase/ folder being tracked in the public repo.
+ * The extension calls the deployed Supabase functions over HTTPS at runtime;
+ * this module is test-only fixture/logic, not part of the extension bundle.
+ */
+
 export function isEmailDeliveryConfigured(): boolean {
-  const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
-  const from = Deno.env.get("GW_GRANT_EMAIL_FROM")?.trim();
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.GW_GRANT_EMAIL_FROM?.trim();
   return Boolean(apiKey && apiKey.length > 0 && from && from.length > 0);
 }
 
@@ -11,8 +20,8 @@ export async function sendAdminGrantEmail(params: {
   tempPassword: string;
   expiresAt: string;
 }): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
-  const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
-  const from = Deno.env.get("GW_GRANT_EMAIL_FROM")?.trim();
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.GW_GRANT_EMAIL_FROM?.trim();
 
   if (!apiKey || !from) {
     return {
@@ -33,10 +42,6 @@ export async function sendAdminGrantEmail(params: {
   ].join("\n");
 
   try {
-    // 10s cap: a slow provider must fail into the caller's rollback branch
-    // (admin-grant-manage deletes the grant on email failure) instead of
-    // hanging the request until Supabase kills it. Same pattern as the
-    // service worker's fetchWithTimeout (AbortSignal.timeout).
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       signal: AbortSignal.timeout(10_000),
@@ -76,8 +81,8 @@ export async function sendPairingTokenEmail(params: {
   code: string;
   expiresAt: string;
 }): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
-  const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
-  const from = Deno.env.get("GW_GRANT_EMAIL_FROM")?.trim();
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.GW_GRANT_EMAIL_FROM?.trim();
 
   if (!apiKey || !from) {
     return {
@@ -98,9 +103,6 @@ export async function sendPairingTokenEmail(params: {
   ].join("\n");
 
   try {
-    // 10s cap, same reason as sendAdminGrantEmail above: a hanging provider
-    // must fail fast so the caller can report email_delivered: false instead
-    // of leaving the admin with no pairing code back.
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       signal: AbortSignal.timeout(10_000),

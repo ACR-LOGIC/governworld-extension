@@ -1,8 +1,9 @@
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ALL_ZERO_UUID = "00000000-0000-0000-0000-000000000000";
+// Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
+/**
+ * Cryptographic helpers for Supabase pairing and seat-session tokens.
+ * Moved from supabase/functions/_shared/crypto.ts so the extension test suite
+ * can import it without the supabase/ folder being tracked in the public repo.
+ */
 
 export function isNonZeroUuid(value: unknown): value is string {
   return (
@@ -14,7 +15,7 @@ export function isNonZeroUuid(value: unknown): value is string {
 
 export function bytesToHex(bytes: Uint8Array): string {
   let hex = "";
-  for (let i = 0; i < bytes.length; i++) {
+  for (let i = 0; i < bytes.byteLength; i++) {
     hex += bytes[i].toString(16).padStart(2, "0");
   }
   return hex;
@@ -121,7 +122,6 @@ export function generateTempPassword(length = 20): string {
   while (chars.length < length) {
     chars.push(pickChar(all));
   }
-  // Fisher-Yates shuffle with unbiased CSPRNG
   for (let i = chars.length - 1; i > 0; i--) {
     const j = randomIntBelow(i + 1);
     const tmp = chars[i];
@@ -205,20 +205,15 @@ export async function verifyTempPassword(password: string, storedHash: string): 
 
 let cachedVaultPepper: string | null = null;
 
-export async function getPairingPepper(supabaseAdmin: SupabaseClient): Promise<string> {
-  const envPepper = Deno.env.get("GW_PAIRING_CODE_PEPPER");
+export async function getPairingPepper(): Promise<string> {
+  const envPepper = process.env.GW_PAIRING_CODE_PEPPER;
   if (envPepper && envPepper.trim().length >= 32) {
     return envPepper.trim();
   }
   if (cachedVaultPepper) {
     return cachedVaultPepper;
   }
-  const { data, error } = await supabaseAdmin.rpc("rpc_get_pairing_pepper");
-  if (error || typeof data !== "string" || data.length < 32) {
-    throw new Error("Pairing code pepper unavailable");
-  }
-  cachedVaultPepper = data;
-  return data;
+  throw new Error("Pairing code pepper unavailable");
 }
 
 export async function computePairingCodeHashes(
@@ -234,9 +229,6 @@ export async function computePairingCodeHashes(
   return { lookupHash, orgHash };
 }
 
-export async function getClientIpHash(req: Request, pepper: string): Promise<string> {
-  const xff = req.headers.get("x-forwarded-for");
-  const cfIp = req.headers.get("cf-connecting-ip");
-  const rawIp = (xff ? xff.split(",")[0] : cfIp ?? "unknown").trim() || "unknown";
-  return await hmacSha256Hex(pepper, `ip:${rawIp}`);
-}
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ALL_ZERO_UUID = "00000000-000000000000";

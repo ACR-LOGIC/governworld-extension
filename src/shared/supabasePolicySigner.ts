@@ -1,4 +1,12 @@
-import { bytesToBase64, sha256Hex } from "./crypto.ts";
+// Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
+/**
+ * Managed policy signing and validation for Supabase Edge Functions.
+ * Moved from supabase/functions/_shared/policySigner.ts so the extension test
+ * suite can import it without the supabase/ folder being tracked in the public repo.
+ * This is byte-exact with the versions ported from src/shared/managedPolicy.ts.
+ */
+
+import { bytesToBase64, sha256Hex } from "./supabaseCrypto.js";
 
 export const ALL_CATEGORIES = [
   "email",
@@ -237,6 +245,7 @@ function hasNestedOrRiskyQuantifier(source: string): boolean {
     const braceRepeat = ch === "{" ? /^\{\d+(?:,\d*)?\}/.exec(source.slice(i)) : null;
     const isRepeat = ch === "+" || ch === "*" || Boolean(braceRepeat);
     const isQuestion = ch === "?";
+
     if (isRepeat) {
       if (prevWasQuantifier) return true;
       prevWasQuantifier = true;
@@ -246,7 +255,6 @@ function hasNestedOrRiskyQuantifier(source: string): boolean {
       continue;
     }
     if (isQuestion) {
-      // Allow single lazy modifier (e.g. a+?, a*?, a{1,3}?), reject a??+
       continue;
     }
     prevWasQuantifier = false;
@@ -272,7 +280,6 @@ function validateRule(raw: unknown, idx: number): PolicyRule {
     );
   }
   try {
-    // eslint-disable-next-line security/detect-non-literal-regexp
     new RegExp(r.pattern);
   } catch {
     throw new PolicyBodyValidationError(`rules[${idx}].pattern is not a valid regular expression`);
@@ -449,7 +456,7 @@ let cachedSigningKey: CryptoKey | null = null;
 let cachedKeyRaw = "";
 
 async function getEd25519SigningKey(): Promise<CryptoKey> {
-  const raw = Deno.env.get("GW_POLICY_SIGNING_PRIVATE_KEY_JWK");
+  const raw = process.env.GW_POLICY_SIGNING_PRIVATE_KEY_JWK;
   if (!raw || raw.trim().length === 0) {
     throw new PolicySigningNotConfiguredError(
       "GW_POLICY_SIGNING_PRIVATE_KEY_JWK secret is not configured",
@@ -539,8 +546,7 @@ export async function buildAndSignManagedPolicyEnvelope(params: {
 
   const policyHash = await computeManagedPolicyContentHash(normalized.rules, effectiveSettings);
   const keyId =
-    (typeof Deno !== "undefined" ? Deno.env.get("GW_POLICY_SIGNING_KEY_ID")?.trim() : undefined) ||
-    "v1";
+    process.env.GW_POLICY_SIGNING_KEY_ID?.trim() || "v1";
 
   const unsignedEnvelope: Omit<ManagedPolicyEnvelope, "policy_signature" | "signature_algorithm"> = {
     policy_id: params.policy.id,

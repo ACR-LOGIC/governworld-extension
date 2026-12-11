@@ -58,7 +58,7 @@ repomix-output.xml
 repomix/output/
 .vercel
 .env*
-supabase/.temp
+supabase/
 
 # Internal agent / security docs — local only, never public.
 # Exceptions: files the build, tests, or store package read. They stay tracked.
@@ -88,3 +88,4 @@ docs/benchmarks/*
 docs/releases/*
 !docs/releases/RELEASE_EVIDENCE.md
 !docs/DEV-MODE-INSTALL.md
+supabase/
