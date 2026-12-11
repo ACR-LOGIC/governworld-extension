@@ -161,21 +161,20 @@ export async function deleteFile(fileKey: string): Promise<void> {
  * working on. Callers that mean "discard this now" (an explicit cancel, a new
  * file replacing the old one) call it directly.
  */
-export async function clearAllFiles(): Promise<void> {
-  // A waiting redacted copy outranks lifecycle housekeeping (A5): the session
-  // marker is gone after a browser restart, but the durable copy and its
-  // original must survive until the download is confirmed or discarded.
+async function preservePendingRoots(): Promise<boolean> {
   const pending = await loadPendingRedactedDownloads().catch(() => []);
   const pendingRoots = new Set(pending.map((d) => d.fileKey).filter(Boolean));
-  if (pendingRoots.size > 0) {
-    const keys = await docListKeys().catch(() => [] as string[]);
-    const roots = new Set(keys.map((k) => k.split("::")[0] || k));
-    for (const root of roots) {
-      if (!pendingRoots.has(root)) await docDeleteByPrefix(root).catch(() => 0);
-    }
-  } else {
-    await docClearFiles();
+  if (pendingRoots.size === 0) return false;
+  const keys = await docListKeys().catch(() => [] as string[]);
+  for (const root of new Set(keys.map((k) => k.split("::")[0] || k))) {
+    if (!pendingRoots.has(root)) await docDeleteByPrefix(root).catch(() => 0);
   }
+  return true;
+}
+
+export async function clearAllFiles(): Promise<void> {
+  // Waiting redacted copies outrank lifecycle housekeeping (A5).
+  if (!(await preservePendingRoots())) await docClearFiles();
   await chrome.storage.session.remove(LAST_DOC_KEY);
   await clearStagedMarker();
   forgetPersistedSession();
