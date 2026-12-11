@@ -36,6 +36,13 @@ live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
   window you preview (20/40/60/80 pages) is the window that is redacted
   and named in the output file, and a configured vault passcode can unlock
   the vault after a lock or fresh open.
+- **Priority Items guard pastes and submissions, and redact in full:**
+  while the vault is unlocked, the paste/submit guard checks Priority Items
+  like other sensitive findings (sanitize, paste unchanged, or cancel), and
+  locking or disabling them clears the guard's in-memory copy and says
+  plainly that they are not checked. In documents, a labelled Priority Item
+  value is covered in full even when a regular detector matches only part
+  of it, and account-style values match across space/dash/dot grouping.
 - **Redacted download flow tells the truth:** downloads use a real
   `…-redacted.pdf` filename, a waiting banner shows copies saved on this
   device until you download them, and a copy is kept until its download is

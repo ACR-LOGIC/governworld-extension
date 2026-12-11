@@ -6268,7 +6268,7 @@ export async function initPopup(): Promise<void> {
     if (!priorityVault?.unlocked) {
       const li = document.createElement("li");
       li.className = "footnote";
-      li.textContent = "Unlock the local vault to manage Priority Items.";
+      li.textContent = "Unlock the local vault to manage Priority Items. While locked, Priority Items are not checked.";
       priorityList.appendChild(li);
       return;
     }
@@ -6335,7 +6335,7 @@ export async function initPopup(): Promise<void> {
         else if (!(await vault.unlock(secret))) throw new Error("Unlock failed or the vault is temporarily locked.");
         await loadUnlockedPriorityItems();
         if (prioritySecretInput) prioritySecretInput.value = "";
-        setPriorityStatus("Priority Items vault unlocked locally.");
+        setPriorityStatus("Priority Items vault unlocked locally. The paste/submit guard, page scans, and documents now check Priority Items.");
       } catch (error) {
         setPriorityStatus(error instanceof Error ? error.message : "Could not unlock the local vault.", true);
       }
@@ -6363,7 +6363,7 @@ export async function initPopup(): Promise<void> {
       priorityItems = [];
       await syncPriorityItemsSession();
       resetPriorityForm();
-      setPriorityStatus("Priority Items vault locked.");
+      setPriorityStatus("Priority Items vault locked. Priority Items are not checked until you unlock again.");
       await renderPriorityItemsUi();
     })();
   });
@@ -6373,7 +6373,9 @@ export async function initPopup(): Promise<void> {
       const current = await loadSettings();
       await saveSettings({ ...current, priorityItemsEnabled: priorityEnabledToggle.checked });
       priorityEnabledToggle.setAttribute("aria-checked", priorityEnabledToggle.checked ? "true" : "false");
-      if (priorityEnabledToggle.checked && !priorityVault?.unlocked) setPriorityStatus("Unlock the vault before Priority Items can run.", true);
+      if (priorityEnabledToggle.checked && !priorityVault?.unlocked) setPriorityStatus("Unlock the vault before Priority Items can run. While locked, Priority Items are not checked.", true);
+      else if (!priorityEnabledToggle.checked) setPriorityStatus("Priority Items off. They are not checked in the paste/submit guard, page scans, or documents.");
+      else setPriorityStatus("Priority Items on. The paste/submit guard, page scans, and documents check them while the vault is unlocked.");
     })();
   });
 

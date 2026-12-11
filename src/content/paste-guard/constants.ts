@@ -45,6 +45,7 @@ export function getFindingDisplayName(category: FindingCategory, value?: string,
     if (norm === "medication" || norm === "prescription" || norm.startsWith("medication:")) return "Medication";
     if (norm === "medical_procedure") return "Medical Procedure";
     if (norm === "medical_term" || norm.startsWith("medical_abbrev:")) return "Medical Term";
+    if (norm === "priority_item") return "Priority Item";
   }
   if (category === "secrets" && value) {
     if (/^sk-ant-/.test(value)) return "Anthropic API Key";

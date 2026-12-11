@@ -71,6 +71,37 @@ function escaped(value: string): string {
 }
 
 /**
+ * A stored account-style value is a digit sequence, however the user grouped
+ * it ("1234 5678 9012", "1234-5678-9012", or ungrouped). Documents and pasted
+ * text group the same number differently, so matching must be over the digit
+ * sequence with optional single separators between digits — otherwise the
+ * same account slips past because a space became a dash. At least six digits
+ * are required so short numeric values keep literal matching.
+ */
+function digitSequencePattern(normalizedValue: string): string | null {
+  if (!/^\d[\d .\-]*\d$/.test(normalizedValue)) return null;
+  const digits = normalizedValue.replace(/\D/g, "");
+  if (digits.length < 6) return null;
+  return digits.split("").join("(?: ?[-.] ?| )?");
+}
+
+/** True when the character before/after a digit-sequence match continues the number. */
+function continuesDigitSequence(text: string, index: number, direction: -1 | 1): boolean {
+  const ch = text[index];
+  if (ch === undefined) return false;
+  if (/[\p{L}\p{M}\d_]/u.test(ch)) return true;
+  if (ch === " " || ch === "-" || ch === ".") {
+    // A separator only continues the number when a digit sits beyond it
+    // (allowing the spaced-dash shape "1234 - 5678").
+    let j = index + direction;
+    if (text[j] === " " && (ch === "-" || ch === ".")) j += direction;
+    const beyond = text[j];
+    return beyond !== undefined && /\d/.test(beyond);
+  }
+  return false;
+}
+
+/**
  * Deterministic local matching for user-owned values. The returned offsets are
  * in the original text, while matching is performed against normalized text.
  */
@@ -83,7 +114,8 @@ export function detectPriorityItems(text: string, items: readonly PriorityItem[]
     if (!item.enabled) continue;
     const normalizedValue = normalizeWithMap(item.value.trim()).value;
     if (normalizedValue.length < 2) continue;
-    const pattern = item.matchMode === "partial" ? escaped(normalizedValue) : `(?<![\\p{L}\\p{M}\\d_])${escaped(normalizedValue)}(?![\\p{L}\\p{M}\\d_])`;
+    const digitPattern = digitSequencePattern(normalizedValue);
+    const pattern = digitPattern ?? (item.matchMode === "partial" ? escaped(normalizedValue) : `(?<![\\p{L}\\p{M}\\d_])${escaped(normalizedValue)}(?![\\p{L}\\p{M}\\d_])`);
     // eslint-disable-next-line security/detect-non-literal-regexp
     const matcher = new RegExp(pattern, "gu");
     let match: RegExpExecArray | null;
@@ -91,7 +123,9 @@ export function detectPriorityItems(text: string, items: readonly PriorityItem[]
       const normalizedStart = match.index;
       const normalizedEnd = normalizedStart + match[0].length;
       if (item.matchMode === "partial" && match[0].length < 3) continue;
-      if (item.matchMode === "partial" && (!isBoundaryCharacter(normalizedText.value[normalizedStart - 1]) || !isBoundaryCharacter(normalizedText.value[normalizedEnd]))) continue;
+      if (digitPattern) {
+        if (continuesDigitSequence(normalizedText.value, normalizedStart - 1, -1) || continuesDigitSequence(normalizedText.value, normalizedEnd, 1)) continue;
+      } else if (item.matchMode === "partial" && (!isBoundaryCharacter(normalizedText.value[normalizedStart - 1]) || !isBoundaryCharacter(normalizedText.value[normalizedEnd]))) continue;
       const start = normalizedText.starts[normalizedStart];
       const end = normalizedText.ends[normalizedEnd - 1];
       const key = `${start}:${end}:${item.id}`;
@@ -115,3 +149,46 @@ export function detectPriorityItems(text: string, items: readonly PriorityItem[]
   return results;
 }
 
+
+export type PriorityMatch = RawMatch & { priorityItemId: string; priorityAction: PriorityAction };
+
+/**
+ * Merge Priority Item hits into detector matches without ever shrinking
+ * coverage. A mask-action hit replaces every match it overlaps with the
+ * union span: the labelled-account failure was a base detector matching only
+ * a sub-span (e.g. the last four digits) and the full priority value then
+ * being discarded for overlapping it, leaving the rest visible. A
+ * review-action hit is added unless existing matches already cover it
+ * completely, so the review choice is preserved without duplicating a span
+ * that is already protected.
+ */
+export function mergePriorityMatches<T extends RawMatch>(
+  text: string,
+  base: readonly T[],
+  hits: readonly PriorityMatch[]
+): Array<T | PriorityMatch> {
+  const merged: Array<T | PriorityMatch> = [...base];
+  const ordered = [...hits].sort((a, b) => (b.end - b.start) - (a.end - a.start));
+  for (const hit of ordered) {
+    const overlapping = merged.filter((m) => hit.start < m.end && hit.end > m.start);
+    if (hit.priorityAction === "review") {
+      const covered =
+        overlapping.length > 0 &&
+        overlapping.some((m) => m.start <= hit.start && m.end >= hit.end);
+      if (!covered) merged.push(hit);
+      continue;
+    }
+    const start = Math.min(hit.start, ...overlapping.map((m) => m.start));
+    const end = Math.max(hit.end, ...overlapping.map((m) => m.end));
+    for (const m of overlapping) merged.splice(merged.indexOf(m), 1);
+    merged.push({
+      ...hit,
+      start,
+      end,
+      value: text.slice(start, end),
+      confidence: Math.max(hit.confidence, ...overlapping.map((m) => m.confidence)),
+      reviewOnly: false,
+    });
+  }
+  return merged.sort((a, b) => a.start - b.start || b.end - a.end);
+}

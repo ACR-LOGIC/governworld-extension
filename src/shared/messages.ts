@@ -1064,6 +1064,10 @@ export function validateMessage(raw: unknown): ValidationResult {
     case "CONTENT_GET_MEDICAL_DICTIONARY": {
       return { ok: true, message: { type, requestId } };
     }
+    case "CONTENT_GET_PRIORITY_ITEMS_SESSION":
+    case "PRIORITY_ITEMS_SESSION_CHANGED": {
+      return { ok: true, message: { type, requestId } };
+    }
     case "CONTENT_LOGIN_MODE_STATE": {
       if (typeof raw.active !== "boolean") return { ok: false, error: "Invalid active" };
       return { ok: true, message: { type, requestId, active: raw.active } };

@@ -497,6 +497,10 @@ export type WorkerMessage =
   | { type: "CONTENT_ERROR"; requestId: string; sessionId: string; code: string; userMessage: string }
   | { type: "CONTENT_GET_NAME_DICTIONARIES"; requestId: string }
   | { type: "CONTENT_LOGIN_MODE_STATE"; requestId: string; active: boolean }
+  /** Paste/submit guard fetching the unlocked Priority Items session (content → SW). */
+  | { type: "CONTENT_GET_PRIORITY_ITEMS_SESSION"; requestId: string }
+  /** Value-free ping that the Priority Items session changed; guards re-fetch (SW → content). */
+  | { type: "PRIORITY_ITEMS_SESSION_CHANGED"; requestId: string }
   | { type: "CONTENT_GET_MEDICAL_DICTIONARY"; requestId: string }
   | { type: "CONTENT_GET_MEDICAL_PACKS"; requestId: string; clinicMode?: ClinicMode }
   | { type: "APPLY_MASKS"; requestId: string; sessionId: string; findingIds: string[] }
@@ -917,6 +921,8 @@ export const MESSAGE_TYPES = new Set<string>([
   "CONTENT_ERROR",
   "CONTENT_GET_NAME_DICTIONARIES",
   "CONTENT_LOGIN_MODE_STATE",
+  "CONTENT_GET_PRIORITY_ITEMS_SESSION",
+  "PRIORITY_ITEMS_SESSION_CHANGED",
   "CONTENT_GET_MEDICAL_DICTIONARY",
   "CONTENT_GET_MEDICAL_PACKS",
   "APPLY_MASKS",
