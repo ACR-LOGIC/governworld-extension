@@ -3,6 +3,7 @@ import { markGuardArmed } from "../shared/guardArmedTabs.js";
 import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { validateMessage } from "../shared/messages.js";
+import { authoritativeFindingCount, leftVisibleLabelKey, maskTruth } from "../shared/scanTruth.js";
 import { previewObjectUrl } from "../shared/docStore.js";
 import { docStoreFile, docDeleteByPrefix, docGetStagedStats, getStagedFileKey, markDocumentStaged, clearStagedMarker } from "../shared/docDb.js";
 import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.js";
@@ -956,7 +957,7 @@ function updateComplianceScorecard(
   actionEl: HTMLElement | null,
   reasonEl: HTMLElement | null,
   rulesEl: HTMLElement | null,
-  findings: Array<{ category: string; confidence?: number; preview?: string; count?: number }>,
+  findings: Array<{ category: string; confidence?: number; preview?: string; count?: number; selected?: boolean; source?: string }>,
   url?: string,
   action: ComplianceAction = "view"
 ): void {
@@ -990,7 +991,13 @@ function updateComplianceScorecard(
     bandEl.classList.add("compliance-card__band--informational");
   }
 
-  actionEl.textContent = `Action: ${evaluation.decision}`;
+  // A2: the policy decision alone ("Action: BLOCK") must never read as
+  // "protected" while findings are still visible on the page.
+  const truth = maskTruth(findings as Finding[]);
+  actionEl.textContent =
+    truth.leftVisible > 0
+      ? `Action: ${evaluation.decision} · ${truth.hidden} hidden · ${truth.leftVisible} left visible — not yet hidden`
+      : `Action: ${evaluation.decision} · ${truth.hidden} hidden on the page`;
   reasonEl.textContent = evaluation.reason;
 
   rulesEl.replaceChildren();
@@ -1057,7 +1064,7 @@ export function renderFindings(findings: Finding[]): void {
   const filterInput = document.getElementById("findings-filter-input") as HTMLInputElement | null;
   if (!list || !count || !applyBtn) return;
 
-  const authoritativeTotal = Math.max(findings.length, lastState?.totalFindings ?? 0);
+  const authoritativeTotal = authoritativeFindingCount(findings, lastState?.totalFindings, lastState?.findingsTruncated);
   count.textContent = t(currentLang, "findings_detected_count", { count: authoritativeTotal });
 
   const updateSelectionControls = (selectedCount: number): void => {
@@ -1129,6 +1136,14 @@ export function renderFindings(findings: Finding[]): void {
       const severity = el("span", "finding__severity", confidenceLabel(finding.confidence));
       severity.dataset.level = confidenceLabel(finding.confidence).toLowerCase();
       head.append(severity);
+    }
+    // A3: every finding not hidden on the page is labelled left-visible
+    // with its reason — a name must never just stay readable unexplained.
+    const leftVisibleKey = leftVisibleLabelKey(finding);
+    if (leftVisibleKey) {
+      const visibleBadge = el("span", "finding__badge-attr", t(currentLang, leftVisibleKey));
+      visibleBadge.dataset.leftVisible = finding.leftVisibleReason ?? "deselected";
+      head.append(visibleBadge);
     }
     const preview = el("div", "finding__preview", finding.preview);
     const meta = el("div", "finding__meta");
@@ -1530,7 +1545,7 @@ async function renderTabScanStatus(state: PopupState): Promise<void> {
       } else if (state.scanned) {
         statusKey = "tab_scan_scanned";
         tone = "ok";
-        findingCount = Math.max(state.findings.length, state.totalFindings ?? 0);
+        findingCount = authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated);
       }
     } else {
       const session = await readTabScanSession(tab.tabId);
@@ -1652,7 +1667,7 @@ function renderState(state: PopupState): void {
       liveScanVal.textContent = t(currentLang, "status_val_check_page");
       liveScanVal.setAttribute("data-tone", "warn");
     } else if (state.scanned) {
-      const authoritativeCount = Math.max(state.findings.length, state.totalFindings ?? 0);
+      const authoritativeCount = authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated);
       if (authoritativeCount > 0) {
         liveScanVal.textContent = t(currentLang, "status_val_found", { count: authoritativeCount });
         liveScanVal.setAttribute("data-tone", "warn");
@@ -1751,22 +1766,28 @@ function renderState(state: PopupState): void {
   const banner = document.getElementById("scan-result-banner") as HTMLElement | null;
   const bannerText = document.getElementById("scan-result-banner-text") as HTMLElement | null;
   if (banner && bannerText) {
-    const authoritativeCount = Math.max(state.findings.length, state.totalFindings ?? 0);
+    const authoritativeCount = authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated);
     const showBanner = state.scanned && !state.error && state.visibleChars > 0;
     banner.hidden = !showBanner;
     if (showBanner) {
       banner.dataset.tone = authoritativeCount > 0 ? "findings" : "clean";
+      const truth = maskTruth(state.findings);
       bannerText.textContent =
-        authoritativeCount > 0
-          ? t(currentLang, "scan_banner_findings", { count: authoritativeCount })
-          : t(currentLang, "scan_banner_clean");
+        authoritativeCount === 0
+          ? t(currentLang, "scan_banner_clean")
+          : truth.leftVisible > 0
+            ? t(currentLang, "scan_banner_left_visible", {
+                hidden: truth.hidden,
+                visible: truth.leftVisible,
+              })
+            : t(currentLang, "scan_banner_hidden", { count: authoritativeCount });
     }
   }
 
   // Page Masking jump-tile subtitle: live finding state, never a stale claim.
   const maskingTileSub = document.getElementById("tool-tile-page-masking-sub") as HTMLElement | null;
   if (maskingTileSub) {
-    const authoritativeCount = Math.max(state.findings.length, state.totalFindings ?? 0);
+    const authoritativeCount = authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated);
     maskingTileSub.textContent =
       state.scanned && authoritativeCount > 0
         ? t(currentLang, "tool_tile_page_masking_ready", { count: authoritativeCount })
@@ -1833,7 +1854,7 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
 
   const stateToUse = currentState ?? lastState;
   if (events.length === 0 && stateToUse?.scanned) {
-    totalFindings = Math.max(stateToUse.findings.length, stateToUse.totalFindings ?? 0);
+    totalFindings = authoritativeFindingCount(stateToUse.findings, stateToUse.totalFindings, stateToUse.findingsTruncated);
     totalPages = 1;
   }
 
@@ -2043,7 +2064,7 @@ function renderCoverage(state: PopupState): void {
     } else {
       warningsBannerEl.hidden = false;
       if (warningsCountEl) {
-        const findingTotal = state.totalFindings ?? state.findings.length;
+        const findingTotal = authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated);
         warningsCountEl.textContent = t(currentLang, "coverage_warning_findings_badge", {
           count: String(findingTotal),
         });
@@ -2093,7 +2114,7 @@ function coverageVerdict(state: PopupState): { text: string; tone: CoverageTone 
       return { text: t(currentLang, "coverage_status_full"), tone: "ok" };
     case "NO_SENSITIVE_DATA_DETECTED":
       return {
-        text: t(currentLang, Math.max(state.findings.length, state.totalFindings ?? 0) > 0 ? "coverage_status_full" : "coverage_status_clean"),
+        text: t(currentLang, authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated) > 0 ? "coverage_status_full" : "coverage_status_clean"),
         tone: "ok",
       };
     case "PARTIALLY_SCANNED":
