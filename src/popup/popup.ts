@@ -1,4 +1,5 @@
 import { sanitizeErrorForLog } from "../shared/errorSanitizer.js";
+import { markGuardArmed } from "../shared/guardArmedTabs.js";
 import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { validateMessage } from "../shared/messages.js";
@@ -171,13 +172,27 @@ export async function getActiveWebTab(): Promise<chrome.tabs.Tab | undefined> {
 }
 
 export async function ensureContentScriptReady(tabId: number): Promise<boolean> {
+  // Fix A1: remember armed tabs so the worker re-injects the input guard
+  // after a reload/navigation instead of protection dropping silently.
+  const rememberArmed = async (): Promise<void> => {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      await markGuardArmed(tabId, tab?.url);
+    } catch {
+      await markGuardArmed(tabId);
+    }
+  };
   try {
     const response = (await chrome.tabs.sendMessage(tabId, { type: "PING" })) as { ok?: boolean } | undefined;
-    if (response?.ok) return true;
+    if (response?.ok) {
+      await rememberArmed();
+      return true;
+    }
   } catch {
     try {
       await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
       await new Promise((resolve) => setTimeout(resolve, 80));
+      await rememberArmed();
       return true;
     } catch (error) {
       console.warn(`[governworld] Unable to dynamically inject content script on tab ${tabId}:`, sanitizeErrorForLog(error));
