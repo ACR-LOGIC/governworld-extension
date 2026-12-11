@@ -112,6 +112,16 @@ export async function saveTabFrameMap(tabId: number, frames: TrackedFrame[]): Pr
   }
 }
 
+/**
+ * Forget every tracked frame for a tab. A new scan session must start
+ * from an empty map: a scanned frame left over from a previous page/scan
+ * would otherwise cover a hanging same-origin frame in the new scan and
+ * resurrect a false "All frames scanned".
+ */
+export async function clearTabFrameMap(tabId: number): Promise<void> {
+  await saveTabFrameMap(tabId, []);
+}
+
 export async function loadTabFrameMap(tabId: number): Promise<TrackedFrame[]> {
   try {
     if (typeof chrome !== "undefined" && chrome.storage?.session?.get) {
@@ -454,17 +464,36 @@ export function computeFrameCoverageReport(input: {
   /** Non-tiny cross-origin subframes successfully injected and scanned by the SW via frameId. */
   injectedSubframesScanned: TrackedFrame[];
 }): FrameCoverageReport {
-  const scannedOrigins = new Set(
-    input.injectedSubframesScanned
-      .filter((f) => !f.isTopFrame && !f.tiny && f.scanned === true && typeof f.origin === "string")
-      .map((f) => f.origin!)
+  // Per-frame accounting, never per-origin sets: two iframes can share an
+  // origin, and one scanned frame must not "cover" a hanging same-origin
+  // sibling. Each scanned frame covers exactly one boundary, consumed
+  // from a multiset keyed by origin (Dec 11 blocker: the origin-set match
+  // reported "All frames scanned (2/2)" with one frame timed out).
+  const countByOrigin = (frames: TrackedFrame[]): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const f of frames) {
+      if (typeof f.origin !== "string") continue;
+      counts.set(f.origin, (counts.get(f.origin) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const consume = (counts: Map<string, number>, origin: string): boolean => {
+    const available = counts.get(origin) ?? 0;
+    if (available <= 0) return false;
+    counts.set(origin, available - 1);
+    return true;
+  };
+  const scannedByOrigin = countByOrigin(
+    input.injectedSubframesScanned.filter(
+      (f) => !f.isTopFrame && !f.tiny && f.scanned === true
+    )
   );
   // Frames the barrier gave up on: their boundary is a timeout, not a
   // permission problem, and must be labelled as such (partial, retryable).
-  const timedOutOrigins = new Set(
-    input.injectedSubframesScanned
-      .filter((f) => !f.isTopFrame && f.timedOut === true && f.scanned !== true && typeof f.origin === "string")
-      .map((f) => f.origin!)
+  const timedOutByOrigin = countByOrigin(
+    input.injectedSubframesScanned.filter(
+      (f) => !f.isTopFrame && f.timedOut === true && f.scanned !== true
+    )
   );
 
   // Count how many inaccessible cross-origin boundaries were actually covered by SW frame injection
@@ -473,11 +502,15 @@ export function computeFrameCoverageReport(input: {
 
   for (const boundary of input.inaccessibleBoundaries) {
     let reason: FrameSkipReason = boundary.skipReason ?? "cross-origin-no-permission";
-    if (reason === "cross-origin-no-permission" && boundary.origin && scannedOrigins.has(boundary.origin)) {
+    if (
+      reason === "cross-origin-no-permission" &&
+      boundary.origin &&
+      consume(scannedByOrigin, boundary.origin)
+    ) {
       coveredByInjection += 1;
       continue;
     }
-    if (boundary.origin && timedOutOrigins.has(boundary.origin)) {
+    if (boundary.origin && consume(timedOutByOrigin, boundary.origin)) {
       reason = "frame-scan-timeout";
     }
     const desc = describeSkipReason(reason, boundary.origin);
@@ -494,6 +527,15 @@ export function computeFrameCoverageReport(input: {
     input.sameOriginFramesRead + coveredByInjection + framesSkipped.length
   );
   const framesScanned = Math.min(framesFound, input.sameOriginFramesRead + coveredByInjection);
+  // Frames the DOM saw but no boundary/scanned frame accounts for are
+  // skipped frames, named as such: scanned + skipped === found always,
+  // so the summary can never read "Partial — 0 frames not scanned" and
+  // an unaccounted frame can never hide inside a "complete" verdict.
+  const unaccounted = framesFound - framesScanned - framesSkipped.length;
+  for (let i = 0; i < unaccounted; i++) {
+    const desc = describeSkipReason("frame-scan-timeout");
+    framesSkipped.push({ reason: "frame-scan-timeout", fixable: desc.fixable, label: desc.label });
+  }
   const complete = framesSkipped.length === 0 && framesScanned === framesFound;
 
   const summaryLine =

@@ -3,7 +3,7 @@ import { markGuardArmed } from "../shared/guardArmedTabs.js";
 import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { validateMessage } from "../shared/messages.js";
-import { authoritativeFindingCount, leftVisibleLabelKey, maskTruth } from "../shared/scanTruth.js";
+import { authoritativeFindingCount, countSummary, leftVisibleLabelKey } from "../shared/scanTruth.js";
 import { previewObjectUrl } from "../shared/docStore.js";
 import { docStoreFile, docDeleteByPrefix, docGetStagedStats, getStagedFileKey, markDocumentStaged, clearStagedMarker } from "../shared/docDb.js";
 import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.js";
@@ -1003,7 +1003,7 @@ function updateComplianceScorecard(
 
   // A2: the policy decision alone ("Action: BLOCK") must never read as
   // "protected" while findings are still visible on the page.
-  const truth = maskTruth(findings as Finding[]);
+  const truth = countSummary(findings as Finding[]);
   actionEl.textContent =
     truth.leftVisible > 0
       ? `Action: ${evaluation.decision} · ${truth.hidden} hidden · ${truth.leftVisible} left visible — not yet hidden`
@@ -1074,8 +1074,8 @@ export function renderFindings(findings: Finding[]): void {
   const filterInput = document.getElementById("findings-filter-input") as HTMLInputElement | null;
   if (!list || !count || !applyBtn) return;
 
-  const authoritativeTotal = authoritativeFindingCount(findings, lastState?.totalFindings, lastState?.findingsTruncated);
-  count.textContent = t(currentLang, "findings_detected_count", { count: authoritativeTotal });
+  const summary = countSummary(findings, lastState?.totalFindings, lastState?.findingsTruncated);
+  count.textContent = t(currentLang, "findings_detected_count", { count: summary.detected });
 
   const updateSelectionControls = (selectedCount: number): void => {
     applyBtn.textContent =
@@ -1776,21 +1776,20 @@ function renderState(state: PopupState): void {
   const banner = document.getElementById("scan-result-banner") as HTMLElement | null;
   const bannerText = document.getElementById("scan-result-banner-text") as HTMLElement | null;
   if (banner && bannerText) {
-    const authoritativeCount = authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated);
+    const summary = countSummary(state.findings, state.totalFindings, state.findingsTruncated);
     const showBanner = state.scanned && !state.error && state.visibleChars > 0;
     banner.hidden = !showBanner;
     if (showBanner) {
-      banner.dataset.tone = authoritativeCount > 0 ? "findings" : "clean";
-      const truth = maskTruth(state.findings);
+      banner.dataset.tone = summary.detected > 0 ? "findings" : "clean";
       bannerText.textContent =
-        authoritativeCount === 0
+        summary.detected === 0
           ? t(currentLang, "scan_banner_clean")
-          : truth.leftVisible > 0
+          : summary.leftVisible > 0
             ? t(currentLang, "scan_banner_left_visible", {
-                hidden: truth.hidden,
-                visible: truth.leftVisible,
+                hidden: summary.hidden,
+                visible: summary.leftVisible,
               })
-            : t(currentLang, "scan_banner_hidden", { count: authoritativeCount });
+            : t(currentLang, "scan_banner_hidden", { count: summary.hidden });
     }
   }
 
@@ -1864,7 +1863,9 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
 
   const stateToUse = currentState ?? lastState;
   if (events.length === 0 && stateToUse?.scanned) {
-    totalFindings = authoritativeFindingCount(stateToUse.findings, stateToUse.totalFindings, stateToUse.findingsTruncated);
+    const summary = countSummary(stateToUse.findings, stateToUse.totalFindings, stateToUse.findingsTruncated);
+    totalFindings = summary.detected;
+    totalProtected = summary.protectedCount;
     totalPages = 1;
   }
 
@@ -1872,10 +1873,18 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   if (protectedCountEl) protectedCountEl.textContent = String(totalProtected);
   if (pagesCountEl) pagesCountEl.textContent = String(totalPages);
 
-  // Item 4: Keep compact single-line Protection summary synced with stats & coverage
+  // Compact Protection bar: current page only, from the one count summary
+  // over the same findings/mask state every other surface uses. It used to
+  // show the cumulative audit totals above, and auto-masks painted on scan
+  // wrote no masks_applied event — "0 items protected · 7 detected" beside
+  // six hidden findings (Dec 11 blocker). The cumulative Recent Protection
+  // tiles keep their audit-log semantics; this bar never mixes the two.
   const compactStatsEl = document.getElementById("protection-compact-stats");
   if (compactStatsEl) {
-    compactStatsEl.textContent = `${totalProtected} item${totalProtected === 1 ? "" : "s"} protected · ${totalFindings} detected`;
+    const summary = stateToUse?.scanned
+      ? countSummary(stateToUse.findings, stateToUse.totalFindings, stateToUse.findingsTruncated)
+      : { protectedCount: 0, detected: 0 };
+    compactStatsEl.textContent = `${summary.protectedCount} item${summary.protectedCount === 1 ? "" : "s"} protected · ${summary.detected} detected`;
   }
   const compactCovEl = document.getElementById("protection-compact-coverage");
   if (compactCovEl && stateToUse) {

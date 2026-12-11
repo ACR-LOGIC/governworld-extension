@@ -46,6 +46,46 @@ export function maskTruth(findings: readonly Finding[]): MaskTruth {
   return { hidden, leftVisible, reportOnly };
 }
 
+export interface CountSummary extends MaskTruth {
+  /** Findings found: authoritative count (truncated delivery included). */
+  detected: number;
+  /** Findings currently masked/applied on the page. Same value as `hidden`. */
+  protectedCount: number;
+  /**
+   * Detected but not protected: left-visible + report-only + any findings
+   * lost to truncated delivery. Derived as detected - protectedCount, so
+   * protected + unprotected === detected and unprotected is never negative.
+   */
+  unprotected: number;
+}
+
+/**
+ * THE count summary for a scan (Dec 11 blocker): every surface that shows
+ * detected/protected/hidden numbers derives them here, from the same
+ * findings/mask state, in one computation. The popup compact bar used to
+ * read cumulative audit totals instead — auto-masks painted on scan write
+ * no masks_applied audit event, so it said "0 items protected · 7
+ * detected" while six findings were hidden on the page. Deriving both
+ * numbers from one summary makes that combination impossible.
+ */
+export function countSummary(
+  findings: readonly Finding[],
+  totalFindings?: number,
+  findingsTruncated?: boolean
+): CountSummary {
+  const detected = authoritativeFindingCount(findings, totalFindings, findingsTruncated);
+  const truth = maskTruth(findings);
+  // hidden <= findings.length <= detected by construction (detected only
+  // exceeds the array when truncated delivery says more exist).
+  const protectedCount = truth.hidden;
+  return {
+    ...truth,
+    detected,
+    protectedCount,
+    unprotected: Math.max(0, detected - protectedCount),
+  };
+}
+
 /** i18n key labelling why a finding stays visible, or null when it is hidden. */
 export function leftVisibleLabelKey(finding: Finding): string | null {
   if (finding.selected) return null;

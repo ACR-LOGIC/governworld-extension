@@ -122,6 +122,7 @@ import {
   FRAME_INJECT_TIMEOUT_MS,
   FRAME_PROBE_TIMEOUT_MS,
   FRAME_SCAN_BARRIER_TIMEOUT_MS,
+  clearTabFrameMap,
   computeFrameCoverageReport,
   injectContentScriptAllFrames,
   loadTabFrameMap,
@@ -138,6 +139,7 @@ import {
   loginModeSessionKey,
 } from "../shared/loginMode.js";
 import { t } from "../shared/i18n.js";
+import { countSummary } from "../shared/scanTruth.js";
 
 /**
  * Scan settings with admin-mandated categories merged in. Page scans must not
@@ -231,6 +233,21 @@ interface SessionState {
     sameOriginFramesRead?: number;
     frameBoundaries?: import("../shared/types.js").ScanStats["frameBoundaries"];
     frameCoverage?: import("../shared/types.js").ScanStats["frameCoverage"];
+    /**
+     * Inaccessible boundaries reported by scanned child frames (frames
+     * nested inside a cross-origin frame), keyed by reporting frameId so
+     * a repeat result from the same frame replaces rather than duplicates.
+     * Without this, a hanging nested frame was invisible and coverage
+     * claimed "All frames scanned".
+     */
+    childFrameBoundaries?: Record<
+      string,
+      {
+        domFramesSeen: number;
+        sameOriginFramesRead: number;
+        boundaries: NonNullable<import("../shared/types.js").ScanStats["frameBoundaries"]>;
+      }
+    >;
     skippedProfiles?: string[];
   };
   scannedAt: number;
@@ -1365,6 +1382,9 @@ export async function handlePopupScan(
     subframesDispatched: false,
   };
   pendingScans.set(tabId, pendingEntry);
+  // New scan session: forget tracked frames from any previous scan/page
+  // so a stale scanned frame cannot cover this scan's hanging frame.
+  await clearTabFrameMap(tabId);
 
   await writeSession(tabId, {
     sessionId,
@@ -2114,6 +2134,33 @@ function countByCategory(findings: { category: string }[]): Record<string, numbe
   return counts;
 }
 
+/**
+ * Audit a finalized page scan from the one count summary: detected counts
+ * every finding, and masks painted automatically on scan (selected
+ * findings) are recorded as masks_applied. Without the companion event,
+ * cumulative surfaces derived from the audit log said "0 protected" beside
+ * findings that were in fact hidden on the page (Dec 11 blocker).
+ */
+function recordScanAudit(findings: Finding[], host: string | undefined): void {
+  const summary = countSummary(findings);
+  void recordAudit({
+    ts: new Date().toISOString(),
+    action: "page_scan_completed",
+    host,
+    counts: countByCategory(findings),
+    outcome: "ok",
+  });
+  if (summary.protectedCount > 0) {
+    void recordAudit({
+      ts: new Date().toISOString(),
+      action: "masks_applied",
+      host,
+      counts: countByCategory(findings.filter((f) => f.selected && f.source !== "attr")),
+      outcome: "ok",
+    });
+  }
+}
+
 function selectorToken(selector: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < selector.length; i += 1) {
@@ -2233,9 +2280,30 @@ async function applyFrameCoverageToStats(
   tabId: number,
   stats: SessionState["stats"]
 ): Promise<SessionState["stats"]> {
-  const domFramesSeen = stats.domFramesSeen ?? 0;
-  const sameOriginFramesRead = stats.sameOriginFramesRead ?? 0;
-  const inaccessibleBoundaries = stats.frameBoundaries ?? [];
+  // Aggregate top-frame frame accounting with every scanned child frame's
+  // own nested-frame accounting, so a hanging frame nested inside a
+  // cross-origin frame still forces partial coverage.
+  // Session storage is a trust boundary: drop malformed child reports
+  // rather than letting them crash or inflate coverage accounting.
+  const childReports = Object.values(stats.childFrameBoundaries ?? {}).filter(
+    (r) =>
+      r !== null &&
+      typeof r === "object" &&
+      Number.isSafeInteger(r.domFramesSeen) &&
+      r.domFramesSeen >= 0 &&
+      Number.isSafeInteger(r.sameOriginFramesRead) &&
+      r.sameOriginFramesRead >= 0 &&
+      Array.isArray(r.boundaries)
+  );
+  const domFramesSeen =
+    (stats.domFramesSeen ?? 0) + childReports.reduce((acc, r) => acc + r.domFramesSeen, 0);
+  const sameOriginFramesRead =
+    (stats.sameOriginFramesRead ?? 0) +
+    childReports.reduce((acc, r) => acc + r.sameOriginFramesRead, 0);
+  const inaccessibleBoundaries = [
+    ...(stats.frameBoundaries ?? []),
+    ...childReports.flatMap((r) => r.boundaries),
+  ];
   if (domFramesSeen === 0 && inaccessibleBoundaries.length === 0) {
     return stats;
   }
@@ -2371,6 +2439,15 @@ async function handleContentScanResultSerialized(
       ...existing.stats,
       visibleChars: existing.stats.visibleChars + reassembled.stats.visibleChars,
       totalFindings: mergedFindings.length,
+      // This frame's nested-frame accounting replaces its previous report.
+      childFrameBoundaries: {
+        ...(existing.stats.childFrameBoundaries ?? {}),
+        [String(senderFrameId)]: {
+          domFramesSeen: reassembled.stats.domFramesSeen ?? 0,
+          sameOriginFramesRead: reassembled.stats.sameOriginFramesRead ?? 0,
+          boundaries: reassembled.stats.frameBoundaries ?? [],
+        },
+      },
     });
     if (allExpectedArrived && samePendingSession) {
       clearPendingScan(tabId);
@@ -2385,13 +2462,7 @@ async function handleContentScanResultSerialized(
     const session = await readSession(tabId);
     if (allExpectedArrived) {
       const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-      void recordAudit({
-        ts: new Date().toISOString(),
-        action: "page_scan_completed",
-        host: tabHost(tab),
-        counts: countByCategory(mergedFindings),
-        outcome: "ok",
-      });
+      recordScanAudit(mergedFindings, tabHost(tab));
       void maybeNotifyFindings(mergedFindings, tabId);
     }
     await refreshPinnedTargetInfo();
@@ -2427,6 +2498,9 @@ async function handleContentScanResultSerialized(
       const navFindings = reassembledNav.findings.filter((f) =>
         meetsThreshold(settingsNav, f.category, f.confidence)
       );
+      // New page, new session: tracked frames from the previous page must
+      // not cover this page's hanging frames in coverage reconciliation.
+      await clearTabFrameMap(tabId);
       const navStats = await applyFrameCoverageToStats(tabId, {
         ...reassembledNav.stats,
         totalFindings: navFindings.length,
@@ -2466,6 +2540,9 @@ async function handleContentScanResultSerialized(
             domFramesSeen: existing.stats.domFramesSeen,
             sameOriginFramesRead: existing.stats.sameOriginFramesRead,
           }
+        : {}),
+      ...(existing.stats.childFrameBoundaries
+        ? { childFrameBoundaries: existing.stats.childFrameBoundaries }
         : {}),
       totalFindings: mergedFindings.length,
     });
@@ -2535,6 +2612,9 @@ async function handleContentScanResultSerialized(
         ...reassembled.stats,
         visibleChars: reassembled.stats.visibleChars + (priorSession && priorSession.sessionId === message.sessionId ? priorSession.stats.visibleChars : 0),
         totalFindings: findings.length,
+        ...(priorSession && priorSession.sessionId === message.sessionId && priorSession.stats.childFrameBoundaries
+          ? { childFrameBoundaries: priorSession.stats.childFrameBoundaries }
+          : {}),
       });
       await writeSession(tabId, {
         sessionId: message.sessionId,
@@ -2659,6 +2739,9 @@ async function handleContentScanResultSerialized(
     ...reassembled.stats,
     visibleChars: reassembled.stats.visibleChars + (priorSession && priorSession.sessionId === message.sessionId ? priorSession.stats.visibleChars : 0),
     totalFindings: findings.length,
+    ...(priorSession && priorSession.sessionId === message.sessionId && priorSession.stats.childFrameBoundaries
+      ? { childFrameBoundaries: priorSession.stats.childFrameBoundaries }
+      : {}),
   });
   if (finalizedExpected) {
     clearPendingScan(tabId);
@@ -2673,13 +2756,7 @@ async function handleContentScanResultSerialized(
   });
   const tab = await chrome.tabs.get(tabId).catch(() => undefined);
   if (finalizedExpected) {
-    void recordAudit({
-      ts: new Date().toISOString(),
-      action: "page_scan_completed",
-      host: tabHost(tab),
-      counts: countByCategory(findings),
-      outcome: "ok",
-    });
+    recordScanAudit(findings, tabHost(tab));
     void maybeNotifyFindings(findings, tabId);
   }
   const session = await readSession(tabId);
