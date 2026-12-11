@@ -4222,8 +4222,23 @@ function isTrustedContentScriptSender(sender: chrome.runtime.MessageSender): sen
   );
 }
 
+/**
+ * Read-only packaged-dictionary payloads. Content scripts fetch them for page
+ * scans, and the offscreen document fetches them for document scans — the
+ * offscreen page is a trusted extension page with no sender.tab, so
+ * requiring a content-script sender rejected its dictionary load and bare
+ * document names (which need the dictionary) were silently missed while
+ * labelled names still worked. The payloads are data already shipped in the
+ * extension package; no other sender class gains access.
+ */
+const DICTIONARY_PAYLOAD_MESSAGE_TYPES = new Set<ExtensionMessage["type"]>([
+  "CONTENT_GET_NAME_DICTIONARIES",
+  "CONTENT_GET_MEDICAL_DICTIONARY",
+  "CONTENT_GET_MEDICAL_PACKS",
+]);
+
 function isAuthorizedMessageSender(type: ExtensionMessage["type"], sender: chrome.runtime.MessageSender): boolean {
-  if (type === "POPUP_RECORD_AUDIT") {
+  if (type === "POPUP_RECORD_AUDIT" || DICTIONARY_PAYLOAD_MESSAGE_TYPES.has(type)) {
     return isTrustedContentScriptSender(sender) || isTrustedExtensionPageSender(sender);
   }
   return CONTENT_MESSAGE_TYPES.has(type)
