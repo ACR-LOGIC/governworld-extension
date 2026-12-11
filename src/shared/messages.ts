@@ -430,13 +430,13 @@ function normalizeScanStats(value: unknown): ScanStats | null {
       : undefined;
   let frameBoundaries: ScanStats["frameBoundaries"];
   if (Array.isArray(value.frameBoundaries)) {
-    const validReasons = new Set(["cross-origin-no-permission", "sandboxed-no-same-origin", "about-blank-or-srcdoc"]);
+    const validReasons = new Set(["cross-origin-no-permission", "sandboxed-no-same-origin", "about-blank-or-srcdoc", "frame-scan-timeout"]);
     const out: NonNullable<ScanStats["frameBoundaries"]> = [];
     for (const b of value.frameBoundaries.slice(0, 64)) {
       if (!isRecord(b)) continue;
       out.push({
         ...(typeof b.skipReason === "string" && validReasons.has(b.skipReason)
-          ? { skipReason: b.skipReason as "cross-origin-no-permission" | "sandboxed-no-same-origin" | "about-blank-or-srcdoc" }
+          ? { skipReason: b.skipReason as "cross-origin-no-permission" | "sandboxed-no-same-origin" | "about-blank-or-srcdoc" | "frame-scan-timeout" }
           : {}),
         ...(typeof b.origin === "string" && b.origin.length <= 256 ? { origin: b.origin } : {}),
         ...(typeof b.fixable === "boolean" ? { fixable: b.fixable } : {}),

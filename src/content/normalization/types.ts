@@ -11,7 +11,8 @@ export type BoundaryStatus = "complete" | "partial" | "inaccessible";
 export type FrameSkipReason =
   | "cross-origin-no-permission"
   | "sandboxed-no-same-origin"
-  | "about-blank-or-srcdoc";
+  | "about-blank-or-srcdoc"
+  | "frame-scan-timeout";
 
 export interface BoundaryInfo {
   kind: BoundaryKind;

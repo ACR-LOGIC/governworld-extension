@@ -119,12 +119,17 @@ import {
 import { docDeleteFile, docStoreFile } from "../shared/docDb.js";
 import { ensureOffscreenDocument } from "../document-pipeline/browser.js";
 import {
+  FRAME_INJECT_TIMEOUT_MS,
+  FRAME_PROBE_TIMEOUT_MS,
+  FRAME_SCAN_BARRIER_TIMEOUT_MS,
   computeFrameCoverageReport,
   injectContentScriptAllFrames,
   loadTabFrameMap,
   probeInjectedFrames,
+  runFrameScanBarrier,
   saveTabFrameMap,
   sendToFrame,
+  type TrackedFrame,
 } from "./frameScanner.js";
 import { getInstallationId } from "../api/config.js";
 
@@ -243,8 +248,6 @@ function pushMaskHistory(state: SessionState, previousIds: string[]): SessionSta
   return { ...state, maskHistory: history.slice(-MAX_MASK_HISTORY) };
 }
 
-const SUBFRAME_SCAN_TIMEOUT_MS = 4000;
-
 interface PendingScanEntry {
   requestId: string;
   sessionId: string;
@@ -253,6 +256,27 @@ interface PendingScanEntry {
   expectedFrameIds: Set<number>;
   receivedFrameIds: Set<number>;
   subframesDispatched: boolean;
+  /**
+   * Child-frame results the A7 completion barrier requires before this scan
+   * may finalize as complete. Set when the top frame reports inaccessible
+   * iframes; until it is met the session stays scanning (never a premature
+   * "complete" that drops a slow frame's finding).
+   */
+  neededChildResults?: number;
+}
+
+/**
+ * Barrier satisfaction: every expected frame answered AND at least the
+ * needed number of child results arrived. The count matters because a slow
+ * frame may not be discovered (hence not yet expected) when faster frames
+ * answer — expected-set alone finalized without it.
+ */
+function frameBarrierSatisfied(entry: PendingScanEntry): boolean {
+  const receivedChildren = [...entry.receivedFrameIds].filter((fid) => fid > 0).length;
+  return (
+    receivedChildren >= (entry.neededChildResults ?? 0) &&
+    [...entry.expectedFrameIds].every((fid) => entry.receivedFrameIds.has(fid))
+  );
 }
 
 const pendingScans = new Map<number, PendingScanEntry>();
@@ -1387,7 +1411,7 @@ async function finalizeSubframeTimeout(tabId: number, sessionId: string, request
   const frameMap = await loadTabFrameMap(tabId);
   const updatedMap = frameMap.map((f) =>
     f.frameId > 0 && active.expectedFrameIds.has(f.frameId) && !active.receivedFrameIds.has(f.frameId)
-      ? { ...f, scanned: false }
+      ? { ...f, scanned: false, timedOut: true }
       : f
   );
   await saveTabFrameMap(tabId, updatedMap);
@@ -2278,9 +2302,7 @@ async function handleContentScanResultSerialized(
   if (samePendingSession) {
     activePending.receivedFrameIds.add(senderFrameId);
   }
-  const allExpectedArrived =
-    !samePendingSession ||
-    [...activePending.expectedFrameIds].every((fid) => activePending.receivedFrameIds.has(fid));
+  const allExpectedArrived = !samePendingSession || frameBarrierSatisfied(activePending);
 
   // Mark reporting frame as scanned in session-persisted frame map
   {
@@ -2415,42 +2437,28 @@ async function handleContentScanResultSerialized(
     Boolean(reassembled.stats.frameBoundaries && reassembled.stats.frameBoundaries.length > 0);
   if (samePendingSession && sawUnopenedIframes && !pending.subframesDispatched) {
     pending.subframesDispatched = true;
-    const injected = await injectContentScriptAllFrames(tabId).catch(() => []);
-    const probed =
-      injected.length > 0
-        ? await probeInjectedFrames(tabId, injected).catch(() => [])
-        : await loadTabFrameMap(tabId);
-    // Preserve top frame scanned: true after probe reset
-    await saveTabFrameMap(
-      tabId,
-      probed.some((f) => f.frameId === 0)
-        ? probed.map((f) => (f.frameId === 0 ? { ...f, scanned: true } : f))
-        : [{ frameId: 0, isTopFrame: true, scanned: true }, ...probed]
-    );
-    const childFrames = probed.filter((f) => !f.isTopFrame && f.frameId > 0 && !f.tiny);
-    for (const cf of childFrames) {
-      if (!pending.receivedFrameIds.has(cf.frameId)) {
-        pending.expectedFrameIds.add(cf.frameId);
-      }
-    }
-    const stillExpectingChildren = [...pending.expectedFrameIds].some(
-      (fid) => fid > 0 && !pending.receivedFrameIds.has(fid)
-    );
-    if (stillExpectingChildren) {
-      pending.subframeTimer = setTimeout(() => {
-        void enqueueTabScanResult(tabId, () =>
-          finalizeSubframeTimeout(tabId, message.sessionId, pending.requestId)
-        ).catch(() => undefined);
-      }, SUBFRAME_SCAN_TIMEOUT_MS);
+    // A7 completion barrier. Needed child results = fixable inaccessible
+    // boundaries (sandboxed frames can never be injected, so waiting for
+    // them would only delay an honestly-partial result), or the raw
+    // unread-frame count when no boundary detail was reported.
+    const boundaries = reassembled.stats.frameBoundaries ?? [];
+    const neededChildResults =
+      boundaries.length > 0
+        ? boundaries.filter((b) => b.skipReason !== "sandboxed-no-same-origin").length
+        : Math.max(
+            0,
+            (reassembled.stats.domFramesSeen ?? 0) -
+              (reassembled.stats.sameOriginFramesRead ?? 0)
+          );
+    if (neededChildResults > 0) {
+      pending.neededChildResults = neededChildResults;
+      const boundaryOrigins = new Set(
+        boundaries.map((b) => b.origin).filter((o): o is string => typeof o === "string")
+      );
 
-      const childScanMsg: WorkerMessage = {
-        type: "SCAN_PAGE",
-        requestId: pending.requestId,
-        mode: settings.mode,
-        sessionId: message.sessionId,
-        settings: await buildEffectiveScanSettingsMessage(settings),
-      };
-
+      // Persist the top frame's findings and show scanning BEFORE any frame
+      // work: a hanging subframe must never hold them hostage until the 60s
+      // whole-scan timeout discards the session (zero findings).
       const preliminaryStats = await applyFrameCoverageToStats(tabId, {
         ...reassembled.stats,
         visibleChars: reassembled.stats.visibleChars + (priorSession && priorSession.sessionId === message.sessionId ? priorSession.stats.visibleChars : 0),
@@ -2469,40 +2477,111 @@ async function handleContentScanResultSerialized(
         notifyPopup({ type: "POPUP_STATE", requestId: pending.requestId, state: buildPopupState(settings, await readSession(tabId)) });
       }
 
-      // Dispatch SCAN_PAGE to reachable child frames outside the serialized SCAN_RESULT
-      // queue turn so child frames' incoming SCAN_RESULT messages can acquire
-      // enqueueTabScanResult(tabId) without circular deadlock.
+      // Backstop deadline armed before discovery starts, so even a wedged
+      // discovery attempt finalizes partial inside the barrier window.
+      pending.subframeTimer = setTimeout(() => {
+        void enqueueTabScanResult(tabId, () =>
+          finalizeSubframeTimeout(tabId, message.sessionId, pending.requestId)
+        ).catch(() => undefined);
+      }, FRAME_SCAN_BARRIER_TIMEOUT_MS);
+
+      const childScanMsg: WorkerMessage = {
+        type: "SCAN_PAGE",
+        requestId: pending.requestId,
+        mode: settings.mode,
+        sessionId: message.sessionId,
+        settings: await buildEffectiveScanSettingsMessage(settings),
+      };
+
+      // Run the barrier outside the serialized SCAN_RESULT queue turn so
+      // child frames' incoming SCAN_RESULT messages can acquire
+      // enqueueTabScanResult(tabId) without circular deadlock. Discovery
+      // retries inside the window: a slow frame absent/unreachable on the
+      // first inject+probe is retried, not dropped.
       void (async () => {
-        await Promise.all(
-          childFrames.map(async (cf) => {
-            try {
-              await sendToFrame(tabId, cf.frameId, childScanMsg);
-            } catch {
-              pending.expectedFrameIds.delete(cf.frameId);
-              const curMap = await loadTabFrameMap(tabId);
-              await saveTabFrameMap(
+        try {
+          await runFrameScanBarrier({
+            neededChildResults,
+            timeoutMs: FRAME_SCAN_BARRIER_TIMEOUT_MS,
+            receivedFrameIds: () => pending.receivedFrameIds,
+            shouldStop: () => pendingScans.get(tabId)?.sessionId !== message.sessionId,
+            onDiscovered: (frames) => {
+              for (const cf of frames) {
+                if (!pending.receivedFrameIds.has(cf.frameId)) {
+                  pending.expectedFrameIds.add(cf.frameId);
+                }
+              }
+            },
+            discover: async (remainingMs): Promise<TrackedFrame[]> => {
+              const priorMap = await loadTabFrameMap(tabId);
+              const injected = await injectContentScriptAllFrames(
                 tabId,
-                curMap.map((f) => (f.frameId === cf.frameId ? { ...f, scanned: false } : f))
+                Math.min(FRAME_INJECT_TIMEOUT_MS, remainingMs)
+              ).catch(() => [] as TrackedFrame[]);
+              if (injected.length === 0) return [];
+              const probed = await probeInjectedFrames(
+                tabId,
+                injected,
+                Math.min(FRAME_PROBE_TIMEOUT_MS, remainingMs)
+              ).catch(() => [] as TrackedFrame[]);
+              // Preserve scanned state for frames that already answered; probe
+              // resets it, which would flip honest coverage back to partial.
+              // Keep map entries this attempt did not rediscover (e.g. a
+              // top-frame-only injection fallback) for the same reason.
+              const probedIds = new Set(probed.map((f) => f.frameId));
+              await saveTabFrameMap(tabId, [
+                ...probed.map((f) => {
+                  const prior = priorMap.find((entry) => entry.frameId === f.frameId);
+                  const merged = {
+                    ...(prior?.origin && !f.origin ? { origin: prior.origin } : {}),
+                    ...f,
+                  };
+                  return pending.receivedFrameIds.has(f.frameId)
+                    ? { ...merged, scanned: true, timedOut: false }
+                    : merged;
+                }),
+                ...priorMap.filter((f) => !probedIds.has(f.frameId)),
+              ]);
+              const topOrigin = probed.find((f) => f.isTopFrame)?.origin;
+              return probed.filter(
+                (f) =>
+                  !f.isTopFrame &&
+                  f.frameId > 0 &&
+                  !f.tiny &&
+                  // Same-origin children were already read by the top frame;
+                  // rescanning them would duplicate findings and could satisfy
+                  // the barrier count for a different, still-unread frame.
+                  // Unreachable frames (origin unknown) stay candidates.
+                  (f.origin === undefined ||
+                boundaryOrigins.size === 0 ||
+                boundaryOrigins.has(f.origin)) &&
+                  !(topOrigin !== undefined && f.origin === topOrigin && !boundaryOrigins.has(f.origin))
               );
-            }
-          })
-        );
-        const allDoneAfterDispatch = [...pending.expectedFrameIds].every((fid) =>
-          pending.receivedFrameIds.has(fid)
-        );
-        if (allDoneAfterDispatch && pendingScans.get(tabId)?.sessionId === message.sessionId) {
-          await enqueueTabScanResult(tabId, () =>
-            finalizeSubframeTimeout(tabId, message.sessionId, pending.requestId)
-          );
+            },
+            dispatch: async (cf, remainingMs) => {
+              pending.expectedFrameIds.add(cf.frameId);
+              await sendToFrame(tabId, cf.frameId, childScanMsg, remainingMs);
+            },
+          });
+          // Barrier complete or window expired: finalize with whatever
+          // answered. finalizeSubframeTimeout preserves existing findings
+          // and recomputes coverage, so a timed-out frame yields partial —
+          // never zero, never a false all-clear. No-op if a child result
+          // already finalized and cleared the pending entry.
+          if (pendingScans.get(tabId)?.sessionId === message.sessionId) {
+            await enqueueTabScanResult(tabId, () =>
+              finalizeSubframeTimeout(tabId, message.sessionId, pending.requestId)
+            );
+          }
+        } catch {
+          // Backstop subframeTimer still finalizes partial at the deadline.
         }
-      })().catch(() => undefined);
+      })();
       return;
     }
   }
 
-  const finalizedExpected =
-    !samePendingSession ||
-    [...pending.expectedFrameIds].every((fid) => pending.receivedFrameIds.has(fid));
+  const finalizedExpected = !samePendingSession || frameBarrierSatisfied(pending);
 
   const nextStats = await applyFrameCoverageToStats(tabId, {
     ...reassembled.stats,

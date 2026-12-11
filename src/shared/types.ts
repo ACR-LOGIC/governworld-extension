@@ -251,7 +251,7 @@ export interface ScanStats {
   sameOriginFramesRead?: number;
   /** Inaccessible iframe boundaries reported by top frame for SW frame-coverage reconciliation (Item 6). */
   frameBoundaries?: Array<{
-    skipReason?: "cross-origin-no-permission" | "sandboxed-no-same-origin" | "about-blank-or-srcdoc";
+    skipReason?: "cross-origin-no-permission" | "sandboxed-no-same-origin" | "about-blank-or-srcdoc" | "frame-scan-timeout";
     origin?: string;
     fixable?: boolean;
   }>;
