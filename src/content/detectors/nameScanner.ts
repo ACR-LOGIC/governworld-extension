@@ -79,12 +79,12 @@ const SENTENCE_INITIAL_BLOCKLIST = new Set<string>([
 ]);
 
 const TIER2_PRECEDING_CUE_RE =
-  /(?:^|[\s([{"'])(?:dr|mr|mrs|ms|mx|prof|sr|sra|srta|rev|hon|by|from|to|with|contact|signed|signed by|attn|dear|hi|hello|patient|author|provider|doctor|physician|clinician|client|customer|employee|member|guardian|representative)\.?\s*[:,-]?\s*$/i;
+  /(?:^|[\s([{"'])(?:dr|mr|mrs|ms|mx|prof|sr|sra|srta|rev|hon|by|from|to|with|contact|signed|signed by|attn|dear|hi|hello|patient|author|provider|doctor|physician|clinician|client|customer|employee|member|guardian|representative|(?:full\s+)?name|patient name|client name|contact name)\.?\s*[:,-]?\s*$/i;
 
 const NEARBY_PII_RE = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b)/i;
 
 const TABLE_LABEL_CELL_RE =
-  /^(?:possible name|patient|patient name|member|member name|full name|first name|last name|surname|given name|name|contact|contact name|author|signed|signed by|provider|employee|employee name|customer|customer name|client|client name|attending|attending physician|physician|doctor|clinician|guardian|subscriber|insured)\s*:?$/i;
+  /^(?:possible name|patient|patient name|member|member name|full name|(?:full )?legal name|name of (?:the )?(?:patient|client|customer|employee|member)|first name|last name|surname|given name|name|contact|contact name|author|signed|signed by|provider|provider name|employee|employee name|customer|customer name|client|client name|attending|attending physician|attending provider|referring physician|referring provider|physician|doctor|clinician|guardian|guardian name|subscriber|subscriber name|insured|insured name)\s*:?$/i;
 
 const TITLE_TOKEN_RE = /[\p{Lu}\p{Lt}][\p{L}\p{M}'’-]{1,28}/gu;
 
@@ -167,6 +167,15 @@ export function detectTieredBareNames(
   options?: {
     strictMode?: boolean;
     existingSpans?: ReadonlyArray<{ start: number; end: number }>;
+    /**
+     * Document path only: a dictionary first name followed by a Title-Case
+     * token that is NOT in the surname dictionary ("Elena Torres" when the
+     * surname payload misses Torres) is emitted as a Tier-2 REVIEW-ONLY
+     * candidate instead of being missed entirely. Never auto-masked: an
+     * unknown second token can be a common capitalized word, so the user
+     * confirms it. Off by default so page prose is unchanged.
+     */
+    unknownSurnameReview?: boolean;
   }
 ): TieredNameMatch[] {
   if (!text || !isNameDictionariesLoaded()) return [];
@@ -177,7 +186,12 @@ export function detectTieredBareNames(
 
   const isBlocked = (norm: string): boolean => NAME_BLOCKLIST.has(norm) || STOP_WORDS.has(norm);
 
-  // Pass 1: Tier 1 — Multi-token bare names (First Last or First Middle Last)
+  // Pass 1: Tier 1 — Multi-token bare names (First Last or First Middle Last).
+  // The token gap may cross ONE line break: document OCR and page segment
+  // joining wrap names as "Elena\nTorres", and requiring same-line spaces
+  // missed exactly those bare document names (B1). A blank line or sentence
+  // punctuation in the gap still breaks the match.
+  const NAME_GAP_RE = /^(?:[ \t]+|[ \t]*\r?\n[ \t]*)$/;
   const usedTokenIndices = new Set<number>();
   for (let i = 0; i < tokens.length; i++) {
     if (usedTokenIndices.has(i)) continue;
@@ -185,18 +199,51 @@ export function detectTieredBareNames(
     const t1 = tokens[i];
     if (isBlocked(t1.norm)) continue;
     if (isSentenceStart(text, t1.start) && SENTENCE_INITIAL_BLOCKLIST.has(t1.norm)) continue;
-    if (!isFirstNameEntry(t1.norm)) continue;
+
+    // Inverted bare name ("Torres, Carlos") when both sides are dictionary
+    // entries — common in document rosters/indexes.
+    if (!isFirstNameEntry(t1.norm)) {
+      if (isLastNameEntry(t1.norm) && i + 1 < tokens.length) {
+        const t2 = tokens[i + 1];
+        const gap = text.slice(t1.end, t2.start);
+        if (
+          /^,[ \t]+$/.test(gap) &&
+          !isBlocked(t2.norm) &&
+          isFirstNameEntry(t2.norm) &&
+          !overlapsAny(t1.start, t2.end, occupied)
+        ) {
+          const value = text.slice(t1.start, t2.end);
+          results.push({
+            category: "possible_name",
+            confidence: 0.78,
+            value,
+            start: t1.start,
+            end: t2.end,
+            entityType: "patient_name",
+            tier: 1,
+            reviewOnly: false,
+            source: "bare-tier1",
+            contextSnippet: extractContextSnippet(text, t1.start, t2.end),
+          });
+          occupied.push({ start: t1.start, end: t2.end });
+          usedTokenIndices.add(i);
+          usedTokenIndices.add(i + 1);
+        }
+      }
+      continue;
+    }
 
     // Try 3-token First Middle Last first, then 2-token First Last
     let matchedEndIdx = -1;
+    let unknownSurnameReviewMatch = false;
     if (i + 2 < tokens.length) {
       const t2 = tokens[i + 1];
       const t3 = tokens[i + 2];
       const gap12 = text.slice(t1.end, t2.start);
       const gap23 = text.slice(t2.end, t3.start);
       if (
-        /^[ \t]+$/.test(gap12) &&
-        /^[ \t]+$/.test(gap23) &&
+        NAME_GAP_RE.test(gap12) &&
+        NAME_GAP_RE.test(gap23) &&
         !isBlocked(t2.norm) &&
         !isBlocked(t3.norm) &&
         (isFirstNameEntry(t2.norm) || isLastNameEntry(t2.norm)) &&
@@ -208,8 +255,19 @@ export function detectTieredBareNames(
     if (matchedEndIdx === -1 && i + 1 < tokens.length) {
       const t2 = tokens[i + 1];
       const gap12 = text.slice(t1.end, t2.start);
-      if (/^[ \t]+$/.test(gap12) && !isBlocked(t2.norm) && isLastNameEntry(t2.norm)) {
+      if (NAME_GAP_RE.test(gap12) && !isBlocked(t2.norm) && isLastNameEntry(t2.norm)) {
         matchedEndIdx = i + 1;
+      } else if (
+        options?.unknownSurnameReview === true &&
+        NAME_GAP_RE.test(gap12) &&
+        !isBlocked(t2.norm) &&
+        t2.norm.length >= 3 &&
+        !GENERIC_NAME_LABELS.has(t2.raw.toLowerCase())
+      ) {
+        // Dictionary first name + unknown Title-Case second token: surface
+        // for review at Tier 2, never auto-mask (see option doc).
+        matchedEndIdx = i + 1;
+        unknownSurnameReviewMatch = true;
       }
     }
 
@@ -220,14 +278,14 @@ export function detectTieredBareNames(
       if (!GENERIC_NAME_LABELS.has(value.toLowerCase().trim()) && !overlapsAny(t1.start, endPos, occupied)) {
         results.push({
           category: "possible_name",
-          confidence: 0.78,
+          confidence: unknownSurnameReviewMatch ? 0.6 : 0.78,
           value,
           start: t1.start,
           end: endPos,
           entityType: "patient_name",
-          tier: 1,
-          reviewOnly: false,
-          source: "bare-tier1",
+          tier: unknownSurnameReviewMatch ? 2 : 1,
+          reviewOnly: unknownSurnameReviewMatch,
+          source: unknownSurnameReviewMatch ? "bare-tier2" : "bare-tier1",
           contextSnippet: extractContextSnippet(text, t1.start, endPos),
         });
         occupied.push({ start: t1.start, end: endPos });
@@ -323,13 +381,23 @@ export interface TableLabeledNameFinding {
 }
 
 function isLikelyCellNameValue(raw: string): { ok: boolean; value: string; isSingle: boolean } {
-  const cleaned = raw.trim().replace(/^[:.\-\s]+/, "").trim();
+  const cleaned = raw.trim().replace(/^[:.\-\s]+/, "").replace(/\s+/g, " ").trim();
   if (cleaned.length < 2 || cleaned.length > 80) return { ok: false, value: "", isSingle: false };
   if (GENERIC_NAME_LABELS.has(cleaned.toLowerCase())) return { ok: false, value: "", isSingle: false };
   if (TABLE_LABEL_CELL_RE.test(cleaned)) return { ok: false, value: "", isSingle: false };
   if (/\d/.test(cleaned)) return { ok: false, value: "", isSingle: false };
 
   const words = cleaned.split(/\s+/).filter(Boolean);
+  // A value cell often carries a trailing status word ("Carlos Torres
+  // Active"); drop trailing blocklisted/status tokens instead of claiming
+  // them as part of the name or rejecting the whole cell.
+  while (
+    words.length > 1 &&
+    (NAME_BLOCKLIST.has(foldTokenForDict(words[words.length - 1])) ||
+      STOP_WORDS.has(foldTokenForDict(words[words.length - 1])))
+  ) {
+    words.pop();
+  }
   if (words.length === 0 || words.length > 4) return { ok: false, value: "", isSingle: false };
   // Each significant word must start with an uppercase letter (or be a particle like "de"/"van")
   const particles = new Set(["de", "del", "la", "las", "los", "y", "van", "von", "der", "da", "di", "du", "le"]);
@@ -342,7 +410,7 @@ function isLikelyCellNameValue(raw: string): { ok: boolean; value: string; isSin
     // Allow non-ASCII accented names even if dictionary isn't loaded
     if (!/[^\x00-\x7F]/.test(cleaned)) return { ok: false, value: "", isSingle: false };
   }
-  return { ok: true, value: cleaned, isSingle: words.length === 1 };
+  return { ok: true, value: words.join(" "), isSingle: words.length === 1 };
 }
 
 /**
@@ -463,6 +531,7 @@ export function runFocusedNameScanPass(
   options?: {
     root?: Document | Element;
     activeProfiles?: readonly CustomNameProfile[];
+    unknownSurnameReview?: boolean;
   }
 ): FocusedNamePassResult {
   const occupied: Array<{ start: number; end: number }> = [...existingSpans];
@@ -488,6 +557,7 @@ export function runFocusedNameScanPass(
   const bareHits = detectTieredBareNames(snapshotText, {
     strictMode: true,
     existingSpans: occupied,
+    unknownSurnameReview: options?.unknownSurnameReview === true,
   });
   for (const hit of bareHits) {
     newCandidates.push(hit);
@@ -550,6 +620,39 @@ export function detectTextTableNames(
   for (let i = 0; i < lines.length; i++) {
     // eslint-disable-next-line security/detect-object-injection
     const headerCols = splitCols(lines[i].raw);
+    // Single-column name list: a lone label line ("Name") followed by one
+    // name per line — the shape a document roster takes after OCR. Rows
+    // must each look like a cell name value; the first row that does not
+    // ends the list so following prose is never claimed.
+    if (headerCols.length === 1 && TABLE_LABEL_CELL_RE.test(headerCols[0].text)) {
+      for (let r = i + 1; r < lines.length; r++) {
+        // eslint-disable-next-line security/detect-object-injection
+        const rowLine = lines[r];
+        if (!rowLine.raw.trim()) break;
+        if (TABLE_LABEL_CELL_RE.test(rowLine.raw.trim())) break;
+        const check = isLikelyCellNameValue(rowLine.raw);
+        if (!check.ok) break;
+        const valRel = rowLine.raw.indexOf(check.value);
+        if (valRel < 0) break;
+        const start = rowLine.start + valRel;
+        const end = start + check.value.length;
+        if (overlapsAny(start, end, occupied)) continue;
+        results.push({
+          category: "possible_name",
+          confidence: check.isSingle ? 0.62 : 0.82,
+          value: check.value,
+          start,
+          end,
+          entityType: "patient_name",
+          tier: check.isSingle ? 2 : 1,
+          reviewOnly: check.isSingle,
+          source: "table-cell",
+          contextSnippet: extractContextSnippet(text, start, end),
+        });
+        occupied.push({ start, end });
+      }
+      continue;
+    }
     if (headerCols.length < 2) continue;
     const nameColIndices: number[] = [];
     for (let c = 0; c < headerCols.length; c++) {
@@ -584,7 +687,10 @@ export function detectTextTableNames(
           end,
           entityType: "patient_name",
           tier: check.isSingle ? 2 : 1,
-          reviewOnly: true,
+          // A multi-token value under a name label is as strong as the DOM
+          // table path (auto-selected); a single token stays review-only
+          // unless the user enabled auto-mask single names.
+          reviewOnly: check.isSingle,
           source: "table-cell",
           contextSnippet: extractContextSnippet(text, start, end),
         });
