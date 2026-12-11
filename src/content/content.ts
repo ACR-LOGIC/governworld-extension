@@ -762,11 +762,15 @@ if (g.__gwRedactionContentLoaded !== true) {
         if (settings.medicalDictionaryEnabled === true) {
           const mode = settings.clinicMode ?? "general";
           await ensureMedicalDictionaryLoaded(mode);
-          const medMatches = detectMedicalDictionaryTerms(slice.combined, mode).map((m) => ({
-            ...m,
-            start: slice.globalStartOffset + m.start,
-            end: slice.globalStartOffset + m.end,
-          }));
+          const medMatches = detectMedicalDictionaryTerms(slice.combined, mode)
+            .map((m) => ({
+              ...m,
+              start: slice.globalStartOffset + m.start,
+              end: slice.globalStartOffset + m.end,
+            }))
+            // Merge, don't duplicate: a span already found (e.g. a labelled
+            // diagnosis) must not reappear as a second medical finding (B8).
+            .filter((m) => !winMatches.some((b) => m.start < b.end && m.end > b.start));
           winMatches.push(...medMatches);
         }
         rawMatches.push(...winMatches);
@@ -862,6 +866,18 @@ if (g.__gwRedactionContentLoaded !== true) {
         }
         frameMatches = enrichAndBoostNames(frameMatches);
       }
+      if (settings.medicalDictionaryEnabled === true) {
+        const mode = settings.clinicMode ?? "general";
+        await ensureMedicalDictionaryLoaded(mode);
+        const frameMed = detectMedicalDictionaryTerms(frameCombined, mode)
+          .map((m) => ({
+            ...m,
+            start: frameGlobalStart + m.start,
+            end: frameGlobalStart + m.end,
+          }))
+          .filter((m) => !frameMatches.some((b) => m.start < b.end && m.end > b.start));
+        frameMatches.push(...frameMed);
+      }
       rawMatches.push(...frameMatches);
     }
 
@@ -904,6 +920,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           findings.push({
             id: `svg_${match.category}_${match.start}_${match.end}_${i}`,
             category: match.category,
+            entityType: match.entityType,
             confidence: match.confidence,
             source: "local-rules",
             preview: maskValue(match.category, value),
@@ -936,6 +953,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           findings.push({
             id: `caption_${match.category}_${match.start}_${match.end}_${i}`,
             category: match.category,
+            entityType: match.entityType,
             confidence: match.confidence,
             source: "local-rules",
             preview: maskValue(match.category, value),
@@ -975,6 +993,7 @@ if (g.__gwRedactionContentLoaded !== true) {
         return {
           id: `attr_${match.category}_${match.start}_${match.end}_${i}`,
           category: match.category,
+          entityType: match.entityType,
           confidence: match.confidence,
           source: "attr" as const,
           preview: maskValue(match.category, value),
@@ -2027,7 +2046,11 @@ if (g.__gwRedactionContentLoaded !== true) {
       if (!isMedicalDictionaryLoaded(mode)) {
         await ensureMedicalDictionaryLoaded(mode);
       }
-      deltaMatches.push(...detectMedicalDictionaryTerms(newBuilt.combined, mode));
+      deltaMatches.push(
+        ...detectMedicalDictionaryTerms(newBuilt.combined, mode).filter(
+          (m) => !deltaMatches.some((b) => m.start < b.end && m.end > b.start)
+        )
+      );
     }
     deltaMatches = deltaMatches.filter((m) => m.confidence >= threshold(m.category));
     if (deltaMatches.length === 0) return;

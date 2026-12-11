@@ -687,7 +687,7 @@ export function showPasteGuardDialog(
   for (const match of matches) {
     const item = doc.createElement("div");
     item.className = "gw-finding-item";
-    const displayName = getFindingDisplayName(match.category, match.value);
+    const displayName = getFindingDisplayName(match.category, match.value, match.entityType);
     const masked = maskValue(match.category, match.value);
 
     // Page-derived values are rendered as text, never parsed as HTML: a

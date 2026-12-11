@@ -1102,7 +1102,7 @@ export function renderFindings(findings: Finding[]): void {
       checkbox.value = finding.id;
       checkbox.checked = finding.selected;
       checkbox.setAttribute("aria-checked", finding.selected ? "true" : "false");
-      checkbox.setAttribute("aria-label", `Select ${getCategoryLabel(currentLang, finding.category)} finding`);
+      checkbox.setAttribute("aria-label", `Select ${getDisplayCategoryLabel(currentLang, finding.category, finding.entityType)} finding`);
       checkbox.addEventListener("change", () => {
         checkbox.setAttribute("aria-checked", checkbox.checked ? "true" : "false");
         item.classList.toggle("finding--selected", checkbox.checked);
@@ -2829,7 +2829,7 @@ function renderDocFindings(): void {
       check.className = "finding__check";
       check.checked = selectedDocFindingIds.has(finding.id);
       check.setAttribute("aria-checked", check.checked ? "true" : "false");
-      check.setAttribute("aria-label", `Select ${getCategoryLabel(currentLang, finding.category)} finding on page ${page.index + 1}`);
+      check.setAttribute("aria-label", `Select ${getDisplayCategoryLabel(currentLang, finding.category, finding.entityType)} finding on page ${page.index + 1}`);
       check.addEventListener("change", () => {
         check.setAttribute("aria-checked", check.checked ? "true" : "false");
         finding.selected = check.checked;

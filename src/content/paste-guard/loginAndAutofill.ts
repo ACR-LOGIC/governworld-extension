@@ -423,9 +423,17 @@ export class AutofillValueTracker {
     });
 
     if (!currentValue || currentValue === prevVal) return false;
-    // Multi-character jump with no recent keystroke, or sudden burst >= 4 chars in < 50ms
-    if (delta >= 3 && msSinceKey > 120) return true;
-    if (delta >= 4 && msSinceKey < 50) return true;
+    // A >= 3-character jump in one input/change event cannot be one
+    // keystroke, whatever the timing. Password managers fill this way —
+    // including right after the user clicks or types in the field, and
+    // some dispatch synthetic keydown/keyup around the fill to satisfy
+    // frameworks. The old timing windows (> 120ms, or < 50ms burst) left
+    // a 50-120ms hole a manager fill landed in, after which lastValue had
+    // already absorbed the filled value so the blur backstop saw no delta
+    // and only submit caught it (B6). Inspection only dialogs when the
+    // jumped-in value actually carries sensitive findings, so IME commits
+    // and autocomplete picks of ordinary text pass silently.
+    if (delta >= 3) return true;
     // Complete value replacement with no keystroke
     if (msSinceKey > 150 && currentValue !== prevVal && currentValue.length >= 4) return true;
     return false;
