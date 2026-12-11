@@ -1584,6 +1584,39 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
   const recentlyInterceptedTargets = new WeakMap<HTMLElement, number>();
 
+  /**
+   * Fail-closed disclosure for the Priority Items vault: when Priority Items
+   * are enabled and the vault is locked, Priority Items cannot be checked, so
+   * no text operation may pass silently. Shows a plain disclosure dialog with
+   * Open Settings (unlock), Proceed anyway, and Cancel. `onProceed` is the
+   * path-specific action taken when the user explicitly chooses to proceed
+   * anyway (it is never silent). Returns void; the caller decides whether to
+   * continue with its own flow after the dialog is shown.
+   */
+  const showLockedVaultDialog = (target: HTMLElement, onProceed: () => void): void => {
+    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    if (!priorityLocked) return;
+    try {
+      openDialog(target, [], {
+        title: "GovernWorld — Priority Items locked",
+        subtitle: "Priority Items are locked and were not checked. Unlock the vault in Settings → Protection, or proceed anyway.",
+        sanitizeLabel: "Open Settings",
+        rawLabel: "Proceed anyway",
+        onSanitize: () => {
+          try {
+            window.open(chrome.runtime.getURL("popup.html"));
+          } catch {
+            // best effort
+          }
+        },
+        onRaw: onProceed,
+        onCancel: () => {},
+      });
+    } catch {
+      // Fail closed: dialog fault leaves the operation blocked.
+    }
+  };
+
   const handlePastedContent = (
     text: string,
     target: HTMLElement,
@@ -1604,38 +1637,20 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       if (typeof originalEvent.stopImmediatePropagation === "function") {
         originalEvent.stopImmediatePropagation();
       }
-      try {
-        openDialog(target, [], {
-          title: "GovernWorld — Priority Items locked",
-          subtitle: "Priority Items are locked and were not checked. Unlock the vault in Settings → Protection, or paste anyway.",
-          sanitizeLabel: "Open Settings",
-          rawLabel: "Paste anyway",
-          onSanitize: () => {
-            try {
-              window.open(chrome.runtime.getURL("popup.html"));
-            } catch {
-              // best effort
-            }
-          },
-          onRaw: () => {
-            insertTextIntoElement(target, text);
-            if (
-              effectiveSettings.notificationPrefs?.toastEnabled &&
-              effectiveSettings.notificationPrefs?.notifyPasteInterception
-            ) {
-              showToast({
-                title: "GovernWorld — Paste Shield",
-                message: "Pasted as-is (Priority Items locked).",
-                level: "warning",
-                durationMs: 3500,
-              });
-            }
-          },
-          onCancel: () => {},
-        });
-      } catch {
-        // Fail closed: paste stays cancelled and nothing reaches the page.
-      }
+      showLockedVaultDialog(target, () => {
+        insertTextIntoElement(target, text);
+        if (
+          effectiveSettings.notificationPrefs?.toastEnabled &&
+          effectiveSettings.notificationPrefs?.notifyPasteInterception
+        ) {
+          showToast({
+            title: "GovernWorld — Paste Shield",
+            message: "Pasted as-is (Priority Items locked).",
+            level: "warning",
+            durationMs: 3500,
+          });
+        }
+      });
       return;
     }
 
@@ -1762,6 +1777,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         complianceReason: complianceEval.reason,
         onSanitize: () => {
           const sanitized = sanitizePastedText(text, matches, effectiveSettings.defaultStampText);
+          // Tag as user-approved so the autofill tracker does not re-intercept
+          // the inserted text as a non-user fill.
+          autofillTracker.markInspected(target, sanitized);
           insertTextIntoElement(target, sanitized);
           if (effectiveSettings.notificationPrefs?.toastEnabled && effectiveSettings.notificationPrefs?.notifyPasteInterception) {
             showToast({
@@ -1773,6 +1791,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           }
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
+          // Tag as user-approved ("Paste Unchanged") so the autofill tracker
+          // does not re-intercept the raw text the user explicitly chose to paste.
+          autofillTracker.markInspected(target, text);
           insertTextIntoElement(target, text);
         },
         onCancel: () => {},
@@ -2280,7 +2301,26 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (!text || text.trim().length === 0) return;
 
     const matches = detectGuardFindings(text);
-    if (matches.length === 0) return;
+    // A locked vault means Priority Items cannot be checked. Even when no
+    // detector match is found, a prompt submission must not pass silently:
+    // intercept and disclose, offering an explicit proceed-anyway or unlock.
+    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    if (matches.length === 0 && !priorityLocked) return;
+    if (matches.length === 0 && priorityLocked) {
+      originalEvent.preventDefault();
+      stopEventPropagation(originalEvent);
+      showLockedVaultDialog(target, () => {
+        // Explicit proceed-anyway: release this one submission so the page's
+        // native send handler runs; this guard will not re-intercept it.
+        approvedSyntheticEvents.add(originalEvent);
+        try {
+          target.dispatchEvent(originalEvent);
+        } catch {
+          // best effort
+        }
+      });
+      return;
+    }
 
     // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
     // field of an active login-classified form (text is already the full field value on Enter/Send).
@@ -2490,6 +2530,35 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         sensitiveFields.push({ input, value: val, matches });
         if (!culpritElement) culpritElement = input;
       }
+    }
+
+    // A locked vault means Priority Items cannot be checked. Even when no
+    // detector match is found, a form submission must not pass silently:
+    // intercept and disclose, offering an explicit proceed-anyway or unlock.
+    const priorityLocked = cachedSettings.priorityItemsEnabled && cachedPriorityState === "locked";
+    if (foundMatches.length === 0 && !priorityLocked) return;
+    if (foundMatches.length === 0 && priorityLocked) {
+      e.preventDefault();
+      if (typeof e.stopImmediatePropagation === "function") {
+        e.stopImmediatePropagation();
+      } else {
+        e.stopPropagation();
+      }
+      showLockedVaultDialog(culpritElement ?? form, () => {
+        // Explicit proceed-anyway: release this one submission. The onSubmit
+        // listener skips re-interception once the form is marked approved.
+        approvedSendForms.add(form);
+        try {
+          if (typeof form.requestSubmit === "function") {
+            form.requestSubmit();
+          } else {
+            form.submit();
+          }
+        } catch {
+          // best effort
+        }
+      });
+      return;
     }
 
     if (foundMatches.length === 0) return;
