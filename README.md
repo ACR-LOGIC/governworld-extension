@@ -152,7 +152,7 @@ For other Chromium browsers, or to verify a release package yourself:
 Verify the download before installing (Windows PowerShell: `Get-FileHash governworld-<version>.crx -Algorithm SHA256`; Mac Terminal: `shasum -a 256 governworld-<version>.crx`) and compare it with the matching line in `SHA256SUMS.txt`.
 
 ### Build the Package First
-Before loading into any browser, build the production bundle. Requires **Node.js 22.13+** and npm 11+:
+Before loading into any browser, build the production bundle. Requires **Node.js 22.13+** and npm 10+:
 ```bash
 git clone https://github.com/ACR-LOGIC/governworld-extension.git
 cd governworld-extension
@@ -610,7 +610,7 @@ The extension is **fully functional in standalone local mode**.
 
 ### Prerequisites
 - Node.js 22.13+ (per `package.json` engines)
-- npm 11+ (current npm; older npm misreads the lockfile's optional peer entries and refuses `npm ci`)
+- npm 10+ (per `package.json` engines)
 
 ### Build Commands
 ```bash

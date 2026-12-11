@@ -41,7 +41,7 @@ If GovernWorld helps protect your privacy or workflow, you can support ongoing m
 
 ### Prerequisites
 - Node.js 22.13+
-- npm 11+ (current npm; older npm refuses `npm ci` on this lockfile)
+- npm 10+
 - Google Chrome (or Chromium-based browser)
 
 ### Setup & Local Development
