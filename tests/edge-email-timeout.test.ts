@@ -3,29 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   sendAdminGrantEmail,
   sendPairingTokenEmail,
-} from "../supabase/functions/_shared/email.js";
-
-declare global {
-  // Minimal ambient for the Deno edge runtime, so the edge module under test
-  // typechecks under the repo tsconfig (which carries no Deno types).
-  // eslint-disable-next-line no-var
-  var Deno: { env: { get(key: string): string | undefined } };
-}
+} from "../src/shared/supabaseEmail.js";
 
 const RESEND_API_KEY = "re_test_key";
 const FROM = "governworld@example.com";
 
 function installDenoEnv() {
-  vi.stubGlobal("Deno", {
-    env: {
-      get: (key: string) =>
-        key === "RESEND_API_KEY"
-          ? RESEND_API_KEY
-          : key === "GW_GRANT_EMAIL_FROM"
-            ? FROM
-            : undefined,
-    },
-  });
+  process.env.RESEND_API_KEY = RESEND_API_KEY;
+  process.env.GW_GRANT_EMAIL_FROM = FROM;
 }
 
 /**
@@ -61,6 +46,8 @@ describe("supabase/functions/_shared/email.ts Resend timeout", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    delete process.env.RESEND_API_KEY;
+    delete process.env.GW_GRANT_EMAIL_FROM;
   });
 
   it("sendAdminGrantEmail passes an AbortSignal and fails after ~10s instead of hanging", async () => {
