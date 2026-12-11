@@ -88,10 +88,10 @@ If GovernWorld helps protect your privacy or workflow, you can support ongoing m
 
 ## Release Versioning & Single-Source Parity
 
-`package.json` (`"version"`) is the **single source of truth** for the extension version (`0.5.0`). Do not edit version strings manually across manifests, source files, or documentation:
+`package.json` (`"version"`) is the **single source of truth** for the extension version (`0.6.0`). Do not edit version strings manually across manifests, source files, or documentation:
 
 1. Bump `"version"` in `package.json` only.
-2. Synchronize all derived surfaces (`package-lock.json`, `manifest.json`, `manifest.firefox.json`, `src/api/config.ts`, `src/popup/privacy.html`, `README.md`, and `AGENTS.md`) via:
+2. Synchronize all derived surfaces (`package-lock.json`, `manifest.json`, `manifest.firefox.json`, `src/api/config.ts`, `src/popup/privacy.html`, and `README.md`) via:
    ```bash
    npm run sync:version
    ```
@@ -133,4 +133,4 @@ All pull requests and release builds execute `npm run gates:ci` (`scripts/run-ci
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026

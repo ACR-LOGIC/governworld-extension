@@ -75,7 +75,7 @@ note governs — the older "Done" is scoped to its own block, named explicitly.
 
 ### Release v0.4.0 (2026-11-19)
 
-Current release target (`v0.4.0`). Multi-browser release ZIPs (`governworld-chrome-v0.4.0.zip`, `governworld-firefox-v0.4.0.zip`) and `SHA256SUMS.txt` are built, verified, and attached to the GitHub Release by `.github/workflows/release.yml` when tag `v0.4.0` is pushed.
+Historical release target (`v0.4.0`). Multi-browser release ZIPs and `SHA256SUMS.txt` are built, verified, and attached to the GitHub Release by `.github/workflows/release.yml` when a release tag is pushed. Current live store version: v0.5.1 on the Chrome Web Store (2026-11-30); v0.6.0 prepared 2026-12-11, GitHub release and store upload pending merge. Latest GitHub release v0.5.0. Evidence blocks for v0.5.0/v0.5.1/v0.6.0 still need to be recorded here.
 
 | Field | Value |
 |---|---|
@@ -203,7 +203,7 @@ detection, policy, or UI-behavior changes — full suite re-run below.
 | Firefox/Safari zip structural check | ✅ Manifest shape, locked gecko id, bundles, tessdata, Safari `INSTALL.txt` all present |
 | `npm run verify:zip` (Chromium artifact) | ⚠️ Partial: all 22 structural checks pass; live-browser stage unrunnable here (see sign-off caveats) |
 | `npm run verify:digests` | ✅ Pass (after recording) |
-| Headed-browser enforcement matrix | ⬜ Pending — recorded in `BROWSER_SUPPORT.md` when executed |
+| Headed-browser enforcement matrix | ⬜ Pending — recorded here when executed |
 
 **Security review sign-off for `d89baa2`: OBTAINED 2026-09-30 (first-party).**
 Recorded at the principal's direction ("Sign off d89baa2"). Scope: the
@@ -246,7 +246,7 @@ as approval.
 | `npm run sync:sidepanel:check`, dead-CSS check | ✅ ok, 0 dead selectors |
 | `npm audit --omit=dev` | ✅ 0 vulnerabilities |
 | `npm run verify:zip` (Chromium artifact) | ⚠️ Partial: all 22 structural checks pass (manifest root, references, offline assets, legal pages, links); the live-browser stage could not run here (no Playwright browser binaries and no display in this environment) |
-| Headed-browser enforcement matrix | ⬜ Pending — unit + happy-dom enforcement suites pass; Chrome/Firefox/Safari runs recorded in `BROWSER_SUPPORT.md` when executed |
+| Headed-browser enforcement matrix | ⬜ Pending — unit + happy-dom enforcement suites pass; Chrome/Firefox/Safari runs recorded here when executed |
 
 **Security review sign-off for `d89baa2`: NOT YET OBTAINED.** First-party
 review only when given (the reviewer is the author); it must not be presented
@@ -385,8 +385,7 @@ because there was nothing to remove.
   attribute findings are excluded from masking, redacted copy, and overlays;
   raw attribute values are never persisted (masked previews only).
 - Audit log remains metadata-only with ECDSA P-256 detached signatures.
-- Paste enforcement is one engine across browsers (`BROWSER_SUPPORT.md` for
-  the per-browser matrix, `SECURITY_ENFORCEMENT.md` for the boundary). The
+- Paste enforcement is one engine across browsers. The
   status banner reports `always-on-active` only with proof (registration API
   present and the site-access grant held); every other state names its gap.
 
@@ -441,4 +440,4 @@ distributable.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026

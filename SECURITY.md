@@ -1,8 +1,8 @@
-# Security Policy — GovernWorld Chrome Extension
+# Security Policy — GovernWorld Data Authority
 
 ## Security Architecture & Guarantees
 
-The GovernWorld Chrome Extension is designed with a **strict local-first, zero-telemetry security model**:
+GovernWorld Data Authority is designed with a **strict local-first, zero-telemetry security model**:
 
 1. **On-Device Processing:** All detection, regular expression evaluation, identifier validation (SSN, Luhn, DEA, MBI, NPI, ISO 7064 Mod-97 IBAN, ICAO Doc 9303 MRZ, Passports), OCR extraction, and document flattening occur entirely on the user's local device.
 2. **Zero Network Transmission for Content:** The extension transmits zero scanned page content, zero raw sensitive findings, and zero document bytes over any network interface. In standalone `LOCAL` mode (default on install), it makes zero network requests and sends zero background heartbeats. Optional organizational pairing (`MANAGE` mode via single-entry Office Manager Coordination, pre-pairing consent warning, and non-reversible admin lock) isolates telemetry formatting inside `telemetry-worker.js` / `telemetrySandbox.ts` and emits strictly closed-schema health metadata (status enums, UTC timestamps, browser family enum, policy version/integrity hashes) while never transmitting browsing history, visited URLs, search queries, page text, credentials, chats, or personal files.
@@ -11,7 +11,8 @@ The GovernWorld Chrome Extension is designed with a **strict local-first, zero-t
 5. **Cryptographic Audit Trail & Compliance Attestation:** Audit logging records metadata-only, ECDSA P-256 signed event chains. Standalone, printable Verifiable Compliance Certificates (`governworld-compliance-certificate-*.html`) attest to zero-egress local processing and key authenticity without exposing raw sensitive values.
 6. **No Remote Code Execution:** The extension strictly enforces Manifest V3 Content Security Policy (`script-src 'self' 'wasm-unsafe-eval'`). No remote scripts, `eval()`, or dynamic code injection from untrusted sources are permitted.
 7. **Rule Import & ReDoS Defense:** Imported user logic rules undergo rigorous client-side schema parsing and ReDoS execution safety analysis (`isSafeRegex`) to eliminate denial-of-service risks prior to local storage.
-8. **Site-Specific DLP Policy Studio:** User-configured URL governance policies enforce fail-closed controls (Strict Block, Auto-Redact, Warn) preventing raw data leaks on target hosts, backed by signed audit records.
+8. **Authenticated Management Endpoints & Heartbeat Nonce:** Admin and billing edge functions require a verified JWT; seat-session endpoints validate the seat token, and heartbeat requests must carry a fresh UUID nonce, so captured heartbeats cannot be replayed. Older paired extension versions that do not send a nonce receive HTTP 400 on heartbeat until they update. The backend source is not part of this public repository; the extension pairs through the deployed backend over HTTPS and never reads backend code at runtime.
+9. **Site-Specific DLP Policy Studio:** User-configured URL governance policies enforce fail-closed controls (Strict Block, Auto-Redact, Warn) preventing raw data leaks on target hosts, backed by signed audit records.
 
 ## Reporting a Vulnerability
 
@@ -23,4 +24,4 @@ If you discover a security vulnerability or privacy violation within this projec
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026

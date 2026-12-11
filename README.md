@@ -1,7 +1,7 @@
-# GovernWorld Extension
+# GovernWorld Data Authority
 
 [![CI](https://github.com/ACR-LOGIC/governworld-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/ACR-LOGIC/governworld-extension/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/Version-0.5.1-blue.svg)](https://github.com/ACR-LOGIC/governworld-extension/releases/tag/v0.5.1)
+[![Version](https://img.shields.io/badge/Version-0.6.0-blue.svg)](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan)
 [![License](https://img.shields.io/badge/License-BSL--1.1%20Source--Available-orange.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Extension-Manifest%20V3-green.svg)](manifest.json)
 [![Local-First](https://img.shields.io/badge/Architecture-Local--First-brightgreen.svg)](#local-first-architecture--privacy-guarantees)
@@ -9,9 +9,13 @@
 [![Support on Buy Me A Coffee](https://img.shields.io/badge/Support-Buy%20Me%20A%20Coffee-ff813f?logo=buy-me-a-coffee&logoColor=white)](https://buymeacoffee.com/governworld)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github)](https://github.com/sponsors/ACR-LOGIC)
 
-The **GovernWorld Extension** (`v0.5.1`) is a local-first browser protection tool that runs GovernWorld's deterministic detection and redaction engine directly in your web browser. It lets users detect, mask, and redact sensitive Personally Identifiable Information (PII), Protected Health Information (PHI), financial data, credentials, and custom patterns on web pages you choose to scan and in uploaded documents (PDF, DOCX, images). The page text and document content you scan **never leave your device** — the local detection and document pipelines have no network path at all. Optional organizational pairing (`MANAGE` mode) and optional account-linking flows are inactive by default and transmit non-content metadata only when explicitly enabled.
+**GovernWorld Data Authority** (`v0.6.0`; the live Chrome Web Store build is v0.5.1, with v0.6.0 in release preparation — [Chrome Web Store](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan)) is a local-first data-governance browser extension that runs GovernWorld's deterministic detection and redaction engine directly in your web browser. It lets users detect, mask, and redact sensitive Personally Identifiable Information (PII), Protected Health Information (PHI), financial data, credentials, and custom patterns on web pages you choose to scan and in uploaded documents (PDF, DOCX, images). The page text and document content you scan **never leave your device** — the local detection and document pipelines have no network path at all. Optional organizational pairing (`MANAGE` mode) and optional account-linking flows are inactive by default and transmit non-content metadata only when explicitly enabled.
 
-> **Licensing:** GovernWorld Extension is source-available under **Business Source License 1.1 (BSL 1.1)** — free for personal, educational, academic, government, and internal non-commercial use (transitioning to Apache License 2.0 on November 13, 2030). Commercial hosting, resale, or competing products require a separate commercial license from Andres Chavez Ramirez (`andres@acr-logic.com`). This is not an OSI-approved open-source license. See [LICENSE](LICENSE) for details.
+> **Licensing:** GovernWorld Data Authority is source-available under **Business Source License 1.1 (BSL 1.1)** — free for personal, educational, academic, government, and internal non-commercial use (transitioning to Apache License 2.0 on November 13, 2030). Commercial hosting, resale, or competing products require a separate commercial license from Andres Chavez Ramirez (`andres@acr-logic.com`). This is not an OSI-approved open-source license. See [LICENSE](LICENSE) for details.
+
+**Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [Extension privacy notice](https://governworld.acrlogic.com/chrome-extension-privacy) · [GitHub org](https://github.com/ACR-LOGIC) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-operations) · Business phone: (210) 588-0891
+
+By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtime governance for data, actions, and destinations. Outcomes are allow, allow with rules, allow with strict conditions or redaction, or block.
 
 ---
 
@@ -81,7 +85,7 @@ The **GovernWorld Extension** (`v0.5.1`) is a local-first browser protection too
 5. **Custom Logic, Policy Studio & Governance:**
    - Redaction/Logic Wizard for creating/testing custom detection rules locally; offline custom-rules JSON export/import with schema validation, ReDoS-safe checks, and duplicate-safe merge.
    - Policy Studio for site-specific DLP rules (URL scopes, templates, category scopes, block/auto-redact/warn, full-site access blocking barrier) with audited enforcement.
-   - Enterprise MANAGE mode supports one-time pairing via organization pairing codes, dynamic signed policy distribution, administrative policy lockdown (locking required categories and modes while keeping accessibility tools unlocked), and periodic lightweight health checks (see `docs/ENTERPRISE_DEPLOYMENT.md`).
+   - Enterprise MANAGE mode supports one-time pairing via organization pairing codes, dynamic signed policy distribution, administrative policy lockdown (locking required categories and modes while keeping accessibility tools unlocked), and periodic lightweight health checks.
 
 6. **Auditability, Exports & Reports:**
    - ECDSA P-256 signed, metadata-only local audit trail for scans, masking, document operations, policy/preset changes, and audited actions.
@@ -104,6 +108,14 @@ The **GovernWorld Extension** (`v0.5.1`) is a local-first browser protection too
    - Optional runtime notification permission for scan/findings notices.
    - Optional account linking / extension-license flows (user-provided gateway origin + session credential) and community/account/policy-sync surfaces are present in UI/architecture but network/community submission/retrieval paths are disabled or gated by default in this build; core detection/redaction remains fully local and offline-capable. No scan content or raw sensitive values are transmitted by local protection flows.
 
+11. **Priority Items, Client Profiles & Guided Verification:**
+   - **My Priority Items:** an optional local watchlist of values you choose (names, account numbers, other personal data), stored on-device in an encrypted vault (AES-256-GCM, PBKDF2 key derivation) protected by a password, passphrase, or passcode you set. Priority matches run on top of regular detection, including the first scan. Vault contents never leave the device and are never visible to administrators.
+   - **Custom client profiles:** named local profiles (for example one client's names and values) with run modes and schedules; only the selected profile runs, on top of the regular custom-logic baseline. Profiles are stored locally in browser extension storage and never transmitted.
+   - **Scan for Names** (pages and documents) and **Scan for Medical Terms** (documents) run a focused second pass when the first scan may have missed names or clinical terms. Settings can always scan documents for names and medical terms on upload.
+   - **Long documents** are processed in page-window cycles (20 pages by default; 40/60/80 configurable) on a local copy; the original file is never modified.
+   - **Pre-export verification:** before every download, share, print, or copy, a verification step asks you to review the result and confirm with **"I understand"** — detection is deterministic, not AI, and the person handling the sensitive file stays accountable. Anything missed can be covered with manual boxes.
+   - **Live scan masks** appear as findings are found; deselecting a finding in the sidebar immediately removes its mask. Returning to a page never shows a stale coverage number.
+
 ---
 
 ## Browser Compatibility & Cross-Platform Installation Guide
@@ -116,12 +128,19 @@ GovernWorld is engineered to conform to the **W3C WebExtensions Manifest V3 spec
 | Chrome 116+ | **Shipped and verified** | Manifest V3. The build target; every automated gate runs against it. |
 | Edge 116+ | **Shipped and verified** | Chromium-based; same MV3 build as Chrome. |
 | Brave, Opera, Vivaldi, Arc | Supported, unverified | Chromium-based and load the same unpacked build. Not covered by the automated gates, so treat as untested rather than confirmed. |
-| Firefox 109+ | **Packaged (`npm run build:firefox`)** | Own MV3 manifest (`manifest.firefox.json`), locked add-on id, sidebar panel. Page protection, paste guard, and scanning ship; Document Studio needs an offscreen-capable runtime, so document jobs report an explicit error where it is absent. Browser-run QA pending — see `BROWSER_SUPPORT.md`. |
+| Firefox 115+ | **Packaged (`npm run build:firefox`)** | Own MV3 manifest (`manifest.firefox.json`), locked add-on id, sidebar panel. Page protection, paste guard, and scanning ship; Document Studio needs an offscreen-capable runtime, so document jobs report an explicit error where it is absent. Browser-run QA pending. |
 | Safari | **Payload only, not distributable from here** | `npm run build:safari` produces the web-extension file set; packaging it into a signed app requires a Mac with Xcode (`xcrun safari-web-extension-packager`) or App Store Connect (Apple Developer Program). No distributable Safari artifact is claimed. |
 ```
 
-### Install the released build (no build needed)
-The fastest install is the prebuilt release — no clone, no build:
+### Install from the Chrome Web Store (recommended)
+GovernWorld Data Authority is live on the Chrome Web Store (v0.5.1 today; v0.6.0 in release preparation):
+
+1. Open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) in Chrome or Edge.
+2. Click **Add to Chrome** (or **Get** in Edge) and confirm.
+3. Click the puzzle icon in the toolbar and pin **GovernWorld Data Authority** for quick access.
+
+### Install the released build manually (no build needed)
+For other Chromium browsers, or to verify a release package yourself:
 
 1. Open the [latest release](https://github.com/ACR-LOGIC/governworld-extension/releases/latest) and download `governworld-<version>.crx` (plus `SHA256SUMS.txt` to verify it).
 2. Open Chrome or Edge and navigate to `chrome://extensions/` (or `edge://extensions/`).
@@ -218,7 +237,7 @@ produces the web-extension file set in `dist-safari/`; turning it into an
 installable Safari extension requires packaging it as an app — either with
 Xcode on a Mac or through App Store Connect (Apple Developer Program) — which
 is unavailable on this build machine. No distributable Safari artifact is
-claimed; see `BROWSER_SUPPORT.md` for the exact blocker and commands.
+claimed; packaging requires Apple tooling as described below.
 
 With Xcode installed, the packaging step is:
 
@@ -243,7 +262,7 @@ iMessage, native apps, or the OS.
 
 ## Operating Modes: LOCAL vs. MANAGE
 
-GovernWorld Extension v0.5.1 supports two user-facing operating modes:
+GovernWorld Data Authority v0.6.0 supports two user-facing operating modes:
 
 ```text
 +-----------------------------------------------------------------------------------+
@@ -280,7 +299,7 @@ In **LOCAL mode**, the extension starts and runs as an autonomous, self-containe
 
 ---
 
-> **Supabase pairing:** MANAGE mode pairs through a pinned Supabase backend (`https://lkgcehdwasewwoieyoip.supabase.co/*`; fail-closed Ed25519 signature verification, closed-schema telemetry isolation, single-seat multi-browser binding). LOCAL mode is unchanged: zero network egress. Details in [docs/security/SUPABASE_PUBLIC_ARCHITECTURE.md](docs/security/SUPABASE_PUBLIC_ARCHITECTURE.md).
+> **Supabase pairing:** MANAGE mode pairs through a pinned Supabase backend (`https://lkgcehdwasewwoieyoip.supabase.co/*`; fail-closed Ed25519 signature verification, closed-schema telemetry isolation, single-seat multi-browser binding). LOCAL mode is unchanged: zero network egress.
 
 ## Extension Policy Updates vs. Extension Software Updates
 
@@ -482,7 +501,7 @@ toolbar action, the context menu, or the keyboard shortcut). Always-on is the
 explicit opt-in for standing access — requested at runtime as optional
 `http://*/*` + `https://*/*` origins (never the `<all_urls>` blanket), and
 revocable at any time. See [PERMISSIONS.md](docs/security/PERMISSIONS.md) for what is
-requested and why, and `BROWSER_SUPPORT.md` for per-browser coverage.
+requested and why.
 
 ---
 
@@ -663,8 +682,8 @@ You can also contribute by submitting new regex/checksum patterns, opening issue
 
 Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 
-GovernWorld Extension is **source-available** under **Business Source License 1.1 (BSL 1.1)** ([LICENSE](LICENSE)): free for personal, educational, academic, government, and internal non-commercial company use, transitioning to Apache License 2.0 after November 13, 2030. Commercial use, redistribution, resale, hosting, SaaS offerings, or competing products require a separate commercial license from Andres Chavez Ramirez (`andres@acr-logic.com`). This is not an open-source (OSI-approved) license.
+GovernWorld Data Authority is **source-available** under **Business Source License 1.1 (BSL 1.1)** ([LICENSE](LICENSE)): free for personal, educational, academic, government, and internal non-commercial company use, transitioning to Apache License 2.0 after November 13, 2030. Commercial use, redistribution, resale, hosting, SaaS offerings, or competing products require a separate commercial license from Andres Chavez Ramirez (`andres@acr-logic.com`). This is not an open-source (OSI-approved) license.
 
 ---
 
-Last verified on: November 28, 2026
+Last verified on: December 11, 2026

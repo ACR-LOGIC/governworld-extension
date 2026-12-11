@@ -1,10 +1,10 @@
 # Chrome Web Store Listing — GovernWorld Data Authority
 
-> **Last Updated:** 2026-12-09  
+> **Last Updated:** 2026-12-11  
 > **Extension Name:** GovernWorld Data Authority  
-> **Extension Version:** 0.5.1  
+> **Extension Version:** 0.6.0 (release in preparation; live store build v0.5.1)  
 > **Target Manifest Version:** Manifest V3  
-> **Status:** Ready for Submission
+> **Status:** Live on the Chrome Web Store (v0.5.1); v0.6.0 prepared, upload after merge — https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan
 
 ---
 
@@ -97,7 +97,7 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
   - **Item 6 (Cross-Origin Iframe Scanning & Honest Coverage):** Multi-frame `allFrames: true` injection with `matchOriginAsFallback: true`, session-persisted `frameId`/`documentId` map, non-deadlocking async `frameId`-addressed subframe dispatch with completion barrier (`SUBFRAME_SCAN_TIMEOUT_MS`), coverage reconciliation from `BLOCKED_BY_BROWSER_SECURITY` / `PARTIALLY_SCANNED` to `FULLY_SCANNED` once all frames report, 1×1 tracking-frame guard, and per-frame skip classification (`cross-origin-no-permission`, `sandboxed-no-same-origin`, `about-blank-or-srcdoc`).
   - **Item 8 (Signed Community Rule Packs Pipeline):** Synchronous user-gesture `chrome.permissions.request` for feed HTTPS origins plus pre-fetch `chrome.permissions.contains` enforcement, verify-before-parse signed manifest verification, wire-level size-capped HTTPS fetch (256 KiB manifest / 512 KiB pack), SHA-256 hash binding, monotonic version/seq anti-rollback, signed revocation list, root-authenticated key rotation, offline expiry stop condition, and daily `chrome.alarms` sync for opt-in pinned feeds (fail-closed by default when unconfigured).
   - **Item 9 (Bundled Spanish OCR Traineddata):** Vendored standard Tesseract 4.0.0 `spa.traineddata.gz` alongside `eng.traineddata.gz`, lazy-loaded on selection with single-pass bilingual `eng+spa`, single source of truth in `src/shared/ocrLanguages.ts` and validated in `src/shared/settings.ts` (unsupported codes stripped), and fail-closed rejection (never silent English fallback).
-  - Hardened admin-initiated Stripe billing in [`src/shared/billing.ts`](file:///c:/Projects/governworld-chrome-extension/src/shared/billing.ts), [`src/service-worker/index.ts`](file:///c:/Projects/governworld-chrome-extension/src/service-worker/index.ts), and [`src/service-worker/policySyncService.ts`](file:///c:/Projects/governworld-chrome-extension/src/service-worker/policySyncService.ts): added Starter (7 seats), Growth (20 seats), and Enterprise (50 seats) tier selection, validated Stripe Billing Portal deep-linking (`https://billing.stripe.com`), linked Stripe Checkout/Portal return URLs and console links to the ACR LOGIC Extension Manager web app (`https://acrlogic.com/browser-extension-manager/dashboard/billing/...`), and added explicit user-triggered `checkSubscriptionRecovery()` recovery from `HTTP 402` lapsed continuity while keeping automatic background sync zero-egress in standalone `LOCAL` and lapsed `MANAGE` states.
+  - Hardened admin-initiated Stripe billing in `src/shared/billing.ts`, `src/service-worker/index.ts`, and `src/service-worker/policySyncService.ts`: added Starter (7 seats), Growth (20 seats), and Enterprise (50 seats) tier selection, validated Stripe Billing Portal deep-linking (`https://billing.stripe.com`), linked Stripe Checkout/Portal return URLs and console links to the ACR LOGIC Extension Manager web app (`https://acrlogic.com/browser-extension-manager/dashboard/billing/...`), and added explicit user-triggered `checkSubscriptionRecovery()` recovery from `HTTP 402` lapsed continuity while keeping automatic background sync zero-egress in standalone `LOCAL` and lapsed `MANAGE` states.
   - Stripped bundled `tesseract.js` CDN fallback URLs (`cdn.jsdelivr.net`), `Blob`/`importScripts` wrapper (`spawnWorker.js`), and Webpack `new Function("return this")()` shim at build time (`scripts/lib/esbuild-plugins.mjs`, `build.mjs`, `scripts/build-firefox.mjs`, `scripts/build-safari.mjs`), enforcing extension-origin asset URLs only.
   - Extended built-artifact and release-zip verification (`tests/ocr-offline-assets.test.ts`, `scripts/verify-release-zip.mjs`) to fail on any CDN host string, remote `<script>`, or unguarded dynamic worker loader.
 - **0.5.0 (2026-11-28):** UI consolidation, telemetry isolation architecture, 8-digit Supabase pairing client scaffolding, and MV3 reliability release (submitted as standalone local-only).
@@ -124,7 +124,6 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
   - Sanitized shadow-root injection in Paste Shield (100% innerHTML-free).
   - Added drag-and-drop file inspection to Paste Shield.
   - Added Firefox AMO `data_collection_permissions` declaration (`"required": ["none"]`).
-  - Added enterprise policy deployment and configuration guide (`docs/ENTERPRISE_DEPLOYMENT.md`).
   - Updated dependencies to `pdfjs-dist@6.4.299`.
 - **0.1.0 (2026-09-27):** Initial release featuring local-first detection engine,
   document scanning & redaction, interactive Redaction Wizard, 10-part instruction
@@ -142,4 +141,4 @@ In accordance with Chrome Web Store Developer Program Policies (Limited Use and 
 
 ---
 
-Last verified on: December 6, 2026
+Last verified on: December 11, 2026
