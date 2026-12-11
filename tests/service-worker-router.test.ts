@@ -22,6 +22,7 @@ const messageListeners: MessageListener[] = [];
 const sessionStore = new Map<string, unknown>();
 const runtimeSent: unknown[] = [];
 const badgeTextCalls: Array<{ tabId?: number; text: string }> = [];
+const tabUpdatedListeners: Array<(tabId: number, changeInfo: Record<string, unknown>, tab: Record<string, unknown>) => void> = [];
 
 const chromeMock = {
   runtime: {
@@ -50,7 +51,9 @@ const chromeMock = {
       set: async (items: Record<string, unknown>) => {
         for (const [k, v] of Object.entries(items)) sessionStore.set(k, v);
       },
-      remove: async () => undefined,
+      remove: async (key: string | string[]) => {
+        for (const k of Array.isArray(key) ? key : [key]) sessionStore.delete(k);
+      },
     },
     local: {
       get: async () => ({}),
@@ -63,7 +66,9 @@ const chromeMock = {
     get: async () => ({ id: 42, url: "https://example.com" }),
     sendMessage: async () => undefined,
     onRemoved: { addListener: () => undefined },
-    onUpdated: { addListener: () => undefined },
+    onUpdated: {
+      addListener: (fn: (typeof tabUpdatedListeners)[number]) => tabUpdatedListeners.push(fn),
+    },
   },
   scripting: { executeScript: async () => undefined },
   commands: { onCommand: { addListener: () => undefined } },
@@ -389,5 +394,41 @@ describe("service-worker message routing (content-originated types require sende
     expect(response).toEqual({ ok: true });
     expect(runtimeSent).toHaveLength(1);
     expect(runtimeSent[0]).toMatchObject({ type: "POPUP_STATE" });
+  });
+
+  it("B7: accepts a navigation-rescan SCAN_RESULT under its new sessionId, replacing the stale page session", async () => {
+    sessionStore.set("scan:42", {
+      sessionId: "sess-old-page", mode: "local",
+      findings: [{ id: "email_0_1_0" }],
+      stats: { visibleChars: 100, truncated: false, totalFindings: 7 },
+      scannedAt: Date.now(), scanning: false,
+    });
+    const response = await invoke(
+      {
+        type: "SCAN_RESULT", requestId: "navigation_123", sessionId: "sess-new-page",
+        findings: [], stats: { visibleChars: 80, truncated: false, totalFindings: 0 },
+      },
+      { id: "test", url: "https://example.com/next", tab: { id: 42, url: "https://example.com/next" } }
+    );
+    expect(response).toEqual({ ok: true });
+    const stored = sessionStore.get("scan:42") as { sessionId: string; findings: unknown[]; stats: { totalFindings?: number } };
+    expect(stored.sessionId).toBe("sess-new-page");
+    expect(stored.findings).toEqual([]);
+    expect(stored.stats.totalFindings).toBe(0);
+    expect(runtimeSent.at(-1)).toMatchObject({ type: "POPUP_STATE" });
+  });
+
+  it("A4/B7: URL change clears the stale scan session so counts reset for the new page", async () => {
+    sessionStore.set("scan:42", {
+      sessionId: "sess-old-page", mode: "local", findings: [{ id: "email_0_1_0" }],
+      stats: { visibleChars: 100, truncated: false, totalFindings: 7 },
+      scannedAt: Date.now(), scanning: false,
+    });
+    expect(tabUpdatedListeners.length).toBeGreaterThan(0);
+    for (const fn of tabUpdatedListeners) {
+      fn(42, { url: "https://example.com/other#section" }, { id: 42, url: "https://example.com/other#section" });
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sessionStore.has("scan:42")).toBe(false);
   });
 });
