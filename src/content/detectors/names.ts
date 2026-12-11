@@ -26,7 +26,7 @@ const NAME_LABEL_WORDS =
 // break (label cell and value cell arrive as adjacent lines). A single space
 // is deliberately NOT a separator: "patient Maria arrived" is prose, and the
 // single-token fallback would flag prose words after every label word.
-const NAME_LABEL_SEPARATOR = "(?:[ \\t]*[:.\\-=|][ \\t]*|\\t[ \\t]*|[ \\t]{2,}|[ \\t]*\\r?\\n[ \\t]*)";
+const NAME_LABEL_SEPARATOR = "(?:[ \\t]*[:.\\-=|][ \\t]*|\\t[ \\t]*|[ \\t]{2,}|(?:[ \t]*\r?\n)+[ \t]*)\";
 export const NAME_LABEL_RE = new RegExp(
   `(?<=^|\\n)\\b${NAME_LABEL_WORDS}${NAME_LABEL_SEPARATOR}(?=\\S)|(?<![\\w])\\b${NAME_LABEL_WORDS}${NAME_LABEL_SEPARATOR}(?=\\S)`,
   "gi",
@@ -81,6 +81,8 @@ const GENERIC_LABEL_VALUE_TOKENS = new Set([
   "ACTIVE", "INACTIVE", "VERIFIED", "COMPLETE", "COMPLETED", "STATUS",
   "SUMMARY", "REPORT", "RECORD", "ACCOUNT", "PROFILE", "DETAILS",
   "DATE", "TIME", "ADDRESS", "PHONE", "EMAIL", "NAME", "PATIENT", "MEMBER",
+  "FIRST", "LAST", "USER", "YOUR", "ENTER", "FIELD", "ONE", "ATTENDING",
+  "PHYSICIAN", "PROVIDER", "DOCTOR", "CLINICIAN",
 ]);
 
 function hasGenericLabelValueToken(value: string): boolean {
@@ -230,6 +232,26 @@ export function detectNames(text: string): RawMatch[] {
         nameMatch = lineSlice.match(NAME_RE);
       }
       if (nameMatch) {
+        // Crossing a line break is only for completing a wrapped name: if
+        // two or more tokens already sit before the break, the name is
+        // complete and the next line is the next field ("John Doe\nLast
+        // Name: Smith", "Robert Smith\nAttending Physician | ..."). If one
+        // token sits before the break but the next line opens with an
+        // honorific or a field label, it is a new field, not a surname
+        // ("Name: Qwertyuiop\nDr. José Hernández").
+        const nlAt = nameMatch[0].search(/\r?\n/);
+        if (nlAt > 0) {
+          const beforeBreak = nameMatch[0].slice(0, nlAt).trim();
+          const afterBreak = nameMatch[0].slice(nlAt).replace(/^[\r\n \t]+/, "");
+          const beforeTokens = beforeBreak.split(/\s+/).filter(Boolean).length;
+          const nextLineIsField =
+            /^(?:Dr|Mr|Mrs|Ms|Mx|Prof|Sr|Sra|Srta)\.?\s/.test(afterBreak) ||
+            /^[\p{L}][\p{L} ]{1,30}:/u.test(afterBreak);
+          if (beforeTokens >= 2 || nextLineIsField) {
+            const idx = nameMatch.index ?? 0;
+            nameMatch = Object.assign([beforeBreak], { index: idx, input: valueWindow }) as RegExpMatchArray;
+          }
+        }
         // The multi-token matcher is greedy across the wrap: "Name: Carlos
         // Torres\nStatus: Active" would claim "Status" as a third name
         // token. Drop trailing generic/field-label tokens while a full
