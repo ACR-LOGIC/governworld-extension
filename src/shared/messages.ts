@@ -201,6 +201,14 @@ function isFinding(value: unknown): value is Finding {
   if (value.entityType !== undefined && (typeof value.entityType !== "string" || value.entityType.length > 64)) return false;
   if (value.frameId !== undefined && (typeof value.frameId !== "number" || !Number.isSafeInteger(value.frameId) || value.frameId < 0)) return false;
   if (!Array.isArray(value.rects) || value.rects.length > 1000 || !value.rects.every(isRect)) return false;
+  if (
+    value.leftVisibleReason !== undefined &&
+    value.leftVisibleReason !== "review-only" &&
+    value.leftVisibleReason !== "single-name-review" &&
+    value.leftVisibleReason !== "report-only-attribute" &&
+    value.leftVisibleReason !== "no-page-rect" &&
+    value.leftVisibleReason !== "deselected"
+  ) return false;
   if (value.source === "attr") {
     if (typeof value.attribute !== "string" || !ATTRIBUTE_NAMES.has(value.attribute) || value.selected !== false) return false;
   } else if (value.attribute !== undefined) return false;
@@ -223,6 +231,7 @@ function normalizeFindingArray(value: unknown): Finding[] | null {
     ...(finding.entityType !== undefined ? { entityType: finding.entityType } : {}),
     ...(finding.attribute !== undefined ? { attribute: finding.attribute } : {}),
     ...(finding.frameId !== undefined ? { frameId: finding.frameId } : {}),
+    ...(finding.leftVisibleReason !== undefined ? { leftVisibleReason: finding.leftVisibleReason } : {}),
     selected: finding.selected,
   }));
 }
