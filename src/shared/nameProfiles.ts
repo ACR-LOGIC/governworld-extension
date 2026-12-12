@@ -478,3 +478,45 @@ export function detectCustomProfileEntries(
 
   return results;
 }
+
+/**
+ * Add one finding's value to a custom profile (three-dot menu, "Add to
+ * profile"). Pure: returns the updated profile list plus whether the value
+ * was already there, so the UI can say so plainly instead of silently doing
+ * nothing. Names become person entries; every other category becomes a
+ * watchlist entry, which is how profile detection labels non-name values.
+ * The profile's run mode still governs when it runs — adding a value never
+ * widens a profile beyond the mode the user chose for it.
+ */
+export function addValueToProfile(
+  profiles: readonly CustomNameProfile[],
+  profileId: string,
+  value: string,
+  category: string
+): { profiles: CustomNameProfile[]; added: boolean; profileName: string } {
+  const trimmed = value.trim();
+  if (trimmed.length < 2 || trimmed.length > 120) {
+    throw new Error("This value cannot be added to a profile (it must be 2–120 characters).");
+  }
+  const target = profiles.find((p) => p.id === profileId);
+  if (!target) throw new Error("That profile no longer exists.");
+  const already = target.entries.some(
+    (e) => e.value.trim().toLocaleLowerCase() === trimmed.toLocaleLowerCase()
+  );
+  if (already) return { profiles: [...profiles], added: false, profileName: target.name };
+  if (target.entries.length >= 500) {
+    throw new Error(`Profile "${target.name}" already holds 500 entries, the local limit.`);
+  }
+  const entry: CustomNameEntry = {
+    value: trimmed,
+    type: category === "possible_name" ? "person" : "watchlist",
+    action: "mask",
+  };
+  return {
+    profiles: profiles.map((p) =>
+      p.id === profileId ? { ...p, entries: [...p.entries, entry] } : p
+    ),
+    added: true,
+    profileName: target.name,
+  };
+}

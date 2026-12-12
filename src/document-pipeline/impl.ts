@@ -17,6 +17,10 @@ import { applyBoxes, canvasToPngBytes, pagesToPdf } from "./render.js";
 import { pagePixelVerification, regionKey, verifyCanvasRegions, verifyEncodedPng, type RedactionVerification, type RegionCoverage } from "./verify.js";
 import { DocumentCancelledError } from "./contract.js";
 import {
+  loadFindingExceptions,
+  type FindingExceptionRule,
+} from "../shared/findingExceptions.js";
+import {
   previewKey as previewStoreKey,
   pageImageKey as pageImageStoreKey,
   putDocBytes,
@@ -119,6 +123,8 @@ export interface PreviewInput extends PipelineInput {
   medicalDictionaryEnabled?: boolean;
   clinicMode?: ClinicMode;
   priorityItems?: readonly PriorityItem[];
+  /** User Never block rules; loaded from local storage when omitted. */
+  exceptionRules?: readonly FindingExceptionRule[];
   /**
    * Identifier the caller uses to derive preview store keys. The preview bitmap
    * is written to the shared document store rather than returned inline, because
@@ -178,6 +184,25 @@ export interface PreviewOutput {
   pages: DocumentPage[];
   /** True when a Word document exceeded the character cap and was cut. */
   truncated: boolean;
+  /** Findings excepted by the user's Never block rules in this pass. */
+  exceptedCount: number;
+}
+
+/**
+ * Raw finding values for the three-dot menu, keyed by preview prefix +
+ * finding id. Memory only, latest document only: values never enter a
+ * message, storage, or the findings themselves (masked previews only).
+ * The popup/review ask the offscreen document for the one value the user
+ * explicitly acts on.
+ */
+const documentFindingValues = new Map<string, string>();
+
+export function getDocumentFindingValue(fileKey: string, findingId: string): string | null {
+  return documentFindingValues.get(`${fileKey}\n${findingId}`) ?? null;
+}
+
+export function clearDocumentFindingValues(): void {
+  documentFindingValues.clear();
 }
 
 export const LOW_OCR_CONFIDENCE_THRESHOLD = 60;
@@ -246,6 +271,9 @@ export async function runDocumentPreview(input: PreviewInput, signal?: AbortSign
       await ensureMedicalDictionaryLoaded(input.clinicMode ?? "general");
     }
     if (signal?.aborted) throw new DocumentCancelledError();
+    const exceptionRules = input.exceptionRules ?? (await loadFindingExceptions());
+    const exceptedOut = { count: 0 };
+    const collectedValues = new Map<string, string>();
     const findings = findingsFromOcrPages(ocrResults, input.enabledCategories, input.customPatterns, {
       customNameProfiles: input.customNameProfiles,
       focusedNameScan: input.focusedNameScan,
@@ -253,13 +281,23 @@ export async function runDocumentPreview(input: PreviewInput, signal?: AbortSign
       medicalDictionaryEnabled: input.medicalDictionaryEnabled,
       clinicMode: input.clinicMode,
       priorityItems: input.priorityItems,
+      exceptionRules,
+      documentName: input.name,
+      exceptedOut,
+      collectValues: collectedValues,
     });
+    // Latest document only: a new preview replaces retained values wholesale.
+    documentFindingValues.clear();
+    for (const [findingId, value] of collectedValues) {
+      if (documentFindingValues.size >= 5000) break;
+      documentFindingValues.set(`${input.previewKeyPrefix}\n${findingId}`, value);
+    }
     for (const f of findings) {
       const pageIndex = Number(f.nodeId.split(":").pop());
       const page = grouped.get(pageIndex);
       if (page) page.findings.push(f);
     }
-    return { pages: [...grouped.values()], truncated };
+    return { pages: [...grouped.values()], truncated, exceptedCount: exceptedOut.count };
   } catch (error) {
     if (signal?.aborted || error instanceof DocumentCancelledError) {
       await deleteDocBytesByPrefix(input.previewKeyPrefix).catch(() => undefined);

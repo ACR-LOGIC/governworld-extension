@@ -7,7 +7,12 @@ import {
   bytesToBase64,
   MAX_DOC_PAGES,
 } from "../document-pipeline/contract.js";
-import { runDocumentPreview, runDocumentRedact, runDocumentCount } from "../document-pipeline/impl.js";
+import {
+  runDocumentPreview,
+  runDocumentRedact,
+  runDocumentCount,
+  getDocumentFindingValue,
+} from "../document-pipeline/impl.js";
 import { resetOcr } from "../document-pipeline/ocr.js";
 import { getDocBytes } from "../shared/docStore.js";
 import { sanitizeErrorForLog } from "../shared/errorSanitizer.js";
@@ -54,7 +59,26 @@ const activeBlobUrls = new Set<string>();
 // blob: URL that is revoked immediately on download completion or discard.
 chrome.runtime.onMessage?.addListener((msg: unknown, _sender, sendResponse) => {
   if (!msg || typeof msg !== "object") return;
-  const req = msg as { type?: string; redactedKey?: string; mimeType?: string; blobUrl?: string };
+  const req = msg as {
+    type?: string;
+    redactedKey?: string;
+    mimeType?: string;
+    blobUrl?: string;
+    fileKey?: string;
+    findingId?: string;
+  };
+  if (
+    req.type === "OFFSCREEN_FINDING_VALUE" &&
+    typeof req.fileKey === "string" &&
+    typeof req.findingId === "string"
+  ) {
+    // Three-dot menu: the one document finding value the user is acting on,
+    // from this document's in-memory session. Extension pages only — web
+    // pages cannot send runtime messages to the extension.
+    const value = getDocumentFindingValue(req.fileKey, req.findingId);
+    sendResponse(value ? { ok: true, value } : { ok: false, error: "Value no longer available." });
+    return false;
+  }
   if (req.type === "OFFSCREEN_CREATE_BLOB_URL" && typeof req.redactedKey === "string") {
     void (async () => {
       try {
@@ -238,7 +262,7 @@ port.onMessage.addListener((raw: unknown) => {
       return;
     }
     if (op === "preview") {
-      const { pages, truncated } = await runDocumentPreview(
+      const { pages, truncated, exceptedCount } = await runDocumentPreview(
         {
           kind: raw.kind,
           bytes,
@@ -264,7 +288,15 @@ port.onMessage.addListener((raw: unknown) => {
         controller.signal
       );
       if (controller.signal.aborted) throw new DocumentCancelledError();
-      port.postMessage({ channel: OFFSCREEN_CHANNEL, op: "preview", jobId, ok: true, pages, truncated });
+      port.postMessage({
+        channel: OFFSCREEN_CHANNEL,
+        op: "preview",
+        jobId,
+        ok: true,
+        pages,
+        truncated,
+        exceptedCount,
+      });
       return;
     }
     const out = await runDocumentRedact(

@@ -496,6 +496,9 @@ function normalizeScanStats(value: unknown): ScanStats | null {
     ...(frameBoundaries ? { frameBoundaries } : {}),
     ...(frameCoverage ? { frameCoverage } : {}),
     ...(skippedProfiles && skippedProfiles.length > 0 ? { skippedProfiles } : {}),
+    ...(typeof value.exceptedCount === "number" && Number.isSafeInteger(value.exceptedCount) && value.exceptedCount > 0
+      ? { exceptedCount: value.exceptedCount }
+      : {}),
   };
 }
 
@@ -603,6 +606,8 @@ export function isScanSettings(value: unknown): value is ScanSettingsMessage {
     (value.alwaysScanNames === undefined || typeof value.alwaysScanNames === "boolean") &&
     (value.alwaysScanMedicalTerms === undefined || typeof value.alwaysScanMedicalTerms === "boolean") &&
     (value.rescanOnNavigation === undefined || typeof value.rescanOnNavigation === "boolean") &&
+    (value.protectedCategories === undefined ||
+      (Array.isArray(value.protectedCategories) && value.protectedCategories.every(isCategory))) &&
     (value.clinicMode === undefined || (typeof value.clinicMode === "string" && ["general", "pediatrics", "obgyn", "geriatrics", "urology"].includes(value.clinicMode))) &&
     (value.windowChars === undefined || (typeof value.windowChars === "number" && Number.isSafeInteger(value.windowChars) && value.windowChars >= 100)) &&
     (value.windowOverlapChars === undefined || (typeof value.windowOverlapChars === "number" && Number.isSafeInteger(value.windowOverlapChars) && value.windowOverlapChars >= 0)) &&
@@ -739,6 +744,9 @@ function normalizePopupState(value: unknown): PopupState | null {
     ...(coverageWarnings ? { coverageWarnings } : {}),
     ...(frameCoverage ? { frameCoverage } : {}),
     ...(skippedProfiles && skippedProfiles.length > 0 ? { skippedProfiles } : {}),
+    ...(typeof value.exceptedCount === "number" && Number.isSafeInteger(value.exceptedCount) && value.exceptedCount > 0
+      ? { exceptedCount: value.exceptedCount }
+      : {}),
     ...(pinnedTarget ? { pinnedTarget } : {}),
   };
 }
@@ -1172,7 +1180,7 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (raw.priorityItemsLocked !== undefined && typeof raw.priorityItemsLocked !== "boolean") return { ok: false, error: "Invalid priorityItemsLocked" };
       if (raw.addedNameCandidates !== undefined && (typeof raw.addedNameCandidates !== "number" || !Number.isSafeInteger(raw.addedNameCandidates) || raw.addedNameCandidates < 0)) return { ok: false, error: "Invalid addedNameCandidates" };
       if (raw.addedMedicalTerms !== undefined && (typeof raw.addedMedicalTerms !== "number" || !Number.isSafeInteger(raw.addedMedicalTerms) || raw.addedMedicalTerms < 0)) return { ok: false, error: "Invalid addedMedicalTerms" };
-      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}), ...(raw.priorityItemsLocked !== undefined ? { priorityItemsLocked: raw.priorityItemsLocked } : {}), ...(typeof raw.addedNameCandidates === "number" ? { addedNameCandidates: raw.addedNameCandidates } : {}), ...(typeof raw.addedMedicalTerms === "number" ? { addedMedicalTerms: raw.addedMedicalTerms } : {}) } };
+      return { ok: true, message: { type, requestId, docId: raw.docId, name: raw.name, fileKey: raw.fileKey, mimeType: raw.mimeType, kind: raw.kind, pages: raw.pages, ...(raw.totalPages !== undefined ? { totalPages: raw.totalPages } : {}), ...(raw.pageOffset !== undefined ? { pageOffset: raw.pageOffset } : {}), ...(raw.truncated !== undefined ? { truncated: raw.truncated } : {}), ...(raw.priorityItemsLocked !== undefined ? { priorityItemsLocked: raw.priorityItemsLocked } : {}), ...(typeof raw.exceptedCount === "number" && Number.isSafeInteger(raw.exceptedCount) && raw.exceptedCount > 0 ? { exceptedCount: raw.exceptedCount } : {}), ...(typeof raw.addedNameCandidates === "number" ? { addedNameCandidates: raw.addedNameCandidates } : {}), ...(typeof raw.addedMedicalTerms === "number" ? { addedMedicalTerms: raw.addedMedicalTerms } : {}) } };
     }
     case "POPUP_DOC_DONE": {
       if (!isName(raw.outputName)) return { ok: false, error: "Invalid outputName" };

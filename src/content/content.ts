@@ -37,6 +37,12 @@ import { ALL_CATEGORIES, coverageIsReduced, normalizeSettings, SETTINGS_KEY } fr
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
 import { detectPriorityItems, mergeUserEntryMatches } from "../shared/priorityItems.js";
+import {
+  loadFindingExceptions,
+  pageScopeKeyForUrl,
+  partitionByExceptions,
+  type FindingExceptionRule,
+} from "../shared/findingExceptions.js";
 import { buildCanonicalDocumentWindows } from "./normalization/canonical.js";
 import {
   observeMutations,
@@ -158,6 +164,18 @@ if (g.__gwRedactionContentLoaded !== true) {
   let lastWindowsTotal: number | undefined;
   let lastIncompleteWindows: IncompleteWindowInfo[] | undefined;
   let lastCoverageWarnings: import("../shared/types.js").CoverageWarning[] | undefined;
+  /** Findings excepted by the user's Never block rules in the last scan (disclosed, never hidden). */
+  let lastExceptedCount = 0;
+  let activeExceptionRules: FindingExceptionRule[] = [];
+  /**
+   * Raw values by finding id, in memory for this scan session only, so the
+   * finding's three-dot menu can add the value to a profile or hash it into
+   * a Never block rule. Findings themselves carry only masked previews;
+   * this map never leaves the content script except as the single value
+   * the user explicitly acts on, sent to our own popup. Cleared with the
+   * session.
+   */
+  const findingValues = new Map<string, string>();
 
   function clearSession() {
     sessionId = null;
@@ -188,6 +206,9 @@ if (g.__gwRedactionContentLoaded !== true) {
     lastWindowsTotal = undefined;
     lastIncompleteWindows = undefined;
     lastCoverageWarnings = undefined;
+    lastExceptedCount = 0;
+    activeExceptionRules = [];
+    findingValues.clear();
     if (mutationDebounceTimer !== null) {
       clearTimeout(mutationDebounceTimer);
       mutationDebounceTimer = null;
@@ -401,6 +422,7 @@ if (g.__gwRedactionContentLoaded !== true) {
     customPatterns: CustomPattern[] = []
   ): Finding[] {
     return rawMatches.map((match, i) => {
+      findingValues.set(`${match.category}_${match.start}_${match.end}_${i}`, match.value);
       const mapped = mapRange(segments, segmentStarts, combined.length, match.start, match.end);
       const rects = findingRectsFromRanges(mapped);
       const isCustom = match.category === "custom" || customPatterns.some((cp) => cp.category === match.category && cp.pattern);
@@ -618,6 +640,9 @@ if (g.__gwRedactionContentLoaded !== true) {
     const sessionTimeoutMs = settings.sessionTimeoutMs;
     activeSessionTimeoutMs = sessionTimeoutMs;
     currentSettings = settings;
+    findingValues.clear();
+    lastExceptedCount = 0;
+    activeExceptionRules = await loadFindingExceptions();
 
     // ── Layer 0: Single DOM Inventory Pass (Item 16) ──────────────────────
     let passResult: import("./normalization/pageInventory.js").DOMInventoryPassResult | null = null;
@@ -912,9 +937,20 @@ if (g.__gwRedactionContentLoaded !== true) {
       customPatternsPartiallyScanned ||
       incompleteWindows.length > 0;
 
-    const filteredMatches = rawMatches.filter(
+    const thresholdMatches = rawMatches.filter(
       (m) => m.confidence >= threshold(m.category)
     );
+    // Never block rules: explicit user exceptions, applied deterministically
+    // and counted for disclosure. Administrator-enforced categories are
+    // protected from user exceptions.
+    const exceptionPartition = partitionByExceptions(
+      thresholdMatches,
+      activeExceptionRules,
+      pageScopeKeyForUrl(typeof location !== "undefined" ? location.href : ""),
+      new Set(settings.protectedCategories ?? [])
+    );
+    const filteredMatches = exceptionPartition.kept;
+    lastExceptedCount += exceptionPartition.excepted.length;
     lastFirstPassSpans = filteredMatches.map((m) => ({ start: m.start, end: m.end }));
     findings = buildFindings(filteredMatches, settings.enabledCategories, customPatterns);
 
@@ -925,9 +961,14 @@ if (g.__gwRedactionContentLoaded !== true) {
         const svgText = svgSegments.map((s) => s.text).join("\n");
         const svgDetected = detectWithCoverage(svgText, settings.enabledCategories, customPatterns);
         if (svgDetected.partiallyScanned) customPatternsPartiallyScanned = true;
-        const svgMatches = svgDetected.matches.filter(
-          (m) => m.confidence >= threshold(m.category)
+        const svgPartition = partitionByExceptions(
+          svgDetected.matches.filter((m) => m.confidence >= threshold(m.category)),
+          activeExceptionRules,
+          pageScopeKeyForUrl(typeof location !== "undefined" ? location.href : ""),
+          new Set(settings.protectedCategories ?? [])
         );
+        const svgMatches = svgPartition.kept;
+        lastExceptedCount += svgPartition.excepted.length;
         const svgOffset = combined.length + 1; // beyond the DOM scan text
         svgMatches.forEach((match, i) => {
           const value = svgText.slice(match.start, match.end);
@@ -942,6 +983,7 @@ if (g.__gwRedactionContentLoaded !== true) {
             }
             accumulated += segLen + 1;
           }
+          findingValues.set(`svg_${match.category}_${match.start}_${match.end}_${i}`, value);
           findings.push({
             id: `svg_${match.category}_${match.start}_${match.end}_${i}`,
             category: match.category,
@@ -969,12 +1011,18 @@ if (g.__gwRedactionContentLoaded !== true) {
         const captionText = captions.map((c) => c.text).join("\n");
         const captionDetected = detectWithCoverage(captionText, settings.enabledCategories, customPatterns);
         if (captionDetected.partiallyScanned) customPatternsPartiallyScanned = true;
-        const captionMatches = captionDetected.matches.filter(
-          (m) => m.confidence >= threshold(m.category)
+        const captionPartition = partitionByExceptions(
+          captionDetected.matches.filter((m) => m.confidence >= threshold(m.category)),
+          activeExceptionRules,
+          pageScopeKeyForUrl(typeof location !== "undefined" ? location.href : ""),
+          new Set(settings.protectedCategories ?? [])
         );
+        const captionMatches = captionPartition.kept;
+        lastExceptedCount += captionPartition.excepted.length;
         const captionOffset = combined.length + 2000; // well beyond DOM text
         captionMatches.forEach((match, i) => {
           const value = captionText.slice(match.start, match.end);
+          findingValues.set(`caption_${match.category}_${match.start}_${match.end}_${i}`, value);
           findings.push({
             id: `caption_${match.category}_${match.start}_${match.end}_${i}`,
             category: match.category,
@@ -1008,11 +1056,17 @@ if (g.__gwRedactionContentLoaded !== true) {
       attrChars = attrScan.combined.length;
       const attrDetected = detectWithCoverage(attrScan.combined, settings.enabledCategories, customPatterns);
       if (attrDetected.partiallyScanned) customPatternsPartiallyScanned = true;
-      const attrMatches = attrDetected.matches.filter(
-        (m) => m.confidence >= threshold(m.category)
+      const attrPartition = partitionByExceptions(
+        attrDetected.matches.filter((m) => m.confidence >= threshold(m.category)),
+        activeExceptionRules,
+        pageScopeKeyForUrl(typeof location !== "undefined" ? location.href : ""),
+        new Set(settings.protectedCategories ?? [])
       );
+      const attrMatches = attrPartition.kept;
+      lastExceptedCount += attrPartition.excepted.length;
       const attrFindings = attrMatches.map((match, i) => {
         const value = attrScan!.combined.slice(match.start, match.end);
+        findingValues.set(`attr_${match.category}_${match.start}_${match.end}_${i}`, value);
         const pad = 120;
         const ctxSlice = attrScan!.combined.slice(Math.max(0, match.start - pad), Math.min(attrScan!.combined.length, match.end + pad));
         return {
@@ -1251,6 +1305,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           ? { incompleteWindows: lastIncompleteWindows }
           : {}),
         ...(lastDeferredMediaCount > 0 ? { deferredMediaCount: lastDeferredMediaCount } : {}),
+        ...(lastExceptedCount > 0 ? { exceptedCount: lastExceptedCount } : {}),
         ...(lastCoverageStatus !== undefined ? { coverageStatus: lastCoverageStatus } : {}),
         ...(lastCoverageWarnings && lastCoverageWarnings.length > 0
           ? { coverageWarnings: lastCoverageWarnings }
@@ -1405,6 +1460,58 @@ if (g.__gwRedactionContentLoaded !== true) {
         href: typeof location !== "undefined" ? location.href : "",
         origin: typeof location !== "undefined" ? location.origin : "",
       });
+      return true;
+    }
+
+    if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "FINDING_ACTION_VALUE") {
+      // Three-dot menu: the popup asks for the one value the user is acting
+      // on. Only a finding in the current session can be resolved, and only
+      // to our own extension pages (sender checked above).
+      const findingId = (raw as { findingId?: unknown }).findingId;
+      const finding = typeof findingId === "string" ? findings.find((f) => f.id === findingId) : undefined;
+      if (!finding) {
+        sendResponse({ ok: false, error: "Finding no longer available." });
+        return true;
+      }
+      let value = findingValues.get(finding.id);
+      if (!value && finding.source === "attr" && attrScan && finding.endOffset > finding.startOffset) {
+        value = attrScan.combined.slice(finding.startOffset, finding.endOffset);
+      }
+      if (
+        !value &&
+        finding.endOffset > finding.startOffset &&
+        finding.endOffset <= combined.length &&
+        finding.nodeId !== "svg" &&
+        finding.nodeId !== "video-caption" &&
+        !finding.nodeId.startsWith("media")
+      ) {
+        value = combined.slice(finding.startOffset, finding.endOffset);
+      }
+      sendResponse(
+        value
+          ? { ok: true, value, category: finding.category, pageUrl: typeof location !== "undefined" ? location.href : "" }
+          : { ok: false, error: "Value no longer available." }
+      );
+      return true;
+    }
+
+    if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "FINDING_ACTION_SPAN_VALUE") {
+      // Three-dot menu on a Scan-for-Medical candidate: resolve its span in
+      // the current scan text. Bounded, session-only, own pages only.
+      const req = raw as { start?: unknown; end?: unknown };
+      const valid =
+        typeof req.start === "number" &&
+        typeof req.end === "number" &&
+        req.start >= 0 &&
+        req.end > req.start &&
+        req.end - req.start <= 500 &&
+        req.end <= combined.length &&
+        Boolean(sessionId);
+      sendResponse(
+        valid
+          ? { ok: true, value: combined.slice(req.start as number, req.end as number) }
+          : { ok: false, error: "Value no longer available." }
+      );
       return true;
     }
 
@@ -1646,6 +1753,7 @@ if (g.__gwRedactionContentLoaded !== true) {
               targetId: pageTargetId ?? undefined,
             },
           };
+          findingValues.set(id, combined.slice(start, end));
           findings.push(promoted);
           lastFirstPassSpans.push({ start, end });
           recomputeOverlay(4);
@@ -1721,6 +1829,7 @@ if (g.__gwRedactionContentLoaded !== true) {
               parsedName: parseName(rawValue),
               selected: true,
             };
+            findingValues.set(id, rawValue);
             findings.push(promoted);
             lastFirstPassSpans.push({ start, end });
             recomputeOverlay(4);
@@ -1774,6 +1883,7 @@ if (g.__gwRedactionContentLoaded !== true) {
             parsedName: parseName(cellEntry.value),
             selected: true,
           };
+          findingValues.set(id, cellEntry.value);
           findings.push(promoted);
           recomputeOverlay(4);
           await emitScanResult(`promote_${Date.now()}`);
@@ -2161,6 +2271,14 @@ if (g.__gwRedactionContentLoaded !== true) {
       activeCustomProfiles
     );
     deltaMatches = deltaMatches.filter((m) => m.confidence >= threshold(m.category));
+    const deltaPartition = partitionByExceptions(
+      deltaMatches,
+      activeExceptionRules,
+      pageScopeKeyForUrl(typeof location !== "undefined" ? location.href : ""),
+      new Set(settings.protectedCategories ?? [])
+    );
+    deltaMatches = deltaPartition.kept;
+    lastExceptedCount += deltaPartition.excepted.length;
     if (deltaMatches.length === 0) return;
 
     const adjustedMatches = deltaMatches.map((m) => ({
@@ -2388,6 +2506,7 @@ interface ScanSettings {
   alwaysScanNames?: boolean;
   alwaysScanMedicalTerms?: boolean;
   rescanOnNavigation?: boolean;
+  protectedCategories?: FindingCategory[];
   windowChars?: number;
   windowOverlapChars?: number;
   maxTotalWindows?: number;

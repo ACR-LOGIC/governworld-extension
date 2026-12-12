@@ -216,6 +216,7 @@
         <p id="status" class="status-text"></p>
         <p id="summary-chars" class="footnote"></p>
         <p id="skipped-profiles-summary" class="footnote" role="status" aria-live="polite" hidden></p>
+        <p id="excepted-count-note" class="footnote" role="status" aria-live="polite" hidden></p>
         <p id="scan-coverage-statement" class="footnote" role="status" aria-live="polite" hidden></p>
         <div id="coverage-warnings-banner" class="coverage-warning-banner" role="alert" aria-live="polite" hidden>
           <div class="coverage-warning-banner__header">
@@ -627,6 +628,7 @@
             <p id="doc-compliance-reason" class="compliance-card__reason"></p>
             <div id="doc-compliance-rules" class="compliance-card__rules"></div>
           </div>
+          <p id="doc-excepted-count-note" class="footnote" role="status" aria-live="polite" hidden></p>
           <ul id="doc-findings" class="findings-list" role="list"></ul>
         </div>
   <div class="doc-actions">
@@ -998,6 +1000,16 @@
               <div class="form-row"><label for="priority-item-action">Action</label><select id="priority-item-action" class="preset-select"><option value="mask">Mask</option><option value="review">Review</option></select></div>
               <div class="logic-actions-row"><button id="priority-item-save-btn" class="btn btn--primary btn--sm" type="button">Add item</button><button id="priority-item-cancel-btn" class="btn btn--ghost btn--sm" type="button" hidden>Cancel edit</button></div>
               <ul id="priority-items-list" class="findings-list"></ul>
+            </div>
+          </details>
+          <details id="exceptions-accordion" class="protection-accordion">
+            <summary class="protection-accordion__summary" aria-expanded="false">
+              <span data-i18n="settings_exceptions_title">Never block rules</span>
+            </summary>
+            <div class="howto-card__body">
+              <p class="footnote" data-i18n="settings_exceptions_desc">Rules you created from a finding's ⋯ menu. Matching findings are allowed, not blocked or masked. Stored only on this device; exact values are stored as a hash, not the value itself.</p>
+              <p id="exceptions-empty" class="footnote" data-i18n="settings_exceptions_empty">No Never block rules yet.</p>
+              <ul id="exceptions-list" class="findings-list"></ul>
             </div>
           </details>
           <div id="quick-tools" class="quick-tools" aria-label="Protection quick tools">

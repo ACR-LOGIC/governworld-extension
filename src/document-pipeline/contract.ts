@@ -166,6 +166,8 @@ export interface OffscreenPreviewResponse {
   jobId: string;
   ok: true;
   pages: DocumentPage[];
+  /** Findings excepted by the user's Never block rules in this pass. */
+  exceptedCount?: number;
   /**
    * True when a Word document exceeded the character cap and was cut short.
    * The worker forwards this to the UI so a partial read is disclosed instead

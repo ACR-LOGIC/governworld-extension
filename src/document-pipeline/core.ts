@@ -20,6 +20,11 @@ import {
 import type { OcrPageResult, OcrToken } from "./ocr.js";
 import { tokenSpans as computeTokenSpans, type TokenSpan } from "./offsets.js";
 import { mergeOverlappingRects, sortReadingOrder } from "./spatial.js";
+import {
+  documentScopeKeyForName,
+  partitionByExceptions,
+  type FindingExceptionRule,
+} from "../shared/findingExceptions.js";
 
 /**
  * Pure document-analysis logic shared by preview and redact paths. Runs inside
@@ -128,6 +133,14 @@ export interface OcrNameDetectionOptions {
   medicalDictionaryEnabled?: boolean;
   clinicMode?: ClinicMode;
   priorityItems?: readonly PriorityItem[];
+  /** User Never block rules; matching findings are excepted and counted. */
+  exceptionRules?: readonly FindingExceptionRule[];
+  /** Document file name, for document-scoped Never block rules. */
+  documentName?: string;
+  /** Out-param: how many findings the rules excepted in this pass. */
+  exceptedOut?: { count: number };
+  /** Out-param: raw value by finding id, for the three-dot menu (memory only). */
+  collectValues?: Map<string, string>;
 }
 
 /**
@@ -272,6 +285,17 @@ export function findingsFromOcrPages(
       }
     }
 
+    // Never block rules: explicit user exceptions, counted for disclosure.
+    if (options?.exceptionRules && options.exceptionRules.length > 0) {
+      const partition = partitionByExceptions(
+        matches,
+        options.exceptionRules,
+        documentScopeKeyForName(options.documentName)
+      );
+      matches = partition.kept;
+      if (options.exceptedOut) options.exceptedOut.count += partition.excepted.length;
+    }
+
     for (let i = 0; i < matches.length; i++) {
       // eslint-disable-next-line security/detect-object-injection
       const match = matches[i];
@@ -316,10 +340,12 @@ export function findingsFromOcrPages(
             : match.category === "custom"
               ? "custom-patterns"
               : "standard";
+      const findingId = match.customIdPrefix
+        ? `doc:${page.pageIndex}:name_${i}`
+        : `doc:${page.pageIndex}:${i}`;
+      options?.collectValues?.set(findingId, value);
       findings.push({
-        id: match.customIdPrefix
-          ? `doc:${page.pageIndex}:name_${i}`
-          : `doc:${page.pageIndex}:${i}`,
+        id: findingId,
         category: match.category,
         ...(match.entityType ? { entityType: match.entityType } : {}),
         confidence: match.confidence,

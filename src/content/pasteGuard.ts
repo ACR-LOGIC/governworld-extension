@@ -31,6 +31,23 @@ import {
   type PriorityItem,
 } from "../shared/priorityItems.js";
 import {
+  addFindingException,
+  buildFindingExceptionRule,
+  justificationRequiresPage,
+  loadFindingExceptions,
+  pageScopeKeyForUrl,
+  partitionByExceptions,
+  EXCEPTION_JUSTIFICATIONS,
+  FINDING_EXCEPTIONS_KEY,
+  type ExceptionJustification,
+  type FindingExceptionRule,
+} from "../shared/findingExceptions.js";
+import {
+  addValueToProfile,
+  loadCustomNameProfiles,
+  saveCustomNameProfiles,
+} from "../shared/nameProfiles.js";
+import {
   AUTOFILL_ANIMATION_NAME,
   AutofillValueTracker,
   classifyLoginForm,
@@ -67,6 +84,12 @@ import { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.
 
 /** Pure detector helper for paste inspection */
 export interface PasteFindingOptions {
+  /** User Never block rules; matching findings are excepted, not blocked. */
+  exceptionRules?: readonly FindingExceptionRule[];
+  /** Current page URL, for page-scoped Never block rules. */
+  pageUrl?: string;
+  /** Administrator-enforced categories a user rule never excepts. */
+  protectedCategories?: ReadonlySet<string>;
   medicalDictionaryEnabled?: boolean;
   clinicMode?: ClinicMode;
   /**
@@ -83,7 +106,19 @@ export function detectPasteFindings(
   customPatterns: CustomPattern[] = [],
   medicalOpts?: PasteFindingOptions
 ): RawMatch[] {
-  if (!text || typeof text !== "string" || text.trim().length === 0) return [];
+  return detectPasteFindingsWithExceptions(text, enabledCategories, customPatterns, medicalOpts)
+    .matches;
+}
+
+export function detectPasteFindingsWithExceptions(
+  text: string,
+  enabledCategories: FindingCategory[] = DEFAULT_SETTINGS.enabledCategories,
+  customPatterns: CustomPattern[] = [],
+  medicalOpts?: PasteFindingOptions
+): { matches: RawMatch[]; exceptedCount: number } {
+  if (!text || typeof text !== "string" || text.trim().length === 0) {
+    return { matches: [], exceptedCount: 0 };
+  }
   let base: RawMatch[] = detect(text, enabledCategories, customPatterns);
   if (medicalOpts?.medicalDictionaryEnabled) {
     const mode = medicalOpts.clinicMode ?? "general";
@@ -121,7 +156,18 @@ export function detectPasteFindings(
       unioned.push(match);
     }
   }
-  return unioned;
+  // Never block rules run last, over the final non-overlapping list, so an
+  // excepted span cannot leave a partial overlap behind to be sanitized.
+  if (medicalOpts?.exceptionRules && medicalOpts.exceptionRules.length > 0) {
+    const partition = partitionByExceptions(
+      unioned,
+      medicalOpts.exceptionRules,
+      pageScopeKeyForUrl(medicalOpts.pageUrl),
+      medicalOpts.protectedCategories
+    );
+    return { matches: partition.kept, exceptedCount: partition.excepted.length };
+  }
+  return { matches: unioned, exceptedCount: 0 };
 }
 
 /** Pure sanitization helper replacing detected spans with [REDACTED] placeholders */
@@ -340,6 +386,12 @@ export function isPromptOrSendableInput(target: unknown): target is HTMLElement 
 
 export interface PasteGuardDialogCallbacks {
   onSanitize: () => void;
+  /** UI language for the finding menu (en/es in the content bundle). */
+  lang?: string;
+  /** Current page URL, for page-scoped Never block rules from the menu. */
+  pageUrl?: string;
+  /** Findings already excepted by Never block rules, disclosed in the dialog. */
+  exceptedCount?: number;
   onRaw?: () => void;
   onCancel: () => void;
   title?: string;
@@ -512,6 +564,7 @@ const MODAL_STYLES = `
   border-radius: 4px;
 }
 
+.gw-menu-btn {border: 1px solid #334155;background: transparent;color: #e2e8f0;border-radius: 6px;width: 26px;height: 20px;line-height: 1;cursor: pointer;font-size: 13px;padding: 0;flex: none;} .gw-menu-btn:hover, .gw-menu-btn:focus-visible {border-color: #38bdf8;outline: none;} .gw-menu-panel {display: flex;flex-direction: column;gap: 4px;margin-top: 4px;padding: 8px;border: 1px solid #334155;border-radius: 8px;background: #0b1220;} .gw-menu-panel[hidden] {display: none;} .gw-menu-item, .gw-menu-save {text-align: left;border: 1px solid transparent;background: transparent;color: #e2e8f0;border-radius: 6px;padding: 5px 7px;font-size: 12px;cursor: pointer;width: 100%;} .gw-menu-item:hover, .gw-menu-item:focus-visible {border-color: #334155;outline: none;} .gw-menu-save {background: #0ea5e9;color: #04121d;font-weight: 600;text-align: center;} .gw-menu-note, .gw-menu-status {font-size: 11px;color: #94a3b8;} .gw-menu-radio {display: flex;gap: 6px;align-items: flex-start;font-size: 12px;color: #e2e8f0;cursor: pointer;} .gw-menu-field {display: flex;flex-direction: column;gap: 2px;font-size: 11px;color: #94a3b8;} .gw-menu-select, .gw-menu-input {width: 100%;font-size: 12px;color: #e2e8f0;background: #0d1424;border: 1px solid #334155;border-radius: 6px;padding: 5px 6px;} .gw-excepted-note {font-size: 11px;color: #fbbf24;} 
 .gw-actions {
   display: flex;
   flex-direction: column;
@@ -749,6 +802,68 @@ export function showPasteGuardDialog(
 
   headerText.append(titleDiv, subtitleDiv);
   header.append(svg, headerText);
+  const es = (callbacks.lang ?? "en").startsWith("es");
+  const L = es
+    ? {
+        menu: "Acciones del hallazgo",
+        addProfile: "Añadir a un perfil",
+        neverBlock: "Nunca bloquear",
+        noProfiles: "Aún no hay perfiles. Crea uno en el popup de GovernWorld (Lógica → Perfiles) primero.",
+        openPopup: "Abrir GovernWorld",
+        added: (n: string) => `Añadido a «${n}».`,
+        already: (n: string) => `Ya está en «${n}».`,
+        scopePage: "Solo en esta página",
+        scopeGeneral: "En general",
+        matchValue: (v: string) => `Solo este valor (${v})`,
+        matchCatPage: (c: string) => `Cualquier ${c} en esta página`,
+        matchCatGeneral: (c: string) => `Cualquier ${c} en todas partes`,
+        justification: "Justificación",
+        just: ["Falso negativo", "Datos de entrenamiento", "Inicio de sesión con correo", "Página segura"],
+        note: "Nota (opcional)",
+        save: "Guardar regla",
+        cancel: "Cancelar",
+        saved: "Regla guardada. Este hallazgo ya no se bloqueará ni se enmascarará. Elimínala en Ajustes → Protección.",
+        savedExisting: "Ya existe esa regla.",
+        allExcepted: "Todos exceptuados. «Sanitize & Paste» pegará el texto original.",
+        excepted: (n: number) =>
+          `${n} hallazgo(s) sin bloquear ni enmascarar (tus reglas). No cuentan como protegidos.`,
+      }
+    : {
+        menu: "Finding actions",
+        addProfile: "Add to profile",
+        neverBlock: "Never block",
+        noProfiles:
+          "No custom profiles yet. Create one in the GovernWorld popup (Logic → Custom Name Profiles) first.",
+        openPopup: "Open GovernWorld",
+        added: (n: string) => `Added to profile “${n}”.`,
+        already: (n: string) => `Already in profile “${n}”.`,
+        scopePage: "For this page only",
+        scopeGeneral: "In general",
+        matchValue: (v: string) => `Just this value (${v})`,
+        matchCatPage: (c: string) => `Any ${c} on this page`,
+        matchCatGeneral: (c: string) => `Any ${c} everywhere`,
+        justification: "Justification",
+        just: ["False negative", "Training data", "Email login page", "Safe page"],
+        note: "Note (optional)",
+        save: "Save rule",
+        cancel: "Cancel",
+        saved:
+          "Rule saved. This finding will no longer be blocked or masked. Remove it in Settings → Protection.",
+        savedExisting: "A matching rule already exists.",
+        allExcepted:
+          "All findings excepted. Sanitize & Paste will paste the original text.",
+        excepted: (n: number) =>
+          `${n} finding(s) not blocked or masked (your Never block rules). Not counted as protected.`,
+      };
+  const menuStatus = doc.createElement("div");
+  menuStatus.className = "gw-menu-status";
+  menuStatus.setAttribute("role", "status");
+  if (callbacks.exceptedCount && callbacks.exceptedCount > 0) {
+    const note = doc.createElement("div");
+    note.className = "gw-excepted-note";
+    note.textContent = L.excepted(callbacks.exceptedCount);
+    headerText.append(note);
+  }
 
   // Findings list
   const content = doc.createElement("div");
@@ -775,9 +890,201 @@ export function showPasteGuardDialog(
     const preview = doc.createElement("div");
     preview.className = "gw-finding-preview";
     preview.textContent = masked;
-    item.append(label, preview);
+    // Three-dot menu: add this value to a profile, or save a Never block rule.
+    const menuBtn = doc.createElement("button");
+    menuBtn.type = "button";
+    menuBtn.className = "gw-menu-btn";
+    menuBtn.textContent = "\u22ef";
+    menuBtn.setAttribute("aria-label", L.menu);
+    menuBtn.setAttribute("aria-haspopup", "true");
+    menuBtn.setAttribute("aria-expanded", "false");
+    const panel = doc.createElement("div");
+    panel.className = "gw-menu-panel";
+    panel.hidden = true;
+    const closePanel = (): void => {
+      panel.hidden = true;
+      menuBtn.setAttribute("aria-expanded", "false");
+    };
+    const menuItem = (label: string, onClick: () => void): HTMLButtonElement => {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.className = "gw-menu-item";
+      b.textContent = label;
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onClick();
+      });
+      return b;
+    };
+    const showTopLevel = (): void => {
+      panel.replaceChildren(
+        menuItem(L.addProfile, () => void showProfiles()),
+        menuItem(L.neverBlock, () => showNeverBlock())
+      );
+    };
+    const showProfiles = async (): Promise<void> => {
+      const profiles = await loadCustomNameProfiles().catch(() => []);
+      if (profiles.length === 0) {
+        const note = doc.createElement("div");
+        note.className = "gw-menu-note";
+        note.textContent = L.noProfiles;
+        panel.replaceChildren(
+          note,
+          menuItem(L.openPopup, () => {
+            try {
+              window.open(chrome.runtime.getURL("popup.html"));
+            } catch {
+              menuStatus.textContent = L.noProfiles;
+            }
+          })
+        );
+        return;
+      }
+      panel.replaceChildren(
+        ...profiles.map((profile) =>
+          menuItem(`${profile.name} (${profile.mode})${profile.enabled ? "" : " · off"}`, () => {
+            void (async () => {
+              try {
+                const result = addValueToProfile(profiles, profile.id, match.value, match.category);
+                if (result.added) await saveCustomNameProfiles(result.profiles);
+                menuStatus.textContent = result.added
+                  ? L.added(result.profileName)
+                  : L.already(result.profileName);
+                closePanel();
+              } catch (error) {
+                menuStatus.textContent = error instanceof Error ? error.message : String(error);
+              }
+            })();
+          })
+        )
+      );
+    };
+    const showNeverBlock = (): void => {
+      const scopeKey = pageScopeKeyForUrl(callbacks.pageUrl);
+      const radio = (
+        name: string,
+        value: string,
+        label: string,
+        checked: boolean
+      ): { row: HTMLLabelElement; input: HTMLInputElement; text: Text } => {
+        const row = doc.createElement("label");
+        row.className = "gw-menu-radio";
+        const input = doc.createElement("input");
+        input.type = "radio";
+        input.name = `${name}-${matches.indexOf(match)}`;
+        input.value = value;
+        input.checked = checked;
+        const text = doc.createTextNode(label);
+        row.append(input, text);
+        return { row, input, text };
+      };
+      const scopePage = radio("gw-nb-scope", "page", L.scopePage, scopeKey !== null);
+      scopePage.input.disabled = scopeKey === null;
+      const scopeGeneral = radio("gw-nb-scope", "general", L.scopeGeneral, scopeKey === null);
+      const matchValue = radio("gw-nb-match", "value", L.matchValue(maskValue(match.category, match.value)), true);
+      const matchCat = radio("gw-nb-match", "category", L.matchCatPage(match.category), false);
+      const syncMatchLabel = (): void => {
+        matchCat.text.textContent = scopePage.input.checked
+          ? L.matchCatPage(match.category)
+          : L.matchCatGeneral(match.category);
+      };
+      scopePage.input.addEventListener("change", syncMatchLabel);
+      scopeGeneral.input.addEventListener("change", syncMatchLabel);
+      const justField = doc.createElement("label");
+      justField.className = "gw-menu-field";
+      justField.textContent = L.justification;
+      const justSelect = doc.createElement("select");
+      justSelect.className = "gw-menu-select";
+      EXCEPTION_JUSTIFICATIONS.forEach((j, i) => {
+        const opt = doc.createElement("option");
+        opt.value = j;
+        // eslint-disable-next-line security/detect-object-injection
+        opt.textContent = L.just[i];
+        justSelect.append(opt);
+      });
+      justSelect.addEventListener("change", () => {
+        if (justificationRequiresPage(justSelect.value as ExceptionJustification) && scopeKey) {
+          scopePage.input.checked = true;
+          scopeGeneral.input.disabled = true;
+          syncMatchLabel();
+        } else {
+          scopeGeneral.input.disabled = false;
+        }
+      });
+      justField.append(justSelect);
+      const noteField = doc.createElement("label");
+      noteField.className = "gw-menu-field";
+      noteField.textContent = L.note;
+      const noteInput = doc.createElement("input");
+      noteInput.type = "text";
+      noteInput.className = "gw-menu-input";
+      noteInput.maxLength = 200;
+      noteField.append(noteInput);
+      const saveBtn = doc.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "gw-menu-save";
+      saveBtn.textContent = L.save;
+      saveBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void (async () => {
+          try {
+            const rule = buildFindingExceptionRule({
+              scope: scopePage.input.checked ? "page" : "general",
+              scopeKey: scopeKey ?? undefined,
+              category: match.category,
+              match: matchValue.input.checked ? "value" : "category",
+              value: match.value,
+              valuePreview: maskValue(match.category, match.value),
+              justification: justSelect.value as ExceptionJustification,
+              note: noteInput.value,
+            });
+            const result = await addFindingException(rule);
+            // This finding is excepted now: drop it from the dialog and from
+            // the matches Sanitize would redact (same array reference).
+            const idx = matches.indexOf(match);
+            if (idx >= 0) matches.splice(idx, 1);
+            item.remove();
+            badgeSpan.textContent = `${matches.length} Sensitive ${matches.length === 1 ? "Item" : "Items"}`;
+            menuStatus.textContent =
+              (result.added ? L.saved : L.savedExisting) +
+              (matches.length === 0 ? ` ${L.allExcepted}` : "");
+          } catch (error) {
+            menuStatus.textContent = error instanceof Error ? error.message : String(error);
+          }
+        })();
+      });
+      panel.replaceChildren(
+        scopePage.row,
+        scopeGeneral.row,
+        matchValue.row,
+        matchCat.row,
+        justField,
+        noteField,
+        saveBtn,
+        menuItem(L.cancel, closePanel)
+      );
+      syncMatchLabel();
+    };
+    menuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opening = panel.hidden;
+      for (const other of Array.from(dialog.querySelectorAll(".gw-menu-panel"))) {
+        (other as HTMLElement).hidden = true;
+      }
+      if (opening) {
+        showTopLevel();
+        panel.hidden = false;
+        menuBtn.setAttribute("aria-expanded", "true");
+        (panel.querySelector("button") as HTMLButtonElement | null)?.focus();
+      } else {
+        closePanel();
+      }
+    });
+    label.append(menuBtn);
+    item.append(label, preview, panel);
     content.appendChild(item);
   }
+  content.append(menuStatus);
 
   // Action buttons
   const actions = doc.createElement("div");
@@ -835,9 +1142,11 @@ export function showPasteGuardDialog(
       e.preventDefault();
       e.stopPropagation();
       // Only appended buttons are in the dialog (raw/blocked variants).
-      const buttons = [btnSanitize, btnRaw, btnCancel].filter((b) => b.parentNode);
+      const buttons = Array.from(
+        dialog.querySelectorAll<HTMLElement>("button, select, input")
+      ).filter((b) => b.parentNode && !b.closest("[hidden]") && !(b as HTMLButtonElement).disabled);
       if (buttons.length === 0) return;
-      const idx = buttons.indexOf(shadow.activeElement as HTMLButtonElement);
+      const idx = buttons.indexOf(shadow.activeElement as HTMLElement);
       const next = e.shiftKey
         ? buttons[(idx <= 0 ? buttons.length : idx) - 1]
         : buttons[(idx + 1) % buttons.length];
@@ -845,10 +1154,28 @@ export function showPasteGuardDialog(
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      const openPanel = dialog.querySelector(".gw-menu-panel:not([hidden])") as HTMLElement | null;
+      if (openPanel) {
+        openPanel.hidden = true;
+        const owner = openPanel
+          .closest(".gw-finding-item")
+          ?.querySelector(".gw-menu-btn") as HTMLButtonElement | null;
+        owner?.setAttribute("aria-expanded", "false");
+        owner?.focus();
+        return;
+      }
       close();
       callbacks.onCancel();
     } else if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       if (e.isComposing || e.keyCode === 229) {
+        return;
+      }
+      const activeMenuEl = shadow.activeElement as HTMLElement | null;
+      if (
+        activeMenuEl &&
+        (activeMenuEl.closest(".gw-menu-panel") || activeMenuEl.classList.contains("gw-menu-btn"))
+      ) {
+        e.stopPropagation();
         return;
       }
       if (callbacks.policyBlocked) {
@@ -1232,6 +1559,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   let effectiveSettings: Settings = cachedSettings;
   let cachedCustomPatterns: CustomPattern[] = [];
   let cachedSitePolicies: SitePolicy[] = opts?.initialSitePolicies ? [...opts.initialSitePolicies] : [];
+  let cachedExceptionRules: FindingExceptionRule[] = [];
+  // Findings excepted by Never block rules since the last dialog/toast, so
+  // the exception is disclosed instead of silently passing.
+  let pendingExceptedCount = 0;
   let cachedPolicy: EnterprisePolicy = { ...NO_ENTERPRISE_POLICY };
   let cachedMode: ProtectionMode = cachedSettings.protectionMode;
   let cachedEnabledCategories: FindingCategory[] = [...cachedSettings.enabledCategories];
@@ -1251,15 +1582,28 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       : cachedSettings.priorityItemsEnabled
         ? "unknown"
         : "disabled");
-  const detectGuardFindings = (text: string): RawMatch[] =>
-    detectPasteFindings(text, cachedEnabledCategories, cachedCustomPatterns, {
-      medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
-      clinicMode: cachedClinicMode,
-      priorityItems:
-        cachedSettings.priorityItemsEnabled && cachedPriorityState === "unlocked"
-          ? cachedPriorityItems
+  const detectGuardFindings = (text: string): RawMatch[] => {
+    const result = detectPasteFindingsWithExceptions(
+      text,
+      cachedEnabledCategories,
+      cachedCustomPatterns,
+      {
+        medicalDictionaryEnabled: cachedMedicalDictionaryEnabled,
+        clinicMode: cachedClinicMode,
+        priorityItems:
+          cachedSettings.priorityItemsEnabled && cachedPriorityState === "unlocked"
+            ? cachedPriorityItems
+            : undefined,
+        exceptionRules: cachedExceptionRules,
+        pageUrl: pageUrl(),
+        protectedCategories: cachedPolicy.managed
+          ? new Set<string>(cachedPolicy.enforcedCategories)
           : undefined,
-    });
+      }
+    );
+    pendingExceptedCount += result.exceptedCount;
+    return result.matches;
+  };
   // Locked OR unknown both mean Priority Items were not checked; neither
   // may pass silently. (A refresh transport failure flips locked to
   // unknown, which must not become a silent-pass state.)
@@ -1335,8 +1679,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
               : note,
         }
       : callbacks;
+    const exceptedCount = pendingExceptedCount;
+    pendingExceptedCount = 0;
     const wrappedCallbacks: PasteGuardDialogCallbacks = {
       ...notedCallbacks,
+      lang: notedCallbacks.lang ?? cachedSettings.language,
+      pageUrl: notedCallbacks.pageUrl ?? pageUrl(),
+      exceptedCount: notedCallbacks.exceptedCount ?? exceptedCount,
       onSanitize: () => {
         activeDialog = null;
         notedCallbacks.onSanitize();
@@ -1518,7 +1867,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   const loadStored = async () => {
     try {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        const stored = await chrome.storage.local.get(["settings", "customPatterns", SITE_POLICIES_KEY]);
+        const stored = await chrome.storage.local.get([
+          "settings",
+          "customPatterns",
+          SITE_POLICIES_KEY,
+          FINDING_EXCEPTIONS_KEY,
+        ]);
+        cachedExceptionRules = await loadFindingExceptions();
         if (stored.settings) {
           cachedSettings = normalizeSettings(stored.settings);
         }
@@ -1557,6 +1912,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
       if (changes.customPatterns && Array.isArray(changes.customPatterns.newValue)) {
         cachedCustomPatterns = changes.customPatterns.newValue;
+      }
+      // eslint-disable-next-line security/detect-object-injection
+      if (changes[FINDING_EXCEPTIONS_KEY]) {
+        void (async () => {
+          cachedExceptionRules = await loadFindingExceptions();
+        })();
       }
       // eslint-disable-next-line security/detect-object-injection
       if (changes[SITE_POLICIES_KEY] && Array.isArray(changes[SITE_POLICIES_KEY].newValue)) {
@@ -1637,7 +1998,21 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // detector match is found, a paste must not pass silently: intercept and
     // disclose, offering an explicit proceed-anyway or unlock path.
     const priorityLocked = priorityUnchecked();
-    if (matches.length === 0 && !priorityLocked) return;
+    if (matches.length === 0 && !priorityLocked) {
+      // Everything was excepted by the user's own Never block rules: the
+      // paste proceeds, and the exception is disclosed, never silent.
+      if (pendingExceptedCount > 0) {
+        const excepted = pendingExceptedCount;
+        pendingExceptedCount = 0;
+        showToast({
+          title: "GovernWorld — Paste Shield",
+          message: `${excepted} item(s) allowed by your Never block rules — not counted as protected.`,
+          level: "warning",
+          durationMs: 4000,
+        });
+      }
+      return;
+    }
     if (matches.length === 0 && priorityLocked) {
       originalEvent.preventDefault();
       if (typeof originalEvent.stopImmediatePropagation === "function") {
