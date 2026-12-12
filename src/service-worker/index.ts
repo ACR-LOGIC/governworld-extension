@@ -3515,6 +3515,22 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
           navigationRescanTimers.delete(tabId);
         }
         await clearSession(tabId);
+        if (sameDocument) {
+          // Opt-out same-document navigation: the content script cannot
+          // see page-world pushState, so tell it to clear its session and
+          // painted masks. Without this the popup honestly showed 0/0
+          // unscanned while masks stayed painted and the mutation layer
+          // kept re-masking (and emitting results the worker dropped).
+          try {
+            await sendToFrame(tabId, 0, {
+              type: "NAVIGATION_CLEAR",
+              requestId: `navigation_clear_${Date.now()}`,
+              url: nextUrl,
+            } satisfies WorkerMessage);
+          } catch {
+            // Content script gone: nothing painted to clear.
+          }
+        }
         if (popupShowsThisTab) {
           notifyPopup({
             type: "POPUP_STATE",

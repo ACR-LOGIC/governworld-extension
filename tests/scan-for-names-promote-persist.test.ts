@@ -151,6 +151,7 @@ describe("A6: Scan for Names Add & Mask persistence", () => {
     // combined-text span, so it arrives as a cell-only candidate (-1/-1).
     const namesResp = (await call({ type: "SCAN_FOR_NAMES_PASS" })) as {
       ok?: boolean;
+      sessionId?: string;
       candidates?: NameCandidate[];
     };
     expect(namesResp.ok).toBe(true);
@@ -163,6 +164,7 @@ describe("A6: Scan for Names Add & Mask persistence", () => {
     // Add & Mask.
     const promoteResp = (await call({
       type: "PROMOTE_NAME_CANDIDATE",
+      sessionId: namesResp.sessionId,
       candidateId: cellCandidate?.candidateId,
       start: cellCandidate?.start,
       end: cellCandidate?.end,

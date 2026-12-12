@@ -488,6 +488,16 @@ export type WorkerMessage =
    * already scheduled for the same URL.
    */
   | { type: "NAVIGATION_RESCAN"; requestId: string; mode: ScanMode; url: string; settings: ScanSettingsMessage; selectedProfileIds?: string[] }
+  /**
+   * Service-worker clear after a same-document URL change when the user
+   * deliberately opted out of rescan-on-navigation. The worker clears its
+   * stored session and the popup; this tells the content script to clear
+   * its session/masks too, so painted masks never stand over a page the
+   * popup honestly reports as unscanned (0/0). Page-world pushState is
+   * invisible to the content script's isolated-world history patch, so
+   * without this the mutation layer kept re-masking the new page.
+   */
+  | { type: "NAVIGATION_CLEAR"; requestId: string; url: string }
   | {
       type: "SCAN_PROGRESS";
       requestId: string;
@@ -943,6 +953,7 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_DOC_DELIVERY_REPORT",
   "SCAN_PAGE",
   "NAVIGATION_RESCAN",
+  "NAVIGATION_CLEAR",
   "SCAN_PROGRESS",
   "SCAN_RESULT_CHUNK",
   "SCAN_RESULT",

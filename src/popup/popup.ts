@@ -240,6 +240,26 @@ export let currentWebTabUrl: string | undefined = undefined;
  * to leave the popup in a valid state rather than inventing one.
  */
 let lastState: PopupState | null = null;
+/**
+ * Session that produced the candidates in the shared second-pass panel
+ * (#scan-for-names-results, reused for names and medical terms). The
+ * panel is only honest while that session is the live one: a navigation
+ * clear, a new scan, or a relevant toggle must take the stale candidates
+ * (and their Add & Mask offsets) off screen, and promotes carry this id
+ * so the content script can reject a stale panel outright.
+ */
+let secondPassSessionId: string | null = null;
+
+export function clearSecondPassPanel(): void {
+  secondPassSessionId = null;
+  if (typeof document === "undefined") return;
+  const panel = document.getElementById("scan-for-names-results");
+  if (panel) {
+    panel.hidden = true;
+    delete panel.dataset.sessionId;
+  }
+  document.getElementById("scan-for-names-list")?.replaceChildren();
+}
 const pendingStateChunks = new Map<
   string,
   { sessionId: string; totalChunks: number; chunks: Map<number, Finding[]> }
@@ -950,6 +970,8 @@ export async function renderCategories(settings: {
       for (const mandated of (await loadEnterprisePolicy()).enforcedCategories) set.add(mandated);
       const next = ALL_CATEGORIES.filter((c) => set.has(c));
       await saveSettings({ ...current, enabledCategories: next });
+      clearSecondPassPanel();
+      clearDocSecondPassStatus();
       refreshCoverageAfterSettingsChange({ ...current, enabledCategories: next });
       await renderCategories({ enabledCategories: next, language: current.language });
       if (priorPreset !== "custom") {
@@ -1017,6 +1039,8 @@ export async function applyPreset(presetId: PresetId): Promise<void> {
   const enforced = (await loadEnterprisePolicy()).enforcedCategories;
   const merged = ALL_CATEGORIES.filter((c) => categories.includes(c) || enforced.includes(c));
   await saveSettings({ ...current, enabledCategories: merged });
+  clearSecondPassPanel();
+  clearDocSecondPassStatus();
   refreshCoverageAfterSettingsChange({ ...current, enabledCategories: merged });
   await renderCategories({ enabledCategories: merged, language: current.language });
   if (previousPreset !== presetId) {
@@ -1036,6 +1060,8 @@ export async function applyCategoryFilter(categories: FindingCategory[]): Promis
   const enforced = (await loadEnterprisePolicy()).enforcedCategories;
   const merged = ALL_CATEGORIES.filter((c) => valid.includes(c) || enforced.includes(c));
   await saveSettings({ ...current, enabledCategories: merged });
+  clearSecondPassPanel();
+  clearDocSecondPassStatus();
   refreshCoverageAfterSettingsChange({ ...current, enabledCategories: merged });
   await renderCategories({ enabledCategories: merged, language: current.language });
 }
@@ -1853,6 +1879,18 @@ async function renderTabScanStatus(state: PopupState): Promise<void> {
 }
 
 export function renderState(state: PopupState): void {
+  // Second-pass candidates belong to one session only. A cleared
+  // (navigation opt-out) or scanning state, or a different session id,
+  // means the panel's candidates and offsets describe a page that is no
+  // longer shown — clear them instead of leaving Add & Mask buttons
+  // armed with stale offsets beside an honest 0/0.
+  const boundSessionId =
+    secondPassSessionId ??
+    document.getElementById("scan-for-names-results")?.dataset.sessionId ??
+    null;
+  if (!state.scanned || state.scanning || (boundSessionId !== null && boundSessionId !== "" && state.sessionId !== boundSessionId)) {
+    clearSecondPassPanel();
+  }
   // Keep the displayed verdict reachable for refreshCoverageAfterSettingsChange
   // (a category toggle re-judges it without a rescan). Unscanned placeholder
   // states do not replace a real session.
@@ -2614,6 +2652,21 @@ let lastDoc: DocUiState | null = null;
 const selectedDocFindingIds = new Set<string>();
 let currentStudioTool: "draw" | "erase" = "draw";
 
+/** Document whose second-pass (names/medical) status line is showing. */
+let docSecondPassStatusDocId: string | null = null;
+
+/**
+ * Take a stale document second-pass status ("Medical terms scan found N
+ * additional terms…") off screen when its document/session ends or a
+ * relevant toggle changes. Only clears a status this binding owns, so
+ * unrelated status lines are untouched.
+ */
+function clearDocSecondPassStatus(): void {
+  if (docSecondPassStatusDocId === null) return;
+  docSecondPassStatusDocId = null;
+  setDocStatus("", false);
+}
+
 /**
  * Write a document-studio status line and reveal it.
  *
@@ -3203,6 +3256,7 @@ function beginDocSession(seed: {
   };
   selectedDocFindingIds.clear();
   overlayRedrawers.length = 0;
+  clearDocSecondPassStatus();
 }
 
 /**
@@ -3462,6 +3516,9 @@ function clearDocUi(options?: { keepRedacted?: boolean }): void {
   lastDoc = null;
   selectedDocFindingIds.clear();
   overlayRedrawers.length = 0;
+  // No document loaded: a second-pass status for the old one must not stand.
+  docSecondPassStatusDocId = null;
+  setDocStatus("", false);
   if (workspace) workspace.hidden = true;
   if (thumbs) thumbs.replaceChildren();
   if (list) list.replaceChildren();
@@ -4174,6 +4231,7 @@ export async function initPopup(): Promise<void> {
       return;
     }
     scanBtn.disabled = true;
+    clearSecondPassPanel();
     const current = await loadSettings();
     speakAnnouncement(t(current.language, "speech_scan_start"), current);
     const mode: ScanMode = lastState?.mode ?? current.mode;
@@ -4920,6 +4978,8 @@ export async function initPopup(): Promise<void> {
       medicalDictionaryToggle.setAttribute("aria-checked", medicalDictionaryToggle.checked ? "true" : "false");
       const current = await loadSettings();
       await saveSettings({ ...current, medicalDictionaryEnabled: medicalDictionaryToggle.checked });
+      clearSecondPassPanel();
+      clearDocSecondPassStatus();
     });
   }
 
@@ -4931,6 +4991,7 @@ export async function initPopup(): Promise<void> {
       alwaysScanNamesToggle.setAttribute("aria-checked", alwaysScanNamesToggle.checked ? "true" : "false");
       const current = await loadSettings();
       await saveSettings({ ...current, alwaysScanNames: alwaysScanNamesToggle.checked });
+      clearSecondPassPanel();
     });
   }
 
@@ -4942,6 +5003,8 @@ export async function initPopup(): Promise<void> {
       alwaysScanMedicalTermsToggle.setAttribute("aria-checked", alwaysScanMedicalTermsToggle.checked ? "true" : "false");
       const current = await loadSettings();
       await saveSettings({ ...current, alwaysScanMedicalTerms: alwaysScanMedicalTermsToggle.checked });
+      clearSecondPassPanel();
+      clearDocSecondPassStatus();
     });
   }
 
@@ -4963,6 +5026,8 @@ export async function initPopup(): Promise<void> {
     clinicModeSelect.addEventListener("change", async () => {
       const current = await loadSettings();
       await saveSettings({ ...current, clinicMode: clinicModeSelect.value as Settings["clinicMode"] });
+      clearSecondPassPanel();
+      clearDocSecondPassStatus();
     });
   }
 
@@ -6115,7 +6180,7 @@ export async function initPopup(): Promise<void> {
   const scanForNamesPanel = document.getElementById("scan-for-names-results");
   const scanForNamesList = document.getElementById("scan-for-names-list");
   document.getElementById("scan-for-names-dismiss-btn")?.addEventListener("click", () => {
-    if (scanForNamesPanel) scanForNamesPanel.hidden = true;
+    clearSecondPassPanel();
   });
 
   scanForNamesBtn?.addEventListener("click", () => {
@@ -6131,6 +6196,7 @@ export async function initPopup(): Promise<void> {
         const resp = (await chrome.tabs.sendMessage(tabId, { type: "SCAN_FOR_NAMES_PASS" }, { frameId: 0 })) as
           | {
               ok?: boolean;
+              sessionId?: string;
               candidates?: Array<{
                 candidateId?: string;
                 value: string;
@@ -6150,9 +6216,10 @@ export async function initPopup(): Promise<void> {
         if (summaryEl) summaryEl.hidden = false;
         if (!resp?.ok) {
           if (statusEl) statusEl.textContent = resp?.error ?? "Run a page scan first, then click Scan for Names.";
-          if (scanForNamesPanel) scanForNamesPanel.hidden = true;
+          clearSecondPassPanel();
           return;
         }
+        const candidateSessionId = typeof resp.sessionId === "string" ? resp.sessionId : null;
         const candidates = resp.candidates ?? [];
         const count = candidates.length;
         if (statusEl) {
@@ -6167,8 +6234,10 @@ export async function initPopup(): Promise<void> {
         if (scanForNamesPanel && scanForNamesList) {
           scanForNamesList.replaceChildren();
           if (count === 0) {
-            scanForNamesPanel.hidden = true;
+            clearSecondPassPanel();
           } else {
+            secondPassSessionId = candidateSessionId;
+            scanForNamesPanel.dataset.sessionId = candidateSessionId ?? "";
             const panelTitle = document.getElementById("scan-for-names-title");
             if (panelTitle) panelTitle.textContent = "Additional Name Candidates (Review)";
             scanForNamesPanel.hidden = false;
@@ -6195,6 +6264,10 @@ export async function initPopup(): Promise<void> {
               promoteBtn.className = "btn btn--primary btn--sm";
               promoteBtn.textContent = "Add & Mask";
               promoteBtn.addEventListener("click", () => {
+                if (secondPassSessionId !== candidateSessionId) {
+                  clearSecondPassPanel();
+                  return;
+                }
                 promoteBtn.disabled = true;
                 void (async () => {
                   try {
@@ -6202,6 +6275,7 @@ export async function initPopup(): Promise<void> {
                       targetTabId,
                       {
                         type: "PROMOTE_NAME_CANDIDATE",
+                        sessionId: candidateSessionId,
                         ...(cand.candidateId ? { candidateId: cand.candidateId } : {}),
                         start: cand.start,
                         end: cand.end,
@@ -6260,6 +6334,7 @@ export async function initPopup(): Promise<void> {
         const resp = (await chrome.tabs.sendMessage(tabId, { type: "SCAN_FOR_MEDICAL_TERMS_PASS" }, { frameId: 0 })) as
           | {
               ok?: boolean;
+              sessionId?: string;
               candidates?: Array<{
                 value: string;
                 entityType?: string;
@@ -6276,9 +6351,10 @@ export async function initPopup(): Promise<void> {
         if (summaryEl) summaryEl.hidden = false;
         if (!resp?.ok) {
           if (statusEl) statusEl.textContent = resp?.error ?? "Run a page scan first, then click Scan for Medical Terms.";
-          if (scanForNamesPanel) scanForNamesPanel.hidden = true;
+          clearSecondPassPanel();
           return;
         }
+        const candidateSessionId = typeof resp.sessionId === "string" ? resp.sessionId : null;
         const candidates = resp.candidates ?? [];
         const count = candidates.length;
         if (statusEl) {
@@ -6290,8 +6366,10 @@ export async function initPopup(): Promise<void> {
         if (scanForNamesPanel && scanForNamesList) {
           scanForNamesList.replaceChildren();
           if (count === 0) {
-            scanForNamesPanel.hidden = true;
+            clearSecondPassPanel();
           } else {
+            secondPassSessionId = candidateSessionId;
+            scanForNamesPanel.dataset.sessionId = candidateSessionId ?? "";
             const panelTitle = document.getElementById("scan-for-names-title");
             if (panelTitle) panelTitle.textContent = "Additional Medical Terms (Review)";
             scanForNamesPanel.hidden = false;
@@ -6315,6 +6393,10 @@ export async function initPopup(): Promise<void> {
               promoteBtn.className = "btn btn--primary btn--sm";
               promoteBtn.textContent = "Add & Mask";
               promoteBtn.addEventListener("click", () => {
+                if (secondPassSessionId !== candidateSessionId) {
+                  clearSecondPassPanel();
+                  return;
+                }
                 promoteBtn.disabled = true;
                 void (async () => {
                   try {
@@ -6322,6 +6404,7 @@ export async function initPopup(): Promise<void> {
                       targetTabId,
                       {
                         type: "PROMOTE_MEDICAL_TERM_CANDIDATE",
+                        sessionId: candidateSessionId,
                         start: cand.start,
                         end: cand.end,
                         confidence: cand.confidence,
@@ -6349,7 +6432,7 @@ export async function initPopup(): Promise<void> {
                   try {
                     const resp = (await chrome.tabs.sendMessage(
                       targetTabId,
-                      { type: "FINDING_ACTION_SPAN_VALUE", start: cand.start, end: cand.end },
+                      { type: "FINDING_ACTION_SPAN_VALUE", sessionId: candidateSessionId, start: cand.start, end: cand.end },
                       { frameId: 0 }
                     )) as { ok?: boolean; value?: string } | undefined;
                     return resp?.ok && typeof resp.value === "string" ? resp.value : null;
@@ -8401,6 +8484,7 @@ export async function initPopup(): Promise<void> {
       hideDocProgress();
       const hasLowOcrConfidence = message.pages.some((p) => p.lowOcrConfidence === true);
       if (typeof message.addedNameCandidates === "number") {
+        docSecondPassStatusDocId = message.docId;
         setDocStatus(
           message.addedNameCandidates > 0
             ? `Scan for Names found ${message.addedNameCandidates} additional name candidate${message.addedNameCandidates === 1 ? "" : "s"} for review.`
@@ -8408,12 +8492,18 @@ export async function initPopup(): Promise<void> {
           false
         );
       } else if (typeof message.addedMedicalTerms === "number") {
+        docSecondPassStatusDocId = message.docId;
         setDocStatus(
           message.addedMedicalTerms > 0
             ? `Medical terms scan found ${message.addedMedicalTerms} additional term${message.addedMedicalTerms === 1 ? "" : "s"} for review.`
             : "Medical terms scan found no additional medical terms.",
           false
         );
+      } else if (docSecondPassStatusDocId !== null && docSecondPassStatusDocId !== message.docId) {
+        // New document, no second pass run on it: the old document's
+        // medical/names status must not describe this one.
+        docSecondPassStatusDocId = null;
+        setDocStatus("", false);
       } else if (found === 0) {
         if (hasLowOcrConfidence) {
           setDocStatus(
