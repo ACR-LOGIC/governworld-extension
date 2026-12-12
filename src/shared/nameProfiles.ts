@@ -448,8 +448,12 @@ export function detectCustomProfileEntries(
     for (const entry of profile.entries) {
       const val = entry.value.trim();
       if (val.length < 2) continue;
-      // Unicode letter/digit boundaries prevent substring false positives inside larger words
-      const escaped = escapeRegExpLiteral(val);
+      // Unicode letter/digit boundaries prevent substring false positives inside larger words.
+      // Whitespace inside the entry matches any whitespace run, like
+      // Priority Items: a roster name split across inline elements is
+      // "Maria\nGarcia" in scan text, and an exact-space match missed it.
+      // Words must still match in order with only whitespace between.
+      const escaped = val.split(/\s+/).map(escapeRegExpLiteral).join("\\s+");
       // eslint-disable-next-line security/detect-non-literal-regexp
       const re = new RegExp(`(?<![\\p{L}\\p{M}\\d])${escaped}(?![\\p{L}\\p{M}\\d])`, "giu");
       let m: RegExpExecArray | null;

@@ -466,12 +466,21 @@ export function detectTableLabeledNames(root: Document | Element): TableLabeledN
       for (let c = 0; c < rowCells.length; c++) {
         // eslint-disable-next-line security/detect-object-injection
         const cell = rowCells[c];
+        // A header split across lines/spans ("Patient\nName") is the
+        // same label as "Patient Name"; collapse whitespace before the
+        // label tests below. Inline "Label: Value" splitting still uses
+        // the raw text so the value side keeps its own spacing.
         const rawText = (cell.textContent ?? "").trim();
+        const labelText = rawText.replace(/\s+/g, " ");
         if (!rawText) continue;
 
         // Case A: Same cell contains "Label: Value" or "Label\nValue"
-        const inlineSplit = rawText.match(/^([^:\r\n]{2,32})\s*(?::|\r?\n)\s*(.+)$/);
-        if (inlineSplit && TABLE_LABEL_CELL_RE.test(inlineSplit[1].trim())) {
+        // (value may itself wrap: "Patient:\nMaria\nGarcia"). A header
+        // split across lines ("Patient\nName") also matches this shape
+        // with a label as its "value"; that check fails and must fall
+        // through to Case B, not skip the column association entirely.
+        const inlineSplit = rawText.match(/^([^:\r\n]{2,32})\s*(?::|\r?\n)\s*([\s\S]+)$/);
+        if (inlineSplit && TABLE_LABEL_CELL_RE.test(inlineSplit[1].trim().replace(/\s+/g, " "))) {
           const check = isLikelyCellNameValue(inlineSplit[2]);
           if (check.ok && !visitedCells.has(cell)) {
             visitedCells.add(cell);
@@ -486,12 +495,13 @@ export function detectTableLabeledNames(root: Document | Element): TableLabeledN
               reviewOnly: check.isSingle,
               confidence: check.isSingle ? 0.62 : 0.82,
             });
+            continue;
           }
-          continue;
+          if (check.ok) continue;
         }
 
         // Case B: Pure label cell -> associate next cell in same row AND cell below in same column
-        if (!TABLE_LABEL_CELL_RE.test(rawText)) continue;
+        if (!TABLE_LABEL_CELL_RE.test(labelText)) continue;
 
         const targets: Array<{ row: number; col: number; el: HTMLTableCellElement }> = [];
         if (c + 1 < rowCells.length) {

@@ -170,9 +170,13 @@ export type PriorityMatch = RawMatch & { priorityItemId: string; priorityAction:
  * overlaps with the union span: the labelled-account failure was a base
  * detector matching only a sub-span (e.g. the last four digits) and the
  * full priority value then being discarded for overlapping it, leaving the
- * rest visible. A review-action hit is added unless existing matches
- * already cover it completely, so the review choice is preserved without
- * duplicating a span that is already protected.
+ * rest visible. A review-action hit fully covered by an existing match
+ * is dropped; one that only partially overlaps (review "Elena Torres
+ * Garcia" over detected "Elena Torres") merges by union like a mask hit
+ * — one occurrence, one finding, widest span wins — instead of stacking
+ * a second overlapping finding. The merged finding stays review-only
+ * only when every overlapped match was review-only too; if any part was
+ * already auto-masked, protection never shrinks to review.
  */
 export function mergeUserEntryMatches<T extends RawMatch, H extends RawMatch & { action: "mask" | "review" }>(
   text: string,
@@ -184,10 +188,25 @@ export function mergeUserEntryMatches<T extends RawMatch, H extends RawMatch & {
   for (const hit of ordered) {
     const overlapping = merged.filter((m) => hit.start < m.end && hit.end > m.start);
     if (hit.action === "review") {
-      const covered =
-        overlapping.length > 0 &&
-        overlapping.some((m) => m.start <= hit.start && m.end >= hit.end);
-      if (!covered) merged.push(hit);
+      const covered = overlapping.some((m) => m.start <= hit.start && m.end >= hit.end);
+      if (covered) continue;
+      if (overlapping.length === 0) {
+        merged.push(hit);
+        continue;
+      }
+      const start = Math.min(hit.start, ...overlapping.map((m) => m.start));
+      const end = Math.max(hit.end, ...overlapping.map((m) => m.end));
+      const reviewOnly = overlapping.every((m) => m.reviewOnly === true);
+      for (const m of overlapping) merged.splice(merged.indexOf(m), 1);
+      merged.push({
+        ...hit,
+        start,
+        end,
+        value: text.slice(start, end),
+        confidence: Math.max(hit.confidence, ...overlapping.map((m) => m.confidence)),
+        action: reviewOnly ? "review" : "mask",
+        reviewOnly,
+      });
       continue;
     }
     const start = Math.min(hit.start, ...overlapping.map((m) => m.start));
