@@ -1317,10 +1317,13 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
         ...(existingSession ? { scannedUrl: active.url } : {}),
       });
     } else {
-      await writePinnedTarget({ status: "unpinned", pinnedTabId: null });
+      // Item 8: a failed pin must not destroy an existing pin, and the
+      // diagnosis is invisibility (no activeTab/site access yet), not
+      // "this is not a standard web page".
       pinError = {
-        code: "NO_SCANNABLE_TAB",
-        userMessage: "No scannable tab is active. Switch to a standard web page (http/https/file) and try pinning again.",
+        code: "TAB_NOT_VISIBLE",
+        userMessage:
+          "GovernWorld cannot see the current tab yet, so it cannot pin it. Your previous pinned tab was kept. Click the GovernWorld toolbar icon while that tab is active, or grant site access in the popup, then pin again.",
       };
     }
   } else if (tabId === null) {
@@ -1343,10 +1346,11 @@ async function handlePopupPinTab(tabId: number | null, pinCurrent: boolean | und
         ...(existingSession ? { scannedUrl: target.url } : {}),
       });
     } else {
-      await writePinnedTarget({ status: "unpinned", pinnedTabId: null });
+      // Item 8: keep any existing pin when the selected tab cannot be pinned.
       pinError = {
         code: "UNSUPPORTED_TAB",
-        userMessage: "Selected tab cannot be scanned or pinned. Choose a standard web page (http/https/file).",
+        userMessage:
+          "That tab cannot be scanned or pinned, so your previous pinned tab was kept. Choose a standard web page (http/https/file), or click the GovernWorld toolbar icon on the tab you want first.",
       };
     }
   }
@@ -2144,7 +2148,14 @@ async function handlePopupDocRedact(
     let downloadOk = false;
     let startedDownloadId: number | null = null;
     let activeBlobUrl: string | undefined;
+    // Item 8: when the popup defers the download, generation finishes and the
+    // copy stays staged; export happens only after the user verifies the
+    // redacted result, through the pending-download path.
+    const deferDownload = options?.deferDownload === true && pendingCopyId !== null;
     try {
+      if (deferDownload) {
+        // Staged only; no download starts until verification passes.
+      } else {
       const { url, blobUrl } = await createRedactedDownloadUrl(pendingRedactedKey, outputBytes, outputMimeType);
       activeBlobUrl = blobUrl;
       const dlId = await chrome.downloads.download({ url, filename: sanitizeRedactedFilename(outputName, outputMimeType), saveAs: true });
@@ -2157,11 +2168,12 @@ async function handlePopupDocRedact(
           ...(activeBlobUrl ? { blobUrl: activeBlobUrl } : {}),
         });
       }
+      }
     } catch (error) {
       if (activeBlobUrl) {
         await revokeOffscreenBlobUrl(activeBlobUrl);
       }
-      if (pendingCopyId) {
+      if (pendingCopyId && !deferDownload) {
         await updatePendingRedactedDownload(pendingCopyId, {
           state: "interrupted",
           error: error instanceof Error ? error.message : "Download failed to start",
@@ -2180,7 +2192,25 @@ async function handlePopupDocRedact(
     // the original stays available for undo until explicitly discarded, and the
     // durable redacted copy is deleted ONLY when chrome.downloads.onChanged
     // confirms state === "complete" (or explicit user Discard).
-    if (downloadOk) {
+    if (deferDownload) {
+      await recordAudit({
+        ts: new Date().toISOString(),
+        action: "doc_redacted",
+        docHash,
+        outcome: verified ? "ok" : "error",
+        ...(verified ? {} : { counts: { unverified: verification.checkedRegions - verification.darkRegions } }),
+      }, { failClosed: true });
+      notifyPopup({
+        type: "POPUP_DOC_DONE",
+        requestId,
+        outputName,
+        outputMimeType,
+        printFileKey: printRef?.fileKey,
+        ...(pendingCopyId ? { pendingCopyId } : {}),
+        downloadDeferred: true,
+      });
+      void broadcastPendingDownloads(requestId);
+    } else if (downloadOk) {
       await recordAudit({
         ts: new Date().toISOString(),
         action: "doc_redacted",

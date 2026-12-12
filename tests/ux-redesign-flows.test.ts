@@ -472,7 +472,8 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     expect((document.getElementById("live-docs-value") as HTMLElement).textContent).toBe(
       UI_TRANSLATIONS.en.status_val_ready
     );
-    expect((document.getElementById("grant-access-btn") as HTMLButtonElement).hidden).toBe(true);
+    // Item 8: grant path exists in this-tab mode too.
+    expect((document.getElementById("grant-access-btn") as HTMLButtonElement).hidden).toBe(false);
 
     // 2. Protection off
     await setupPopupHarness({
@@ -941,7 +942,8 @@ describe("Frontend Redesign (3 tabs, Document home, profile-menu Settings)", () 
     (document.getElementById("profile-goto-settings-btn") as HTMLButtonElement).click();
     await flushAsync();
     expect((document.getElementById("tab-settings") as HTMLElement).hidden).toBe(false);
-    expect((document.getElementById("settings-page-profile") as HTMLElement).hidden).toBe(false);
+    // Item 8: Settings is distinct from Profile & Account (opens Protection).
+    expect((document.getElementById("settings-page-protection") as HTMLElement).hidden).toBe(false);
     expect(document.getElementById("app")?.classList.contains("settings-view-open")).toBe(true);
     (document.getElementById("settings-back-btn") as HTMLButtonElement).click();
     expect((document.getElementById("tab-protection") as HTMLElement).hidden).toBe(false);

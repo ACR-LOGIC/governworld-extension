@@ -124,6 +124,19 @@ import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPreset
 import { loginModeSessionKey } from "../shared/loginMode.js";
 import { createFindingMenu } from "./findingMenu.js";
 import {
+  billingVisibility,
+  canAdvanceFromProposals,
+  findSettingsControlMatches,
+  isCurrentTabInvisible,
+  openDialogSafely,
+  signOutVisible,
+  verifyDescKey,
+  wizardExamplesHintKey,
+  wizardPatternProblem,
+  wizardProposalHeadingKey,
+  type ExportKind,
+} from "./uxBlockers.js";
+import {
   documentScopeKeyForName,
   loadFindingExceptions,
   pageScopeKeyForUrl,
@@ -576,7 +589,7 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     if (dl.needsRetentionConfirm) {
       const warn = document.createElement("p");
       warn.className = "footnote";
-      warn.textContent = "Waiting more than 7 days. It stays saved here until you download it or choose Discard.";
+      warn.textContent = t(currentLang, "residue_290");
       info.appendChild(warn);
     }
 
@@ -591,7 +604,7 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     retryBtn.addEventListener("click", () => {
       void (async () => {
         if (!(await ensureDocSandboxReady(currentLang))) return;
-        if (!(await requestExportVerification())) return;
+        if (!(await requestExportVerification("document"))) return;
         void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_RETRY", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
       })();
     });
@@ -599,7 +612,7 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     const cancelBtn = document.createElement("button");
     cancelBtn.type = "button";
     cancelBtn.className = "btn btn--ghost btn--sm";
-    cancelBtn.textContent = "Cancel";
+    cancelBtn.textContent = t(currentLang, "residue_252");
     cancelBtn.hidden = dl.state !== "pending";
     cancelBtn.addEventListener("click", () => {
       void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_CANCEL", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
@@ -608,7 +621,7 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     const discardBtn = document.createElement("button");
     discardBtn.type = "button";
     discardBtn.className = "btn btn--ghost btn--sm";
-    discardBtn.textContent = "Discard";
+    discardBtn.textContent = t(currentLang, "residue_259");
     discardBtn.setAttribute("data-pending-discard", dl.copyId);
     discardBtn.addEventListener("click", () => {
       void (async () => {
@@ -720,7 +733,7 @@ function showDocResumeDialogUnlocked(doc: { docId: string; fileKey: string; name
       if (!pending) return;
       void (async () => {
         if (!(await ensureDocSandboxReady(currentLang))) return;
-        if (!(await requestExportVerification())) return;
+        if (!(await requestExportVerification("document"))) return;
         void chrome.runtime.sendMessage({
         type: "POPUP_PENDING_DOWNLOAD_RETRY",
         requestId: requestId(),
@@ -1126,7 +1139,7 @@ function updateComplianceScorecard(
   if (evaluation.factors.aiLeakageTriggered) {
     const pill = document.createElement("span");
     pill.className = "compliance-card__rule-pill";
-    pill.textContent = "AI Leakage Rule";
+    pill.textContent = t(currentLang, "residue_246");
     rulesEl.appendChild(pill);
   }
   if (destination.isAi) {
@@ -1531,6 +1544,7 @@ function nothingToReadOrAbsent(state: PopupState): boolean {
 
 let lastAccountView: AccountView | null = null;
 let lastOperatingMode: "LOCAL" | "MANAGE" = "LOCAL";
+let lastPaired = false;
 
 function createProfileSilhouetteSvg(): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
@@ -1566,7 +1580,9 @@ function syncProfilePopoverSummary(): void {
   const popoverSubtitle = document.getElementById("profile-popover-subtitle");
   const popoverMode = document.getElementById("profile-popover-mode");
   const profileSignoutBtn = document.getElementById("profile-signout-btn") as HTMLButtonElement | null;
-  if (profileSignoutBtn) profileSignoutBtn.hidden = isManaged;
+  // Item 8: Sign Out only when signed in/linked — never for local-only
+  // users, and not hidden merely because the install is managed.
+  if (profileSignoutBtn) profileSignoutBtn.hidden = !signOutVisible(connected);
 
   if (badge) {
     if (isManaged) {
@@ -1671,8 +1687,19 @@ function renderPinnedTarget(state: PopupState): void {
     selectEl.value = pt.pinnedTabId !== null ? String(pt.pinnedTabId) : "";
   }
 
+  // Item 8: when no tab is visible at all (side panel before a toolbar-icon
+  // click / site-access grant), say so plainly with the exact action, and
+  // offer the grant button right here — in every protection mode.
+  const pinGrantBtn = document.getElementById("pin-grant-access-btn") as HTMLButtonElement | null;
+  const tabInvisible = isCurrentTabInvisible(pt.pinnedTabId, pt.availableTabs.length);
+  if (pinGrantBtn) pinGrantBtn.hidden = !tabInvisible;
+
   if (warningEl && warningTextEl) {
-    if (pt.status === "unpinned") {
+    if (tabInvisible) {
+      warningEl.hidden = false;
+      warningEl.setAttribute("data-reason", "tab-invisible");
+      warningTextEl.textContent = t(currentLang, "pin_invisible_explain");
+    } else if (pt.status === "unpinned") {
       warningEl.hidden = false;
       warningEl.setAttribute("data-reason", "unpinned");
       warningTextEl.textContent = t(currentLang, "pinned_warn_unpinned");
@@ -2138,7 +2165,7 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
       // This controller backs both the popup and the side panel.
       compactCovEl.textContent = `Coverage: ${t(currentLang, "status_val_scanning")}`;
     } else if (categoryOff || stateToUse.coverageStatus === "PARTIALLY_SCANNED") {
-      compactCovEl.textContent = "Coverage: Partial — see Details";
+      compactCovEl.textContent = t(currentLang, "residue_257");
     } else if (stateToUse.frameCoverage && !stateToUse.frameCoverage.complete) {
       compactCovEl.textContent = stateToUse.frameCoverage.summaryLine;
     } else if (stateToUse.frameCoverage && stateToUse.frameCoverage.framesFound > 0) {
@@ -2569,32 +2596,67 @@ async function requestConfirmAction(message: string): Promise<boolean> {
   if (!dialog || !desc || !cancel || !confirmBtn) return false;
   desc.textContent = message;
   return await new Promise<boolean>((resolve) => {
+    let settled = false;
     const finish = (approved: boolean): void => {
-      dialog.close();
+      if (settled) return;
+      settled = true;
+      cancel.removeEventListener("click", onCancel);
+      confirmBtn.removeEventListener("click", onConfirm);
+      dialog.removeEventListener("cancel", onCancel);
+      if (dialog.open) dialog.close();
       resolve(approved);
     };
-    cancel.addEventListener("click", () => finish(false), { once: true });
-    confirmBtn.addEventListener("click", () => finish(true), { once: true });
-    dialog.addEventListener("cancel", () => finish(false), { once: true });
-    dialog.showModal();
+    const onCancel = (): void => finish(false);
+    const onConfirm = (): void => finish(true);
+    cancel.addEventListener("click", onCancel);
+    confirmBtn.addEventListener("click", onConfirm);
+    dialog.addEventListener("cancel", onCancel);
+    // Item 8: never let showModal throw InvalidStateError into the caller.
+    if (!openDialogSafely(dialog)) finish(false);
   });
 }
 
-/** Every extension-controlled output must pass this explicit acknowledgment. */
-async function requestExportVerification(): Promise<boolean> {
+/**
+ * Every extension-controlled output must pass this explicit acknowledgment.
+ * Item 8: copy matches the actual export kind, the dialog is open-guarded
+ * (an already-open dialog can no longer kill the export silently with
+ * InvalidStateError), listeners are removed on settle instead of
+ * accumulating, and a dialog that cannot open surfaces verify_failed
+ * instead of dying silently. "I understand" stays the acknowledgment.
+ */
+async function requestExportVerification(kind: ExportKind = "document"): Promise<boolean> {
   const dialog = document.getElementById("verify-dialog") as HTMLDialogElement | null;
   const dismiss = document.getElementById("verify-dismiss") as HTMLButtonElement | null;
   const understood = document.getElementById("verify-understood") as HTMLButtonElement | null;
-  if (!dialog || !dismiss || !understood) return false;
+  const desc = document.getElementById("verify-dialog-desc");
+  if (!dialog || !dismiss || !understood) {
+    setDocStatus(t(currentLang, "verify_failed"), true);
+    return false;
+  }
+  if (desc) desc.textContent = t(currentLang, verifyDescKey(kind));
+  dismiss.textContent = t(currentLang, "verify_cancel_export");
   return await new Promise<boolean>((resolve) => {
+    let settled = false;
     const finish = (approved: boolean): void => {
-      dialog.close();
+      if (settled) return;
+      settled = true;
+      dismiss.removeEventListener("click", onDismiss);
+      understood.removeEventListener("click", onUnderstood);
+      dialog.removeEventListener("cancel", onDismiss);
+      if (dialog.open) dialog.close();
       resolve(approved);
     };
-    dismiss.addEventListener("click", () => finish(false), { once: true });
-    understood.addEventListener("click", () => finish(true), { once: true });
-    dialog.addEventListener("cancel", () => finish(false), { once: true });
-    dialog.showModal();
+    const onDismiss = (): void => finish(false);
+    const onUnderstood = (): void => finish(true);
+    dismiss.addEventListener("click", onDismiss);
+    understood.addEventListener("click", onUnderstood);
+    dialog.addEventListener("cancel", onDismiss);
+    if (!openDialogSafely(dialog)) {
+      setDocStatus(t(currentLang, "verify_failed"), true);
+      const statusEl = document.getElementById("status");
+      if (statusEl) statusEl.textContent = t(currentLang, "verify_failed");
+      finish(false);
+    }
   });
 }
 
@@ -3105,7 +3167,7 @@ function renderPriorityLockedWarning(locked: boolean): void {
     return;
   }
   banner.hidden = false;
-  text.textContent = "Priority Items are locked and were not checked in this document. Unlock the vault in Settings \u2192 Protection and scan again to check them.";
+  text.textContent = t(currentLang, "residue_274");
 }
 
 const overlayRedrawers: (() => void)[] = [];
@@ -3691,6 +3753,31 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
   // every section. Clearing the search restores the full list.
   const settingsSearchInput = document.getElementById("settings-search-input") as HTMLInputElement | null;
   const settingsSearchEmpty = document.getElementById("settings-search-empty") as HTMLElement | null;
+  const settingsSearchResults = document.getElementById("settings-search-results") as HTMLElement | null;
+  // Item 8: search locates individual controls, not only the section list.
+  // Refs are built from labelled controls inside each settings page; a
+  // result opens its section, scrolls to the control, highlights it, and
+  // focuses it when focusable. No control-count claim is made anywhere.
+  const collectSettingsControls = (): Array<{ pageId: string; controlId: string; label: string }> => {
+    const refs: Array<{ pageId: string; controlId: string; label: string }> = [];
+    settingsPages.forEach((page) => {
+      const pageId = page.dataset.settingsPage ?? "";
+      page
+        .querySelectorAll<HTMLElement>("label, button, summary, h3, h4, select, input, textarea")
+        .forEach((el) => {
+          const label = (el.textContent ?? "").trim().replace(/\s+/g, " ");
+          if (!label || label.length > 120) return;
+          const controlId =
+            el.id ||
+            (el as HTMLLabelElement).htmlFor ||
+            el.querySelector<HTMLElement>("[id]")?.id ||
+            "";
+          if (!controlId) return;
+          refs.push({ pageId, controlId, label });
+        });
+    });
+    return refs;
+  };
   settingsSearchInput?.addEventListener("input", () => {
     const query = settingsSearchInput.value.trim().toLowerCase();
     let anyVisible = false;
@@ -3704,7 +3791,31 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
       btn.hidden = !visible;
       if (visible) anyVisible = true;
     });
-    if (settingsSearchEmpty) settingsSearchEmpty.hidden = anyVisible;
+    const matches = findSettingsControlMatches(collectSettingsControls(), query).slice(0, 12);
+    if (settingsSearchResults) {
+      settingsSearchResults.replaceChildren();
+      for (const match of matches) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn--ghost btn--sm settings-search-result";
+        btn.textContent = match.label;
+        btn.dataset.pageId = match.pageId;
+        btn.dataset.controlId = match.controlId;
+        btn.addEventListener("click", () => {
+          switchSettingsPage(match.pageId);
+          const target = document.getElementById(match.controlId) as HTMLElement | null;
+          if (!target) return;
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+          target.classList.add("settings-search-highlight");
+          setTimeout(() => target.classList.remove("settings-search-highlight"), 2400);
+          if (typeof target.focus === "function") target.focus({ preventScroll: true });
+        });
+        settingsSearchResults.appendChild(btn);
+      }
+    }
+    if (settingsSearchEmpty) {
+      settingsSearchEmpty.hidden = query.length === 0 || anyVisible || matches.length > 0;
+    }
   });
 
   document.getElementById("settings-back-btn")?.addEventListener("click", () => {
@@ -3759,7 +3870,7 @@ function setModeToggle(el: HTMLInputElement | null, checked: boolean, disabled: 
  * effective protection mode — the same source as the Settings toggles, so a
  * managed-policy lock applies identically here.
  */
-function syncPasteModeSelector(mode: ProtectionMode, locked: boolean): void {
+function syncPasteModeSelector(mode: ProtectionMode, locked: boolean, waitingForAccess = false): void {
   document.querySelectorAll<HTMLButtonElement>("[data-paste-mode]").forEach((btn) => {
     const isActive = btn.dataset.pasteMode === mode;
     btn.setAttribute("aria-pressed", isActive ? "true" : "false");
@@ -3773,7 +3884,15 @@ function syncPasteModeSelector(mode: ProtectionMode, locked: boolean): void {
   if (tileSub) {
     tileSub.textContent = t(
       currentLang,
-      mode === "always-on" ? "paste_mode_always" : mode === "off" ? "paste_mode_off" : "status_val_this_tab"
+      // Item 8 honesty: never claim always-on protection before site access
+      // is actually granted.
+      waitingForAccess
+        ? "status_val_waiting"
+        : mode === "always-on"
+          ? "paste_mode_always"
+          : mode === "off"
+            ? "paste_mode_off"
+            : "status_val_this_tab"
     );
   }
 }
@@ -3864,13 +3983,13 @@ export async function refreshProtectionStatus(): Promise<ProtectionStatusSnapsho
     if (!enrollment || enrollment.management_mode !== "MANAGE") {
       diagHeartbeatVal.textContent = t(lang, "diag_heartbeat_local");
     } else if (enrollment.subscription_lapsed) {
-      diagHeartbeatVal.textContent = "Paused (Policy Locked Locally)";
+      diagHeartbeatVal.textContent = t(currentLang, "residue_272");
     } else if (lifecycle.state === "offline_clean_shutdown") {
-      diagHeartbeatVal.textContent = "Offline (Clean Shutdown)";
+      diagHeartbeatVal.textContent = t(currentLang, "residue_271");
     } else if (lifecycle.last_heartbeat_at) {
       diagHeartbeatVal.textContent = `Online ✓ (${lifecycle.last_heartbeat_at.slice(11, 19)} UTC)`;
     } else {
-      diagHeartbeatVal.textContent = "Managed (Pending Check-in)";
+      diagHeartbeatVal.textContent = t(currentLang, "residue_268");
     }
   }
 
@@ -3893,7 +4012,8 @@ export async function refreshProtectionStatus(): Promise<ProtectionStatusSnapsho
 
   const grantBtn = document.getElementById("grant-access-btn") as HTMLButtonElement | null;
   if (grantBtn) {
-    grantBtn.hidden = effective.mode !== "always-on" || capability.siteAccessGranted;
+    // Item 8: a grant path exists in this-tab mode too, not only always-on.
+    grantBtn.hidden = effective.mode === "off" || capability.siteAccessGranted;
   }
 
   const isLocked = effective.locked;
@@ -3951,7 +4071,7 @@ export async function refreshProtectionStatus(): Promise<ProtectionStatusSnapsho
   });
   lastOperatingMode = policy.managed ? "MANAGE" : (lastState?.operatingMode === "MANAGE" ? "MANAGE" : "LOCAL");
   syncProfilePopoverSummary();
-  syncPasteModeSelector(effective.mode, isLocked);
+  syncPasteModeSelector(effective.mode, isLocked, state === "always-on-waiting-access");
   return snapshot;
 }
 
@@ -4053,9 +4173,10 @@ export async function initPopup(): Promise<void> {
     switchSettingsPage("profile");
   });
   document.getElementById("profile-goto-settings-btn")?.addEventListener("click", () => {
+    // Item 8: distinct from Profile & Account — Settings opens Protection.
     setPopoverOpen(false);
     switchTab("settings");
-    switchSettingsPage("profile");
+    switchSettingsPage("protection");
   });
   document.getElementById("profile-help-btn")?.addEventListener("click", () => {
     setPopoverOpen(false);
@@ -4069,9 +4190,18 @@ export async function initPopup(): Promise<void> {
     switchTab("settings");
     switchSettingsPage("about");
   });
-  document.getElementById("profile-signout-btn")?.addEventListener("click", () => {
+  document.getElementById("profile-signout-btn")?.addEventListener("click", async () => {
     setPopoverOpen(false);
-    void chrome.runtime.sendMessage({ type: "POPUP_ACCOUNT_CLEAR", requestId: requestId() });
+    if (!(await requestConfirmAction(t(currentLang, "signout_confirm")))) return;
+    const statusEl = document.getElementById("account-status");
+    try {
+      await chrome.runtime.sendMessage({ type: "POPUP_ACCOUNT_CLEAR", requestId: requestId() });
+      lastAccountView = null;
+      syncProfilePopoverSummary();
+      if (statusEl) statusEl.textContent = t(currentLang, "signout_done");
+    } catch {
+      if (statusEl) statusEl.textContent = t(currentLang, "signout_failed");
+    }
   });
 
   // Live Paste Shield pill shortcut
@@ -4216,6 +4346,12 @@ export async function initPopup(): Promise<void> {
     });
   });
 
+  document.getElementById("pin-grant-access-btn")?.addEventListener("click", async () => {
+    await requestSiteAccess();
+    await refreshProtectionStatus();
+    void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId() });
+  });
+
   pinCurrentTabBtn?.addEventListener("click", () => {
     void sendMessage({
       type: "POPUP_PIN_TAB",
@@ -4297,10 +4433,13 @@ export async function initPopup(): Promise<void> {
     const current = await loadSettings();
     speakAnnouncement(t(current.language, "speech_masks_applied", { count: ids.length }), current);
     if (current.autoCopySanitized && ids.length > 0) {
-      // Auto-copy is still an export: same verification gate as manual copy.
-      if (await requestExportVerification()) {
-        void sendMessage({ type: "POPUP_COPY_REDACTED", requestId: requestId(), findingIds: ids });
-      }
+      // Item 8: auto-copy is the user's standing opt-in setting, so Apply no
+      // longer stacks a verify modal on every click (with an unexplained
+      // Dismiss). Manual Copy Redacted keeps the per-export gate. The status
+      // line says plainly that sanitized text was copied and why.
+      void sendMessage({ type: "POPUP_COPY_REDACTED", requestId: requestId(), findingIds: ids });
+      const statusEl = document.getElementById("status");
+      if (statusEl) statusEl.textContent = t(current.language, "verify_desc_copy");
     }
   });
 
@@ -4337,21 +4476,18 @@ export async function initPopup(): Promise<void> {
     void sendMessage({ type: "POPUP_UNDO_MASKS", requestId: requestId() });
   });
 
-  copyRedactedBtn?.addEventListener("click", () => {
+  // Item 8: one modal per decision — Copy goes straight to the verify
+  // dialog with copy-specific copy instead of stacking copy-dialog + verify.
+  copyRedactedBtn?.addEventListener("click", async () => {
     if (!lastState || currentSelectedIds(lastState).length === 0) return;
-    copyDialog?.showModal();
-  });
-
-  copyCancel?.addEventListener("click", () => copyDialog?.close());
-  copyConfirm?.addEventListener("click", async () => {
-    copyDialog?.close();
-    if (!lastState) return;
-    if (!(await requestExportVerification())) return;
+    if (!(await requestExportVerification("copy"))) return;
     const ids = currentSelectedIds(lastState);
     void sendMessage({ type: "POPUP_COPY_REDACTED", requestId: requestId(), findingIds: ids });
     const current = await loadSettings();
     speakAnnouncement(t(current.language, "speech_copied_redacted"), current);
   });
+  copyCancel?.addEventListener("click", () => copyDialog?.close());
+  copyConfirm?.addEventListener("click", () => copyDialog?.close());
 
   // Select / Deselect all findings in scanner
   const toggleAllFindingsBtn = document.getElementById("toggle-all-findings-btn") as HTMLButtonElement | null;
@@ -4379,13 +4515,13 @@ export async function initPopup(): Promise<void> {
   exportCsvBtn?.addEventListener("click", async () => {
     if (exportFormatMenu) exportFormatMenu.hidden = true;
     if (!lastState || lastState.findings.length === 0) return;
-    if (!(await requestExportVerification())) return;
+    if (!(await requestExportVerification("findings"))) return;
     await exportFindings(lastState.findings, "csv");
   });
   exportJsonBtn?.addEventListener("click", async () => {
     if (exportFormatMenu) exportFormatMenu.hidden = true;
     if (!lastState || lastState.findings.length === 0) return;
-    if (!(await requestExportVerification())) return;
+    if (!(await requestExportVerification("findings"))) return;
     await exportFindings(lastState.findings, "json");
   });
   exportCancelBtn?.addEventListener("click", () => {
@@ -4506,7 +4642,7 @@ export async function initPopup(): Promise<void> {
     }
     showDocProgress();
     const pText = document.getElementById("doc-progress-text");
-    if (pText) pText.textContent = "Scanning document for additional names.";
+    if (pText) pText.textContent = t(currentLang, "residue_282");
     const selectedProfileIds = getSelectedProfileIdsFromBar();
     void sendDocMessage({
       type: "POPUP_DOC_SCAN_NAMES",
@@ -4524,7 +4660,7 @@ export async function initPopup(): Promise<void> {
     }
     showDocProgress();
     const pText = document.getElementById("doc-progress-text");
-    if (pText) pText.textContent = "Scanning document for medical terminology.";
+    if (pText) pText.textContent = t(currentLang, "residue_283");
     void sendDocMessage({
       type: "POPUP_DOC_SCAN_MEDICAL",
       requestId: requestId(),
@@ -4613,9 +4749,12 @@ export async function initPopup(): Promise<void> {
 
   docRedactBtn?.addEventListener("click", () => {
     if (!lastDoc || selectedDocFindingIds.size === 0) return;
-    void (async () => {
-      if (await requestExportVerification()) docConfirmDialog?.showModal();
-    })();
+    // Item 8: one modal per decision, in the right order. Confirm creates
+    // the redacted copy (staged, not downloaded); verification runs after
+    // the redaction exists and before export (see POPUP_DOC_DONE).
+    if (!openDialogSafely(docConfirmDialog)) {
+      setDocStatus(t(currentLang, "verify_failed"), true);
+    }
   });
 
   docCancel?.addEventListener("click", () => docConfirmDialog?.close());
@@ -4628,7 +4767,7 @@ export async function initPopup(): Promise<void> {
     if (!lastPrintFileKey) return;
     void (async () => {
       if (!(await ensureDocSandboxReady(currentLang))) return;
-      if (await requestExportVerification()) {
+      if (await requestExportVerification("document")) {
         await sendDocMessage({ type: "POPUP_DOC_PRINT", requestId: requestId(), fileKey: lastPrintFileKey });
       }
     })();
@@ -4684,6 +4823,7 @@ export async function initPopup(): Promise<void> {
         stampText,
         padding: current.maskPadding,
         fillColor: current.maskColor,
+        deferDownload: true,
       },
     });
   });
@@ -5546,7 +5686,7 @@ export async function initPopup(): Promise<void> {
         await refreshAuditAccessControls();
         return;
       }
-      if (!(await requestExportVerification())) return;
+      if (!(await requestExportVerification("audit"))) return;
       await sendMessage({ type: "POPUP_EXPORT_AUDIT", requestId: requestId() });
       if (auditAdminStatus) {
         auditAdminStatus.dataset.instruction = "1";
@@ -5557,7 +5697,7 @@ export async function initPopup(): Promise<void> {
 
   document.getElementById("review-export-audit-btn")?.addEventListener("click", () => {
     void (async () => {
-      if (!(await requestExportVerification())) return;
+      if (!(await requestExportVerification("audit"))) return;
       await sendMessage({ type: "POPUP_EXPORT_AUDIT", requestId: requestId() });
     })();
   });
@@ -5725,6 +5865,16 @@ export async function initPopup(): Promise<void> {
     }
 
     const canManage = connected && view?.canManage === true;
+    // Item 8: Buy/Manage billing reachable for every linked account
+    // (including non-admins); console links only when linked/paired.
+    const billing = billingVisibility({ connected, paired: lastPaired });
+    if (purchaseBtn) purchaseBtn.hidden = !billing.purchase;
+    if (portalBtn) portalBtn.hidden = !billing.portal;
+    if (planSelectRow) planSelectRow.hidden = !billing.purchase;
+    for (const linkId of ["office-console-link", "office-billing-link"]) {
+      const link = document.getElementById(linkId) as HTMLElement | null;
+      if (link) link.hidden = !billing.consoleLinks;
+    }
     if (orgSettings) orgSettings.hidden = !canManage;
     if (orgSettingsWall) orgSettingsWall.hidden = !connected || canManage;
     if (accountManagedNote) accountManagedNote.hidden = !canManage;
@@ -5767,14 +5917,14 @@ export async function initPopup(): Promise<void> {
     const gatewayOrigin = originInput.value.trim().replace(/\/+$/, "");
     const apiKey = keyInput.value.trim();
     if (!/^https:\/\/[^/]+$/.test(gatewayOrigin)) {
-      accountStatus.textContent = "Gateway origin must be a bare https URL (no path).";
+      accountStatus.textContent = t(currentLang, "residue_266");
       return;
     }
     if (!/^gw_(live|test)_[A-Za-z0-9]{8,}$/.test(apiKey)) {
-      accountStatus.textContent = "API key must start with gw_live_ or gw_test_.";
+      accountStatus.textContent = t(currentLang, "residue_247");
       return;
     }
-    accountStatus.textContent = "Saving account…";
+    accountStatus.textContent = t(currentLang, "residue_281");
     void chrome.runtime.sendMessage({
       type: "POPUP_ACCOUNT_SAVE",
       requestId: requestId(),
@@ -5785,7 +5935,7 @@ export async function initPopup(): Promise<void> {
 
   const accountClearBtn = document.getElementById("account-clear-btn") as HTMLButtonElement | null;
   accountClearBtn?.addEventListener("click", () => {
-    if (accountStatus) accountStatus.textContent = "Disconnecting account…";
+    if (accountStatus) accountStatus.textContent = t(currentLang, "residue_260");
     void chrome.runtime.sendMessage({
       type: "POPUP_ACCOUNT_CLEAR",
       requestId: requestId(),
@@ -5846,7 +5996,8 @@ export async function initPopup(): Promise<void> {
         }
       }
 
-      if (profileSignoutBtn) profileSignoutBtn.hidden = isManaged;
+      lastPaired = isManaged;
+      syncProfilePopoverSummary();
 
       if (isManaged) {
         const orgName =
@@ -5871,7 +6022,8 @@ export async function initPopup(): Promise<void> {
     } else if (officeBrowserBinding) {
       officeBrowserBinding.textContent = `Host: ${detected.displayName} · Unpaired (1 instance per browser family)`;
     }
-    if (profileSignoutBtn) profileSignoutBtn.hidden = false;
+    lastPaired = false;
+    syncProfilePopoverSummary();
     if (officeAdminLockNotice) officeAdminLockNotice.hidden = true;
     if (officeRecheckBillingBtn) officeRecheckBillingBtn.hidden = true;
     if (officePairStartBtn && officeManagerForm?.hidden) {
@@ -6077,6 +6229,19 @@ export async function initPopup(): Promise<void> {
 
   let currentProposals: WizardAnalysis[] = [];
   let selectedProposalIndex = 0;
+  let wizardAnalyzeTimer: ReturnType<typeof setTimeout> | null = null;
+  const setWizardAnalyzePending = (pending: boolean): void => {
+    if (wizardAnalyzeBtn) {
+      wizardAnalyzeBtn.disabled = pending;
+      wizardAnalyzeBtn.textContent = pending
+        ? t(currentLang, "wizard_analyzing")
+        : t(currentLang, "wizard_analyze_btn");
+    }
+    if (!pending && wizardAnalyzeTimer) {
+      clearTimeout(wizardAnalyzeTimer);
+      wizardAnalyzeTimer = null;
+    }
+  };
   let contributeTargetPatternId: string | null = null;
 
   function showWizardStep(step: 1 | 2 | 3 | 4) {
@@ -6239,7 +6404,7 @@ export async function initPopup(): Promise<void> {
             secondPassSessionId = candidateSessionId;
             scanForNamesPanel.dataset.sessionId = candidateSessionId ?? "";
             const panelTitle = document.getElementById("scan-for-names-title");
-            if (panelTitle) panelTitle.textContent = "Additional Name Candidates (Review)";
+            if (panelTitle) panelTitle.textContent = t(currentLang, "residue_251");
             scanForNamesPanel.hidden = false;
             const targetTabId = tabId;
             for (const cand of candidates.slice(0, 40)) {
@@ -6262,7 +6427,7 @@ export async function initPopup(): Promise<void> {
               const promoteBtn = document.createElement("button");
               promoteBtn.type = "button";
               promoteBtn.className = "btn btn--primary btn--sm";
-              promoteBtn.textContent = "Add & Mask";
+              promoteBtn.textContent = t(currentLang, "residue_248");
               promoteBtn.addEventListener("click", () => {
                 if (secondPassSessionId !== candidateSessionId) {
                   clearSecondPassPanel();
@@ -6284,7 +6449,7 @@ export async function initPopup(): Promise<void> {
                       { frameId: 0 }
                     )) as { ok?: boolean } | undefined;
                     if (promResp?.ok) {
-                      promoteBtn.textContent = "Added";
+                      promoteBtn.textContent = t(currentLang, "residue_249");
                     } else {
                       promoteBtn.disabled = false;
                     }
@@ -6311,7 +6476,7 @@ export async function initPopup(): Promise<void> {
         }
       } catch {
         const statusEl = document.getElementById("status");
-        if (statusEl) statusEl.textContent = "Run Scan This Page first before scanning for additional names.";
+        if (statusEl) statusEl.textContent = t(currentLang, "residue_277");
       }
     })();
   });
@@ -6371,7 +6536,7 @@ export async function initPopup(): Promise<void> {
             secondPassSessionId = candidateSessionId;
             scanForNamesPanel.dataset.sessionId = candidateSessionId ?? "";
             const panelTitle = document.getElementById("scan-for-names-title");
-            if (panelTitle) panelTitle.textContent = "Additional Medical Terms (Review)";
+            if (panelTitle) panelTitle.textContent = t(currentLang, "residue_250");
             scanForNamesPanel.hidden = false;
             const targetTabId = tabId;
             for (const cand of candidates.slice(0, 40)) {
@@ -6391,7 +6556,7 @@ export async function initPopup(): Promise<void> {
               const promoteBtn = document.createElement("button");
               promoteBtn.type = "button";
               promoteBtn.className = "btn btn--primary btn--sm";
-              promoteBtn.textContent = "Add & Mask";
+              promoteBtn.textContent = t(currentLang, "residue_248");
               promoteBtn.addEventListener("click", () => {
                 if (secondPassSessionId !== candidateSessionId) {
                   clearSecondPassPanel();
@@ -6413,7 +6578,7 @@ export async function initPopup(): Promise<void> {
                       { frameId: 0 }
                     )) as { ok?: boolean } | undefined;
                     if (promResp?.ok) {
-                      promoteBtn.textContent = "Added";
+                      promoteBtn.textContent = t(currentLang, "residue_249");
                     } else {
                       promoteBtn.disabled = false;
                     }
@@ -6451,7 +6616,7 @@ export async function initPopup(): Promise<void> {
         }
       } catch {
         const statusEl = document.getElementById("status");
-        if (statusEl) statusEl.textContent = "Run Scan This Page first before scanning for medical terms.";
+        if (statusEl) statusEl.textContent = t(currentLang, "residue_278");
       }
     })();
   });
@@ -6495,7 +6660,7 @@ export async function initPopup(): Promise<void> {
       const d = Number(cb.dataset.day);
       cb.checked = d >= 1 && d <= 5;
     }
-    if (npSaveBtn) npSaveBtn.textContent = "Save Profile";
+    if (npSaveBtn) npSaveBtn.textContent = t(currentLang, "residue_280");
     if (npCancelEditBtn) npCancelEditBtn.hidden = true;
   }
 
@@ -6578,7 +6743,7 @@ export async function initPopup(): Promise<void> {
         const editBtn = document.createElement("button");
         editBtn.type = "button";
         editBtn.className = "btn btn--ghost btn--sm";
-        editBtn.textContent = "Edit";
+        editBtn.textContent = t(currentLang, "residue_261");
         editBtn.addEventListener("click", () => {
           editingProfileId = p.id;
           if (npNameInput) npNameInput.value = p.name;
@@ -6597,14 +6762,14 @@ export async function initPopup(): Promise<void> {
             const d = Number(cb.dataset.day);
             cb.checked = activeDays.has(d);
           }
-          if (npSaveBtn) npSaveBtn.textContent = "Update Profile";
+          if (npSaveBtn) npSaveBtn.textContent = t(currentLang, "residue_289");
           if (npCancelEditBtn) npCancelEditBtn.hidden = false;
         });
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "btn btn--ghost btn--sm";
-        delBtn.textContent = "Delete";
+        delBtn.textContent = t(currentLang, "residue_258");
         delBtn.addEventListener("click", () => {
           void (async () => {
             if (!(await requestConfirmAction(`Delete profile "${p.name}"? This cannot be undone.`))) return;
@@ -6635,7 +6800,7 @@ export async function initPopup(): Promise<void> {
         .filter((s) => s.length > 0);
       if (!name || (!editingProfileId && rawEntries.length === 0)) {
         if (npStatusEl) {
-          npStatusEl.textContent = "Enter a profile name and at least one name/term.";
+          npStatusEl.textContent = t(currentLang, "residue_262");
           npStatusEl.hidden = false;
         }
         return;
@@ -6732,7 +6897,7 @@ export async function initPopup(): Promise<void> {
     if (priorityValueInput) priorityValueInput.value = "";
     if (priorityMatchMode) priorityMatchMode.value = "exact";
     if (priorityAction) priorityAction.value = "mask";
-    if (prioritySaveBtn) prioritySaveBtn.textContent = "Save Priority Item";
+    if (prioritySaveBtn) prioritySaveBtn.textContent = t(currentLang, "residue_279");
     if (priorityCancelBtn) priorityCancelBtn.hidden = true;
   }
 
@@ -6747,7 +6912,7 @@ export async function initPopup(): Promise<void> {
     if (!priorityVault?.unlocked) {
       const li = document.createElement("li");
       li.className = "footnote";
-      li.textContent = "Unlock the local vault to manage Priority Items. While locked, Priority Items are not checked.";
+      li.textContent = t(currentLang, "residue_287");
       priorityList.appendChild(li);
       return;
     }
@@ -6768,20 +6933,20 @@ export async function initPopup(): Promise<void> {
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "btn btn--ghost btn--sm";
-      edit.textContent = "Edit";
+      edit.textContent = t(currentLang, "residue_261");
       edit.addEventListener("click", () => {
         editingPriorityId = item.id;
         if (priorityLabelInput) priorityLabelInput.value = item.label;
         if (priorityValueInput) priorityValueInput.value = item.value;
         if (priorityMatchMode) priorityMatchMode.value = item.matchMode;
         if (priorityAction) priorityAction.value = item.action;
-        if (prioritySaveBtn) prioritySaveBtn.textContent = "Update Priority Item";
+        if (prioritySaveBtn) prioritySaveBtn.textContent = t(currentLang, "residue_288");
         if (priorityCancelBtn) priorityCancelBtn.hidden = false;
       });
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "btn btn--ghost btn--sm";
-      remove.textContent = "Delete";
+      remove.textContent = t(currentLang, "residue_258");
       remove.addEventListener("click", () => {
         void (async () => {
           if (!(await requestConfirmAction(`Delete Priority Item "${item.label}"? The stored value cannot be recovered.`))) return;
@@ -6939,7 +7104,7 @@ export async function initPopup(): Promise<void> {
       const grantBtn = document.createElement("button");
       grantBtn.type = "button";
       grantBtn.className = "btn btn--primary btn--sm";
-      grantBtn.textContent = "Grant Access & Sync";
+      grantBtn.textContent = t(currentLang, "residue_267");
       grantBtn.hidden = !s.missingOriginPermission;
       if (
         !s.missingOriginPermission &&
@@ -6984,7 +7149,7 @@ export async function initPopup(): Promise<void> {
       const rmBtn = document.createElement("button");
       rmBtn.type = "button";
       rmBtn.className = "btn btn--ghost btn--sm";
-      rmBtn.textContent = "Remove";
+      rmBtn.textContent = t(currentLang, "residue_276");
       rmBtn.addEventListener("click", () => {
         void (async () => {
           if (!(await requestConfirmAction(`Remove community source "${s.name}"?`))) return;
@@ -7069,7 +7234,7 @@ export async function initPopup(): Promise<void> {
         : Promise.resolve(true);
 
     if (csStatusEl) {
-      csStatusEl.textContent = "Checking signed community feeds…";
+      csStatusEl.textContent = t(currentLang, "residue_253");
       csStatusEl.hidden = false;
     }
     void (async () => {
@@ -7420,7 +7585,7 @@ export async function initPopup(): Promise<void> {
         const parsed = parseSampleLines(text);
         if (parsed.length === 0) {
           if (wizardImportStatus) {
-            wizardImportStatus.textContent = "No valid lines found in file.";
+            wizardImportStatus.textContent = t(currentLang, "residue_270");
             wizardImportStatus.hidden = false;
           }
           return;
@@ -7439,7 +7604,7 @@ export async function initPopup(): Promise<void> {
         }
       } catch {
         if (wizardImportStatus) {
-          wizardImportStatus.textContent = "Could not read sample file.";
+          wizardImportStatus.textContent = t(currentLang, "residue_256");
           wizardImportStatus.hidden = false;
         }
       } finally {
@@ -7448,7 +7613,7 @@ export async function initPopup(): Promise<void> {
     };
     reader.onerror = () => {
       if (wizardImportStatus) {
-        wizardImportStatus.textContent = "Failed to load file.";
+        wizardImportStatus.textContent = t(currentLang, "residue_265");
         wizardImportStatus.hidden = false;
       }
       if (wizardFileInput) wizardFileInput.value = "";
@@ -7466,6 +7631,8 @@ export async function initPopup(): Promise<void> {
       chrome.sidePanel?.open &&
       currentWindowId !== undefined
     ) {
+      // Item 8: explain the handoff before the popup vanishes to the panel.
+      if (!(await requestConfirmAction(t(currentLang, "wizard_import_handoff")))) return;
       const draftExamples = wizardPosInput?.value || "";
       const draftNegative = wizardNegInput?.value || "";
       const ruleNameInput = wizardRuleName?.value || "";
@@ -7524,30 +7691,55 @@ export async function initPopup(): Promise<void> {
     if (!wizardPosInput || !wizardNegInput) return;
     const pos = wizardPosInput.value.split("\n").map((s) => s.trim()).filter(Boolean);
     const neg = wizardNegInput.value.split("\n").map((s) => s.trim()).filter(Boolean);
+    const hintKey = wizardExamplesHintKey(pos.length);
     if (pos.length === 0) {
-      void (async () => {
-        const current = await loadSettings();
-        if (wizardStep1Error) {
-          wizardStep1Error.textContent = t(current.language, "wizard_need_positive");
-          wizardStep1Error.hidden = false;
-        }
-      })();
+      if (wizardStep1Error) {
+        wizardStep1Error.textContent = t(currentLang, "wizard_need_positive");
+        wizardStep1Error.hidden = false;
+      }
       return;
     }
+    // Honest guidance: 1 example analyzes, 2+ usually work better. The hint
+    // is shown, not used as a silent block.
     if (wizardStep1Error) {
-      wizardStep1Error.textContent = "";
-      wizardStep1Error.hidden = true;
+      wizardStep1Error.textContent = hintKey ? t(currentLang, hintKey) : "";
+      wizardStep1Error.hidden = !hintKey;
     }
-    void chrome.runtime.sendMessage({
-      type: "POPUP_WIZARD_ANALYZE",
-      requestId: requestId(),
-      positiveExamples: pos,
-      negativeExamples: neg,
-    });
+    setWizardAnalyzePending(true);
+    wizardAnalyzeTimer = setTimeout(() => {
+      setWizardAnalyzePending(false);
+      if (wizardStep1Error) {
+        wizardStep1Error.textContent = t(currentLang, "wizard_analyze_failed");
+        wizardStep1Error.hidden = false;
+      }
+    }, 15000);
+    void chrome.runtime
+      .sendMessage({
+        type: "POPUP_WIZARD_ANALYZE",
+        requestId: requestId(),
+        positiveExamples: pos,
+        negativeExamples: neg,
+      })
+      .catch(() => {
+        setWizardAnalyzePending(false);
+        if (wizardStep1Error) {
+          wizardStep1Error.textContent = t(currentLang, "wizard_analyze_failed");
+          wizardStep1Error.hidden = false;
+        }
+      });
   });
 
   wizardBack2?.addEventListener("click", () => showWizardStep(1));
   wizardNext2?.addEventListener("click", () => {
+    const step2Error = document.getElementById("wizard-step2-error");
+    if (!canAdvanceFromProposals(currentProposals.length, selectedProposalIndex)) {
+      if (step2Error) {
+        step2Error.textContent = t(currentLang, "wizard_no_proposals");
+        step2Error.hidden = false;
+      }
+      return;
+    }
+    if (step2Error) step2Error.hidden = true;
     // eslint-disable-next-line security/detect-object-injection
     const selected = currentProposals[selectedProposalIndex];
     if (selected && wizardRegexInput) {
@@ -7565,7 +7757,21 @@ export async function initPopup(): Promise<void> {
     if (!wizardRegexInput || !wizardTestSample) return;
     const regex = wizardRegexInput.value.trim();
     const text = wizardTestSample.value;
-    if (regex) {
+    const problem = wizardPatternProblem(regex, text);
+    const step3Error = document.getElementById("wizard-step3-error");
+    if (step3Error) {
+      step3Error.textContent =
+        problem === "invalid"
+          ? t(currentLang, "wizard_need_valid_pattern")
+          : problem === "no-match"
+            ? t(currentLang, "wizard_need_match")
+            : problem === "empty"
+              ? t(currentLang, "wizard_need_pattern")
+              : "";
+      step3Error.hidden = !problem;
+    }
+    if (wizardNext3) wizardNext3.disabled = problem !== null;
+    if (regex && problem !== "invalid") {
       void chrome.runtime.sendMessage({
         type: "POPUP_WIZARD_TEST",
         requestId: requestId(),
@@ -7579,10 +7785,20 @@ export async function initPopup(): Promise<void> {
   wizardTestSample?.addEventListener("input", triggerWizardTest);
 
   wizardBack3?.addEventListener("click", () => showWizardStep(2));
-  wizardNext3?.addEventListener("click", () => showWizardStep(4));
+  wizardNext3?.addEventListener("click", () => {
+    const problem = wizardPatternProblem(
+      wizardRegexInput?.value ?? "",
+      wizardTestSample?.value ?? ""
+    );
+    if (problem) {
+      triggerWizardTest();
+      return;
+    }
+    showWizardStep(4);
+  });
 
   wizardBack4?.addEventListener("click", () => showWizardStep(3));
-  wizardSaveBtn?.addEventListener("click", () => {
+  wizardSaveBtn?.addEventListener("click", async () => {
     if (!wizardRuleName || !wizardRegexInput || !wizardRuleCategory || !wizardRuleConfidence || !wizardDialog) return;
     const name = wizardRuleName.value.trim() || "Custom Pattern";
     const patternStr = wizardRegexInput.value.trim();
@@ -7624,12 +7840,30 @@ export async function initPopup(): Promise<void> {
       ...(parsedMaxLen !== undefined && parsedMaxLen > 0 ? { maxLength: parsedMaxLen } : {}),
     };
 
-    void chrome.runtime.sendMessage({
-      type: "POPUP_CUSTOM_PATTERN_SAVE",
-      requestId: requestId(),
-      pattern,
-    });
-    wizardDialog.close();
+    // Item 8: await the save; a rejection keeps the dialog open with the
+    // error surfaced instead of silently losing the rule.
+    if (wizardSaveBtn) {
+      wizardSaveBtn.disabled = true;
+      wizardSaveBtn.textContent = t(currentLang, "wizard_saving");
+    }
+    try {
+      await chrome.runtime.sendMessage({
+        type: "POPUP_CUSTOM_PATTERN_SAVE",
+        requestId: requestId(),
+        pattern,
+      });
+      wizardDialog.close();
+    } catch {
+      if (wizardStep4Error) {
+        wizardStep4Error.textContent = t(currentLang, "wizard_save_failed");
+        wizardStep4Error.hidden = false;
+      }
+    } finally {
+      if (wizardSaveBtn) {
+        wizardSaveBtn.disabled = false;
+        wizardSaveBtn.textContent = t(currentLang, "wizard_save_btn");
+      }
+    }
   });
 
   contribConsentCheckbox?.addEventListener("change", () => {
@@ -7660,7 +7894,7 @@ export async function initPopup(): Promise<void> {
       speakAnnouncement("No personal logic rules to export", current);
       return;
     }
-    if (!(await requestExportVerification())) return;
+    if (!(await requestExportVerification("rules"))) return;
     const json = JSON.stringify(patterns, null, 2);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -7758,7 +7992,7 @@ export async function initPopup(): Promise<void> {
 
       const delBtn = document.createElement("button");
       delBtn.className = "btn btn--ghost btn--sm";
-      delBtn.textContent = "Delete";
+      delBtn.textContent = t(currentLang, "residue_258");
       delBtn.addEventListener("click", () => {
         void (async () => {
           if (!(await requestConfirmAction(`Delete custom rule "${pat.name}"? This cannot be undone.`))) return;
@@ -7773,13 +8007,13 @@ export async function initPopup(): Promise<void> {
       if (pat.contributionStatus === "submitted" || pat.contributionStatus === "accepted") {
         const badge = document.createElement("span");
         badge.className = "finding__severity";
-        badge.textContent = "Contributed";
+        badge.textContent = t(currentLang, "residue_254");
         badge.dataset.level = "high";
         actionsDiv.append(badge, delBtn);
       } else {
         const submitLogicBtn = document.createElement("button");
         submitLogicBtn.className = "btn btn--ghost btn--sm";
-        submitLogicBtn.textContent = "Share Rule";
+        submitLogicBtn.textContent = t(currentLang, "residue_285");
         submitLogicBtn.title = "Share the rule pattern and cues with GovernWorld — screened locally first, then sent to the gateway (requires consent or a connected gateway).";
         submitLogicBtn.addEventListener("click", () => {
           contributeTargetPatternId = pat.id;
@@ -7941,7 +8175,7 @@ export async function initPopup(): Promise<void> {
       if (pol.blockEntireSite) {
         const blockedBadge = document.createElement("span");
         blockedBadge.className = "policy-badge--blocked";
-        blockedBadge.textContent = "FULL SITE BLOCKED";
+        blockedBadge.textContent = t(currentLang, "residue_264");
         titleGroup.append(nameSpan, blockedBadge);
       } else {
         const actionBadge = document.createElement("span");
@@ -7968,7 +8202,7 @@ export async function initPopup(): Promise<void> {
 
       const delBtn = document.createElement("button");
       delBtn.className = "btn btn--ghost btn--sm";
-      delBtn.textContent = "Delete";
+      delBtn.textContent = t(currentLang, "residue_258");
       delBtn.addEventListener("click", async () => {
         if (!(await requestConfirmAction(`Delete site policy "${pol.name}"? This cannot be undone.`))) return;
         const updated = await deleteSitePolicy(pol.id);
@@ -7995,7 +8229,7 @@ export async function initPopup(): Promise<void> {
       const scopeSpan = document.createElement("span");
       scopeSpan.className = "policy-badge--scope";
       if (pol.blockEntireSite) {
-        scopeSpan.textContent = "Entire Site Interaction Block";
+        scopeSpan.textContent = t(currentLang, "residue_263");
       } else {
         const scopeText = Array.isArray(pol.scope)
           ? `Custom (${pol.scope.length} categories)`
@@ -8050,7 +8284,7 @@ export async function initPopup(): Promise<void> {
 
     if (!name) {
       if (policyDialogError) {
-        policyDialogError.textContent = "Policy name is required";
+        policyDialogError.textContent = t(currentLang, "residue_273");
         policyDialogError.hidden = false;
       }
       return;
@@ -8058,7 +8292,7 @@ export async function initPopup(): Promise<void> {
 
     if (!urlPattern) {
       if (policyDialogError) {
-        policyDialogError.textContent = "URL pattern is required";
+        policyDialogError.textContent = t(currentLang, "residue_286");
         policyDialogError.hidden = false;
       }
       return;
@@ -8074,7 +8308,7 @@ export async function initPopup(): Promise<void> {
         : [];
       if (checkedBoxes.length === 0) {
         if (policyDialogError) {
-          policyDialogError.textContent = "Select at least one category for custom scope";
+          policyDialogError.textContent = t(currentLang, "residue_284");
           policyDialogError.hidden = false;
         }
         return;
@@ -8120,7 +8354,7 @@ export async function initPopup(): Promise<void> {
       speakAnnouncement("No site policies to export", current);
       return;
     }
-    if (!(await requestExportVerification())) return;
+    if (!(await requestExportVerification("policies"))) return;
     const json = JSON.stringify(policies, null, 2);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -8283,7 +8517,7 @@ export async function initPopup(): Promise<void> {
         await copyToClipboard(text);
         const status = document.getElementById("status") as HTMLParagraphElement | null;
         if (status) {
-          status.textContent = "Copied redacted text to clipboard.";
+          status.textContent = t(currentLang, "residue_255");
           status.classList.remove("status--error");
         }
       })();
@@ -8624,6 +8858,24 @@ export async function initPopup(): Promise<void> {
         }
       }
 
+      // Item 8: the redaction now exists and is staged, not exported.
+      // Verification runs here — after generation, before export. Cancel
+      // leaves the staged copy in the pending-download banner; nothing is
+      // downloaded until "I understand" and the pending export runs.
+      if (message.downloadDeferred && message.pendingCopyId) {
+        const copyId = message.pendingCopyId;
+        void (async () => {
+          if (await requestExportVerification("document")) {
+            void chrome.runtime
+              .sendMessage({ type: "POPUP_PENDING_DOWNLOAD_RETRY", requestId: requestId(), copyId })
+              .catch(() => undefined);
+          } else {
+            setDocStatus(t(currentLang, "verify_cancel_export"), false);
+            void renderPendingDownloadsFromStorage();
+          }
+        })();
+      }
+
       // Offer the print view only when the worker actually staged verified
       // pages. Absent printFileKey means staging failed; the download above is
       // still correct, so the redaction is not treated as a failure.
@@ -8750,7 +9002,7 @@ export async function initPopup(): Promise<void> {
           if (planSelectRow) planSelectRow.hidden = true;
           if (purchaseBtn) purchaseBtn.hidden = true;
           if (portalBtn) portalBtn.hidden = true;
-          accountStatus.textContent = "No account linked.";
+          accountStatus.textContent = t(currentLang, "residue_269");
         }
       }
       return;
@@ -8796,14 +9048,23 @@ export async function initPopup(): Promise<void> {
       return;
     }
     if (message.type === "POPUP_WIZARD_ANALYSIS_RESULT") {
+      setWizardAnalyzePending(false);
       currentProposals = message.proposals;
       selectedProposalIndex = 0;
+      const proposalsHeading = document.getElementById("wizard-proposals-heading");
+      if (proposalsHeading) {
+        proposalsHeading.textContent = t(
+          currentLang,
+          wizardProposalHeadingKey(currentProposals.length)
+        );
+      }
+      if (wizardNext2) wizardNext2.disabled = currentProposals.length === 0;
       if (wizardProposalsContainer) {
         wizardProposalsContainer.replaceChildren();
         if (currentProposals.length === 0) {
           const noProp = document.createElement("p");
           noProp.className = "footnote";
-          noProp.textContent = "No regex proposals found for these examples.";
+          noProp.textContent = t(currentLang, "wizard_no_proposals");
           wizardProposalsContainer.appendChild(noProp);
         } else {
           currentProposals.forEach((analysis, i) => {
@@ -8815,7 +9076,7 @@ export async function initPopup(): Promise<void> {
             card.style.cursor = "pointer";
 
             const title = document.createElement("strong");
-            title.textContent = "Proposed pattern";
+            title.textContent = t(currentLang, "residue_275");
             title.style.fontSize = "12px";
 
             const code = document.createElement("code");
