@@ -80,7 +80,108 @@ const SENTENCE_INITIAL_BLOCKLIST = new Set<string>([
 ]);
 
 const TIER2_PRECEDING_CUE_RE =
-  /(?:^|[\s([{"'])(?:dr|mr|mrs|ms|mx|prof|sr|sra|srta|rev|hon|by|from|to|with|contact|signed|signed by|attn|dear|hi|hello|patient|author|provider|doctor|physician|clinician|client|customer|employee|member|guardian|representative|full name|name|patient name|client name|contact name)\.?\s*[:,-]?\s*$/i;
+  /(?:^|[\s([{"'])(?:dr|dra|mr|mrs|ms|mx|prof|sr|sra|srta|rev|hon|doña|by|from|to|with|contact|signed|signed by|attn|dear|hi|hello|patient|author|provider|doctor|physician|clinician|client|customer|employee|member|guardian|representative|full name|name|patient name|client name|contact name|nombre|paciente|cliente|empleado|asegurado|titular|médico|doctora)\.?\s*[:,-]?\s*$/i;
+
+/** Strong cue for an UNKNOWN single name ("Dr. Quilbex"): honorific or label. */
+const STRONG_SINGLE_CUE_RE =
+  /(?:^|[\s([{"'])(?:(?:dr|dra|mr|mrs|ms|mx|prof|sr|sra|srta|rev|hon|doña)\.?\s+|(?:patient|name|contact|nombre|paciente|cliente|empleado|asegurado|titular)\s*[:,-]\s*)$/i;
+
+/** Spanish name-internal particles: "Juan de la Cruz", "José García y López". */
+const PARTICLE_NORMS = new Set(["DE", "DEL", "LA", "LAS", "LOS", "Y"]);
+
+/**
+ * Common-noun first tokens that must not drive an unknown-name review path
+ * ("Care Unit", "Quality Team"): the dictionary lists CARE as a first name,
+ * so the unknown-surname rule surfaced unit/team phrases as people. Only
+ * the unknown paths are trimmed; a dictionary surname after them
+ * ("Care Torres") still matches.
+ */
+const COMMON_NOUN_FIRST = new Set([
+  "CARE", "QUALITY", "SAFETY", "NURSING", "MARKETING", "INTAKE", "PRODUCT",
+  "CLINICAL", "CUSTOMER", "HUMAN", "OPERATIONS", "FINANCE", "LEGAL", "SALES",
+  "BUSINESS", "COMMUNITY", "PUBLIC", "PRIVATE", "NATIONAL", "REGIONAL",
+  "CENTRAL", "GENERAL", "SPECIAL", "PRIMARY", "URGENT", "FAMILY", "ADULT",
+  "PEDIATRIC", "SURGICAL", "BEHAVIORAL", "MENTAL", "DENTAL", "VISION",
+  "CENSUS", "BUREAU", "FESTIVAL", "COMMITTEE", "BOARD", "COMMISSION",
+  "AGENCY", "AUTHORITY", "FOUNDATION", "ASSOCIATION", "SOCIETY", "UNION",
+  "LEAGUE", "CLUB", "MORNING", "EVENING", "WEEKLY", "MONTHLY", "ANNUAL",
+  // Meta/test-data words: "Synthetic Live Test Page" is a fixture heading,
+  // not an invented first name plus dictionary surnames (LIVE/TEST).
+  "SYNTHETIC", "SAMPLE", "EXAMPLE", "DEMO", "TEST", "LIVE",
+]);
+
+/** Unit/place second tokens that are never an unknown surname ("Care Unit"). */
+const UNIT_SECOND_WORDS = new Set([
+  "UNIT", "DESK", "ROOM", "SUITE", "WING", "HALL", "LOBBY", "COUNTER",
+  "WINDOW", "STATION", "DEPARTMENT", "DIVISION", "OFFICE", "TEAM", "GROUP",
+]);
+
+/** Place prefixes that must not drive invented-first review ("Fort Smith"). */
+const PLACE_PREFIX_WORDS = new Set(["FORT", "MOUNT", "MT", "PORT", "CAPE", "CAMP", "POINT", "ISLE"]);
+
+/**
+ * Nature/common nouns: an all-lowercase or ALL-CAPS sequence made ONLY of
+ * these ("river ocean forest", "meadow trail", "RIVER OCEAN") is prose or a
+ * heading, not a roster name. Title-Case sequences are kept (a person named
+ * River Ocean capitalized in prose still surfaces), and any sequence with a
+ * non-common token ("frank ocean") is kept, so the trim is measured-FP only.
+ */
+const COMMON_NOUN_WORDS = new Set([
+  "RIVER", "OCEAN", "FOREST", "MEADOW", "TRAIL", "WILLOW", "CREEK", "CEDAR",
+  "GROVE", "VALLEY", "HARBOR", "LIGHTS", "LAKE", "MOUNTAIN", "SKY", "RAIN",
+  "SNOW", "WIND", "BROOK", "FIELD", "FIELDS", "HILL", "HILLS", "RIDGE",
+  "CANYON", "DESERT", "ISLAND", "BEACH", "COAST", "CLIFF", "FALLS", "SPRING",
+  "SUMMER", "AUTUMN", "WINTER", "GARDEN", "PINE", "OAK", "MAPLE", "BIRCH",
+  "STONE", "ROCK", "SAND", "SHORE", "BAY", "PEAK", "GLEN", "HOLLOW",
+]);
+
+/** Lowercase common words that must never extend a name span ("…Hernández both"). */
+const EXTENSION_COMMON_BLOCKERS = new Set([
+  "BOTH", "ALSO", "THEN", "TOGETHER", "ALONE", "YESTERDAY", "TOMORROW",
+  "HERE", "THERE", "AGAIN", "STILL", "JUST", "ONLY", "EVEN", "BACK",
+]);
+
+/**
+ * Common given names used to disambiguate inverted Spanish names:
+ * "García López, José" is Surname Surname, Given, but "Elena Torres,
+ * Carlos" is Given Surname followed by the next person. The dictionary is
+ * binary (most surnames are also listed as first names), so a first token
+ * that is a common given name keeps the forward parse; surname coverage is
+ * preserved either way.
+ */
+const COMMON_GIVEN_NAMES = new Set([
+  "ELENA", "CARLOS", "MARIA", "JOSE", "JUAN", "ANA", "LUIS", "CARMEN",
+  "FRANCISCO", "JAVIER", "ANTONIO", "MANUEL", "ISABEL", "CRISTINA", "DOLORES",
+  "PILAR", "TERESA", "ROSA", "MIGUEL", "ANGEL", "PEDRO", "PABLO", "JORGE",
+  "FERNANDO", "SERGIO", "RAFAEL", "ALBERTO", "ROBERTO", "ALEJANDRO", "DIEGO",
+  "ANDRES", "SOFIA", "LUCIA", "MARTINA", "VALERIA", "CAMILA", "FERNANDA",
+  "JOHN", "JAMES", "ROBERT", "MICHAEL", "WILLIAM", "DAVID", "RICHARD",
+  "JOSEPH", "THOMAS", "CHARLES", "MARY", "PATRICIA", "JENNIFER", "LINDA",
+  "ELIZABETH", "BARBARA", "SUSAN", "JESSICA", "SARAH", "KAREN", "NANCY",
+  "LISA", "BETTY", "MARGARET", "SANDRA", "ASHLEY", "KIMBERLY", "EMILY",
+  "MICHELLE", "AMANDA", "MELISSA", "DEBORAH", "STEPHANIE", "REBECCA",
+  "MARIE", "ANN", "GRACE", "ROSE", "JANE", "LYNN", "NICOLE", "KAY",
+]);
+
+/** Personhood verbs that give a both-unknown Title-Case pair person context. */
+const PERSON_VERB_AFTER_RE =
+  /^\s+(?:arrived|attended|signed|called|said|spoke|presented|admitted|discharged|visited|met|greeted|smiled|laughed|cried|waited|sat|stood|walked|entered|returned|agreed|asked|answered|confirmed|reported|stated|works|lives|died|nodded|waved|thanked|explained|described|requested|received|completed|submitted|registered|checked)\b/i;
+
+/**
+ * The same verbs as unknown-token blockers: a verb must never be claimed
+ * as an unknown surname ("Elena Torres attended." at sentence end).
+ */
+const PERSON_VERB_WORDS = new Set([
+  "ARRIVED", "ATTENDED", "SIGNED", "CALLED", "SAID", "SPOKE", "PRESENTED",
+  "ADMITTED", "DISCHARGED", "VISITED", "MET", "GREETED", "SMILED", "LAUGHED",
+  "CRIED", "WAITED", "SAT", "STOOD", "WALKED", "ENTERED", "RETURNED",
+  "AGREED", "ASKED", "ANSWERED", "CONFIRMED", "REPORTED", "STATED", "WORKS",
+  "LIVES", "DIED", "NODDED", "WAVED", "THANKED", "EXPLAINED", "DESCRIBED",
+  "REQUESTED", "RECEIVED", "COMPLETED", "SUBMITTED", "REGISTERED", "CHECKED",
+  "OPENED", "CLOSED", "STARTED", "FINISHED", "PLAYED", "GUIDED", "REFLECTED",
+  "RESTED", "SLEPT", "WOKE", "ATE", "DRANK", "RECOVERED", "IMPROVED",
+  "CONTINUED", "REMAINED", "APPEARED", "SEEMED", "FELT", "LOOKED", "SOUNDED",
+]);
 
 const NEARBY_PII_RE = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b)/i;
 
@@ -142,7 +243,7 @@ function tokenCasing(raw: string): TokenPos["casing"] {
   return "mixed";
 }
 
-const WORD_TOKEN_RE = /[\p{L}][\p{L}\p{M}'’-]{1,28}/gu;
+const WORD_TOKEN_RE = /[\p{L}][\p{L}\p{M}'’-]{0,28}/gu;
 
 function tokenizeTitleCase(text: string): TokenPos[] {
   const out: TokenPos[] = [];
@@ -156,7 +257,10 @@ function tokenizeTitleCase(text: string): TokenPos[] {
       end -= 2;
     }
     const norm = foldTokenForDict(raw);
-    if (norm.length < 2) continue;
+    // Single letters are dropped except the Spanish particle "y"
+    // ("José García y López"), which the sequence matcher consumes only
+    // between name tokens.
+    if (norm.length < 2 && norm !== "Y") continue;
     // ALL-CAPS and lowercase tokens are kept for multi-token dictionary
     // matches (rosters print "ELENA TORRES"; chat/paste writes "elena
     // torres"). They never drive single-token tiers, and multi-token
@@ -184,12 +288,15 @@ export function detectTieredBareNames(
     strictMode?: boolean;
     existingSpans?: ReadonlyArray<{ start: number; end: number }>;
     /**
-     * Document path only: a dictionary first name followed by a Title-Case
-     * token that is NOT in the surname dictionary ("Elena Torres" when the
-     * surname payload misses Torres) is emitted as a Tier-2 REVIEW-ONLY
-     * candidate instead of being missed entirely. Never auto-masked: an
-     * unknown second token can be a common capitalized word, so the user
-     * confirms it. Off by default so page prose is unchanged.
+     * Unknown-side review paths, enabled by every production caller (page
+     * scan, page Scan for Names, document scan, document Scan for Names):
+     * a dictionary first name + unknown surname in any casing
+     * ("Elena Quilbex" / "Elena QUILBEX" / "Elena quilbex"), an invented
+     * first name + dictionary surname ("Zorvanna Torres"), a both-unknown
+     * Title-Case pair with strong person context, and inverted unknown
+     * forms are emitted as Tier-2 REVIEW-ONLY candidates instead of being
+     * missed entirely. Never auto-masked: an unknown token can be a common
+     * word, so the user confirms it. Off by default for bare API callers.
      */
     unknownSurnameReview?: boolean;
   }
@@ -202,13 +309,332 @@ export function detectTieredBareNames(
 
   const isBlocked = (norm: string): boolean => NAME_BLOCKLIST.has(norm) || STOP_WORDS.has(norm);
 
-  // Pass 1: Tier 1 — Multi-token bare names (First Last or First Middle Last).
+  // Pass 1: multi-token bare names as a token SEQUENCE, not a fixed
+  // 2/3-token window. Spanish compound names fragment under a 3-token cap
+  // ("José María Peña Núñez" dropped/fragmented the 4th token; "María de
+  // los Ángeles García López" produced a bogus "María de los"), and
+  // invented/rare names missed entirely when either side was absent from
+  // the dictionary. The sequence matcher extends over dictionary name
+  // tokens and Spanish particle chains (de / de la / de los / del / y),
+  // caps at 6 name tokens, and surfaces unknown-side variants review-only.
   // The token gap may cross ONE line break: document OCR and page segment
-  // joining wrap names as "Elena\nTorres", and requiring same-line spaces
-  // missed exactly those bare document names (B1). A blank line or sentence
+  // joining wrap names as "Elena\nTorres". A blank line or sentence
   // punctuation in the gap still breaks the match.
   const NAME_GAP_RE = /^(?:[ \t]+|[ \t]*\r?\n[ \t]*)$/;
+  const COMMA_GAP_RE = /^,[ \t]+$|^,[ \t]*\r?\n[ \t]*$/;
   const usedTokenIndices = new Set<number>();
+  const unknownReview = options?.unknownSurnameReview === true;
+
+  const gapOk = (a: TokenPos, b: TokenPos): boolean => NAME_GAP_RE.test(text.slice(a.end, b.start));
+  /** Token is part of an email address ("jose@example.com") — never a name token. */
+  const isEmailPart = (tok: TokenPos): boolean => {
+    let s = tok.start;
+    while (s > 0 && /[A-Za-z0-9._%+@-]/.test(text[s - 1])) s--;
+    let e = tok.end;
+    // eslint-disable-next-line security/detect-object-injection
+    while (e < text.length && /[A-Za-z0-9._%+@-]/.test(text[e])) e++;
+    return text.slice(s, e).includes("@");
+  };
+  const isDictName = (tok: TokenPos): boolean =>
+    !PARTICLE_NORMS.has(tok.norm) &&
+    !isBlocked(tok.norm) &&
+    (isFirstNameEntry(tok.norm) || isLastNameEntry(tok.norm));
+  const isUnknownCandidate = (tok: TokenPos): boolean =>
+    tok.norm.length >= 3 &&
+    !PARTICLE_NORMS.has(tok.norm) &&
+    !isBlocked(tok.norm) &&
+    !COMMON_NOUN_FIRST.has(tok.norm) &&
+    !UNIT_SECOND_WORDS.has(tok.norm) &&
+    !PLACE_PREFIX_WORDS.has(tok.norm) &&
+    !PERSON_VERB_WORDS.has(tok.norm) &&
+    !GENERIC_NAME_LABELS.has(tok.raw.toLowerCase()) &&
+    !isFirstNameEntry(tok.norm) &&
+    !isLastNameEntry(tok.norm);
+
+  /**
+   * Parse a particle chain starting at tokens[j] ("de", "de la", "de los",
+   * "de las", "del", "y"). Returns the index just past the chain, or -1.
+   * A bare "la/los/las" is not a connector without "de".
+   */
+  const particleChainEnd = (j: number): number => {
+    // eslint-disable-next-line security/detect-object-injection
+    const tok = tokens[j];
+    if (!tok) return -1;
+    if (tok.norm === "DEL" || tok.norm === "Y") return j + 1;
+    if (tok.norm !== "DE") return -1;
+    const next = tokens[j + 1];
+    if (next && (next.norm === "LA" || next.norm === "LAS" || next.norm === "LOS") && gapOk(tok, next)) {
+      return j + 2;
+    }
+    return j + 1;
+  };
+
+  interface Sequence {
+    /** Token indices of name tokens (particles excluded), in order. */
+    nameIdx: number[];
+    endIdx: number;
+    unknownSurname: boolean;
+    unknownFirst: boolean;
+    inverted: boolean;
+  }
+
+  /**
+   * Unknown-surname context gates, measured against the benign fixture:
+   * - A lowercase unknown surname ("Elena quilbex") is indistinguishable
+   *   from a lowercase verb ("Elena smiled", "frank ocean played"), so it
+   *   always needs following person context (personhood verb, possessive,
+   *   punctuation/line end) or a preceding cue.
+   * - An unknown token extending an already-valid sequence
+   *   ("José García Quilbex" vs "Spring Garden Festival opens") needs the
+   *   same context in any casing.
+   * - Title-Case/ALL-CAPS unknown surname as the second token
+   *   ("Elena Quilbex", "Elena QUILBEX") fires on shape alone (parity).
+   */
+  const unknownSurnameEligible = (first: TokenPos, tok: TokenPos, seqLen: number): boolean => {
+    if (!unknownReview || !isUnknownCandidate(tok) || isEmailPart(tok)) return false;
+    if (seqLen > 3) return false;
+    if (tok.casing === "lower" && EXTENSION_COMMON_BLOCKERS.has(tok.norm)) return false;
+    if (tok.casing !== "lower" && seqLen < 2) return true;
+    const after = text.slice(tok.end, Math.min(text.length, tok.end + 28));
+    if (PERSON_VERB_AFTER_RE.test(after)) return true;
+    if (/^['’]s\b/.test(after)) return true;
+    if (/^\s*(?:[,:;.!?)\]]|\r?\n|$)/.test(after)) return true;
+    const before = text.slice(Math.max(0, first.start - 40), first.start);
+    return TIER2_PRECEDING_CUE_RE.test(before);
+  };
+
+  /**
+   * Extend a sequence starting with name token(s) already accepted.
+   * `allowUnknownSurname` is false for unknown-first sequences (that pair
+   * is the both-unknown path, which needs person context).
+   */
+  const extendSequence = (
+    nameIdx: number[],
+    allowUnknownSurname: boolean
+  ): { nameIdx: number[]; unknownSurname: boolean; particleBeforeLast: boolean } => {
+    const first = tokens[nameIdx[0]];
+    let j = nameIdx[nameIdx.length - 1] + 1;
+    let unknownSurname = false;
+    let particleBeforeLast = false;
+    while (j < tokens.length && nameIdx.length < 6) {
+      // eslint-disable-next-line security/detect-object-injection
+      const tok = tokens[j];
+      const prev = tokens[j - 1];
+      if (!gapOk(prev, tok)) break;
+      if (PARTICLE_NORMS.has(tok.norm)) {
+        const chainEnd = particleChainEnd(j);
+        if (chainEnd === -1 || chainEnd >= tokens.length) break;
+        // Validate gaps across the chain and into the following name token.
+        let chainOk = true;
+        for (let k = j; k < chainEnd; k++) {
+          // eslint-disable-next-line security/detect-object-injection
+          if (!gapOk(tokens[k], tokens[k + 1])) chainOk = false;
+        }
+        // eslint-disable-next-line security/detect-object-injection
+        const after = tokens[chainEnd];
+        if (!chainOk || isEmailPart(after)) break;
+        if (isDictName(after)) {
+          nameIdx.push(chainEnd);
+          particleBeforeLast = true;
+          j = chainEnd + 1;
+          continue;
+        }
+        if (allowUnknownSurname && unknownSurnameEligible(first, after, nameIdx.length)) {
+          nameIdx.push(chainEnd);
+          unknownSurname = true;
+          particleBeforeLast = true;
+          j = chainEnd + 1;
+        }
+        break;
+      }
+      if (isEmailPart(tok)) break;
+      if (tok.casing === "lower" && EXTENSION_COMMON_BLOCKERS.has(tok.norm)) break;
+      if (isDictName(tok)) {
+        nameIdx.push(j);
+        particleBeforeLast = false;
+        j++;
+        continue;
+      }
+      if (allowUnknownSurname && unknownSurnameEligible(first, tok, nameIdx.length)) {
+        // "Care Unit"-class trim: a common-noun first token plus an unknown
+        // second token is a unit/phrase, not a person. A dictionary surname
+        // after the same first token still matched above.
+        if (nameIdx.length === 1 && COMMON_NOUN_FIRST.has(first.norm)) break;
+        nameIdx.push(j);
+        unknownSurname = true;
+        particleBeforeLast = false;
+        j++;
+      }
+      break;
+    }
+    return { nameIdx, unknownSurname, particleBeforeLast };
+  };
+
+  const sequenceValid = (
+    nameIdx: number[],
+    unknownSurname: boolean,
+    particleBeforeLast: boolean
+  ): boolean => {
+    if (nameIdx.length < 2) return false;
+    // eslint-disable-next-line security/detect-object-injection
+    const nameToks = nameIdx.map((k) => tokens[k]);
+    // All-common-noun lowercase/caps prose ("river ocean forest") is not a
+    // name; Title-Case and mixed sequences are kept for recall.
+    if (
+      nameToks.every((t) => t.casing === "lower" || t.casing === "caps") &&
+      nameToks.every((t) => COMMON_NOUN_WORDS.has(t.norm))
+    ) {
+      return false;
+    }
+    if (unknownSurname || particleBeforeLast) return true;
+    return isLastNameEntry(nameToks[nameToks.length - 1].norm);
+  };
+
+  /** Trim trailing given-name-only tokens that overshot the surname. */
+  const trimSequence = (nameIdx: number[], unknownSurname: boolean): number[] => {
+    const out = [...nameIdx];
+    while (
+      out.length > 2 &&
+      !unknownSurname &&
+      !isLastNameEntry(tokens[out[out.length - 1]].norm)
+    ) {
+      out.pop();
+    }
+    return out;
+  };
+
+  const tryForwardSequence = (i: number): Sequence | null => {
+    // eslint-disable-next-line security/detect-object-injection
+    const t1 = tokens[i];
+    if (isEmailPart(t1)) return null;
+    if (isFirstNameEntry(t1.norm) && !PARTICLE_NORMS.has(t1.norm)) {
+      const ext = extendSequence([i], true);
+      const nameIdx = trimSequence(ext.nameIdx, ext.unknownSurname);
+      if (!sequenceValid(nameIdx, ext.unknownSurname, ext.particleBeforeLast && nameIdx.length === ext.nameIdx.length)) {
+        return null;
+      }
+      return {
+        nameIdx,
+        endIdx: nameIdx[nameIdx.length - 1],
+        unknownSurname: ext.unknownSurname,
+        unknownFirst: false,
+        inverted: false,
+      };
+    }
+    if (!unknownReview || t1.casing !== "title" || !isUnknownCandidate(t1)) return null;
+    const t2 = tokens[i + 1];
+    if (!t2 || !gapOk(t1, t2)) return null;
+    // Invented/rare first name + dictionary surname ("Zorvanna Torres",
+    // "Zorvanna de la Cruz"): review-only.
+    if ((isDictName(t2) && isLastNameEntry(t2.norm)) || PARTICLE_NORMS.has(t2.norm)) {
+      const ext = extendSequence([i], false);
+      const nameIdx = trimSequence(ext.nameIdx, false);
+      // The dictionary surname after an unknown first name must not be
+      // lowercase: "Baseline clear" is prose (adjective), not a person.
+      // "Zorvanna torres" lowercase-surname is a documented limit.
+      // eslint-disable-next-line security/detect-object-injection
+      if (nameIdx.length >= 2 && tokens[nameIdx[1]].casing === "lower") return null;
+      // eslint-disable-next-line security/detect-object-injection
+      const hasDictSurname = nameIdx.slice(1).some((k) => isLastNameEntry(tokens[k].norm));
+      if (nameIdx.length >= 2 && hasDictSurname && sequenceValid(nameIdx, false, ext.particleBeforeLast)) {
+        return { nameIdx, endIdx: nameIdx[nameIdx.length - 1], unknownSurname: false, unknownFirst: true, inverted: false };
+      }
+      return null;
+    }
+    // Both-invented Title-Case pair: only with strong person context
+    // (preceding cue, following personhood verb, or possessive). A bare
+    // both-unknown pair with no cue stays a documented limit — it is
+    // indistinguishable from Title-Case phrases.
+    if ((t2.casing === "title" || t2.casing === "mixed") && isUnknownCandidate(t2) && !isEmailPart(t2)) {
+      const before = text.slice(Math.max(0, t1.start - 40), t1.start);
+      const after = text.slice(t2.end, Math.min(text.length, t2.end + 28));
+      const hasContext =
+        TIER2_PRECEDING_CUE_RE.test(before) ||
+        PERSON_VERB_AFTER_RE.test(after) ||
+        /^['’]s\b/.test(after);
+      if (hasContext) {
+        return { nameIdx: [i, i + 1], endIdx: i + 1, unknownSurname: true, unknownFirst: true, inverted: false };
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Inverted roster form: Surname [Surname], Given [Given]
+   * ("García López, José", "Torres, Elena", "de la Cruz, Juan").
+   * A common-given first token keeps the forward parse so
+   * "Elena Torres, Carlos" is not swallowed as one inverted name.
+   */
+  const tryInvertedSequence = (i: number): Sequence | null => {
+    // eslint-disable-next-line security/detect-object-injection
+    const t1 = tokens[i];
+    if (isEmailPart(t1) || COMMON_GIVEN_NAMES.has(t1.norm)) return null;
+    const surnameIdx: number[] = [];
+    let j = i;
+    if (PARTICLE_NORMS.has(t1.norm)) {
+      const chainEnd = particleChainEnd(i);
+      if (chainEnd === -1 || chainEnd >= tokens.length) return null;
+      // eslint-disable-next-line security/detect-object-injection
+      const after = tokens[chainEnd];
+      if (!isDictName(after) || !isLastNameEntry(after.norm)) return null;
+      surnameIdx.push(chainEnd);
+      j = chainEnd + 1;
+    } else if (isLastNameEntry(t1.norm) && !isBlocked(t1.norm)) {
+      surnameIdx.push(i);
+      j = i + 1;
+      // Optional second surname, only when a comma follows it.
+      // eslint-disable-next-line security/detect-object-injection
+      const t2 = tokens[j];
+      const t3 = tokens[j + 1];
+      if (
+        t2 && t3 && isDictName(t2) && isLastNameEntry(t2.norm) &&
+        !COMMON_GIVEN_NAMES.has(t2.norm) &&
+        gapOk(t1, t2) && COMMA_GAP_RE.test(text.slice(t2.end, t3.start))
+      ) {
+        surnameIdx.push(j);
+        j++;
+      }
+    } else if (unknownReview && t1.casing === "title" && isUnknownCandidate(t1)) {
+      // Unknown surname inverted ("Quilbex, Elena"): review-only.
+      surnameIdx.push(i);
+      j = i + 1;
+    } else {
+      return null;
+    }
+    // eslint-disable-next-line security/detect-object-injection
+    const given = tokens[j];
+    if (!given) return null;
+    const prevSurname = tokens[surnameIdx[surnameIdx.length - 1]];
+    if (!COMMA_GAP_RE.test(text.slice(prevSurname.end, given.start))) return null;
+    if (isEmailPart(given)) return null;
+    const givenIdx: number[] = [];
+    let unknownGiven = false;
+    if (isDictName(given) && isFirstNameEntry(given.norm)) {
+      givenIdx.push(j);
+      const second = tokens[j + 1];
+      if (
+        second && gapOk(given, second) && isDictName(second) &&
+        COMMON_GIVEN_NAMES.has(second.norm)
+      ) {
+        givenIdx.push(j + 1);
+      }
+    } else if (unknownReview && given.casing === "title" && isUnknownCandidate(given)) {
+      givenIdx.push(j);
+      unknownGiven = true;
+    } else {
+      return null;
+    }
+    const nameIdx = [...surnameIdx, ...givenIdx];
+    return {
+      nameIdx,
+      endIdx: givenIdx[givenIdx.length - 1],
+      // eslint-disable-next-line security/detect-object-injection
+      unknownSurname: unknownGiven || surnameIdx.some((k) => !isLastNameEntry(tokens[k].norm)),
+      unknownFirst: false,
+      inverted: true,
+    };
+  };
+
   for (let i = 0; i < tokens.length; i++) {
     if (usedTokenIndices.has(i)) continue;
     // eslint-disable-next-line security/detect-object-injection
@@ -216,121 +642,80 @@ export function detectTieredBareNames(
     if (isBlocked(t1.norm)) continue;
     if (isSentenceStart(text, t1.start) && SENTENCE_INITIAL_BLOCKLIST.has(t1.norm)) continue;
 
-    // Inverted bare name ("Torres, Carlos") when both sides are dictionary
-    // entries — common in document rosters/indexes.
-    if (!isFirstNameEntry(t1.norm)) {
-      if (isLastNameEntry(t1.norm) && i + 1 < tokens.length) {
-        const t2 = tokens[i + 1];
-        const gap = text.slice(t1.end, t2.start);
-        if (
-          /^,[ \t]+$/.test(gap) &&
-          !isBlocked(t2.norm) &&
-          isFirstNameEntry(t2.norm) &&
-          !overlapsAny(t1.start, t2.end, occupied)
-        ) {
-          const value = text.slice(t1.start, t2.end);
-          const nonTitle = t1.casing !== "title" || t2.casing !== "title";
-          results.push({
-            category: "possible_name",
-            confidence: nonTitle ? 0.62 : 0.78,
-            value,
-            start: t1.start,
-            end: t2.end,
-            entityType: "patient_name",
-            tier: nonTitle ? 2 : 1,
-            reviewOnly: nonTitle,
-            source: "bare-tier1",
-            contextSnippet: extractContextSnippet(text, t1.start, t2.end),
-          });
-          occupied.push({ start: t1.start, end: t2.end });
-          usedTokenIndices.add(i);
-          usedTokenIndices.add(i + 1);
-        }
-      }
-      continue;
-    }
-
-    // Try 3-token First Middle Last first, then 2-token First Last
-    let matchedEndIdx = -1;
-    let unknownSurnameReviewMatch = false;
-    if (i + 2 < tokens.length) {
-      const t2 = tokens[i + 1];
-      const t3 = tokens[i + 2];
-      const gap12 = text.slice(t1.end, t2.start);
-      const gap23 = text.slice(t2.end, t3.start);
-      if (
-        NAME_GAP_RE.test(gap12) &&
-        NAME_GAP_RE.test(gap23) &&
-        !isBlocked(t2.norm) &&
-        !isBlocked(t3.norm) &&
-        (isFirstNameEntry(t2.norm) || isLastNameEntry(t2.norm)) &&
-        isLastNameEntry(t3.norm)
-      ) {
-        matchedEndIdx = i + 2;
-      }
-    }
-    if (matchedEndIdx === -1 && i + 1 < tokens.length) {
-      const t2 = tokens[i + 1];
-      const gap12 = text.slice(t1.end, t2.start);
-      if (NAME_GAP_RE.test(gap12) && !isBlocked(t2.norm) && isLastNameEntry(t2.norm)) {
-        matchedEndIdx = i + 1;
-      } else if (
-        options?.unknownSurnameReview === true &&
-        NAME_GAP_RE.test(gap12) &&
-        !isBlocked(t2.norm) &&
-        t2.norm.length >= 3 &&
-        (t2.casing === "title" || t2.casing === "mixed") &&
-        !GENERIC_NAME_LABELS.has(t2.raw.toLowerCase())
-      ) {
-        // Dictionary first name + unknown Title-Case second token: surface
-        // for review at Tier 2, never auto-mask (see option doc).
-        matchedEndIdx = i + 1;
-        unknownSurnameReviewMatch = true;
-      }
-    }
-
-    if (matchedEndIdx !== -1) {
+    const seq = tryInvertedSequence(i) ?? tryForwardSequence(i);
+    if (!seq) continue;
+    const startPos = t1.start;
+    const endPos = tokens[seq.endIdx].end;
+    const value = text.slice(startPos, endPos);
+    if (GENERIC_NAME_LABELS.has(value.toLowerCase().trim())) continue;
+    if (overlapsAny(startPos, endPos, occupied)) continue;
+    // Particle casing never decides review: "Juan de la Cruz" is a
+    // Title-Case name with lowercase particles and stays auto-eligible;
+    // ALL-CAPS/lowercase name tokens surface review-only.
+    const nonTitleCasing = seq.nameIdx.some((k) => {
       // eslint-disable-next-line security/detect-object-injection
-      const endPos = tokens[matchedEndIdx].end;
-      const value = text.slice(t1.start, endPos);
-      if (!GENERIC_NAME_LABELS.has(value.toLowerCase().trim()) && !overlapsAny(t1.start, endPos, occupied)) {
-        const nonTitleCasing = tokens
-          .slice(i, matchedEndIdx + 1)
-          .some((t) => t.casing !== "title" && t.casing !== "mixed");
-        const reviewOnly = unknownSurnameReviewMatch || nonTitleCasing;
-        results.push({
-          category: "possible_name",
-          confidence: unknownSurnameReviewMatch ? 0.6 : nonTitleCasing ? 0.62 : 0.78,
-          value,
-          start: t1.start,
-          end: endPos,
-          entityType: "patient_name",
-          tier: reviewOnly ? 2 : 1,
-          reviewOnly,
-          source: reviewOnly ? "bare-tier2" : "bare-tier1",
-          contextSnippet: extractContextSnippet(text, t1.start, endPos),
-        });
-        occupied.push({ start: t1.start, end: endPos });
-        for (let k = i; k <= matchedEndIdx; k++) usedTokenIndices.add(k);
-      }
-    }
+      const c = tokens[k].casing;
+      return c !== "title" && c !== "mixed";
+    });
+    const reviewOnly = seq.unknownSurname || seq.unknownFirst || nonTitleCasing;
+    results.push({
+      category: "possible_name",
+      confidence: seq.unknownSurname || seq.unknownFirst ? 0.6 : nonTitleCasing ? 0.62 : 0.78,
+      value,
+      start: startPos,
+      end: endPos,
+      entityType: "patient_name",
+      tier: reviewOnly ? 2 : 1,
+      reviewOnly,
+      source: reviewOnly ? "bare-tier2" : "bare-tier1",
+      contextSnippet: extractContextSnippet(text, startPos, endPos),
+    });
+    occupied.push({ start: startPos, end: endPos });
+    for (let k = i; k <= seq.endIdx; k++) usedTokenIndices.add(k);
+    i = seq.endIdx;
   }
-
   // Pass 2: Tier 2 (context-gated single names, review-only) & Tier 3 (strict opt-in, review-only)
   for (let i = 0; i < tokens.length; i++) {
     if (usedTokenIndices.has(i)) continue;
     // eslint-disable-next-line security/detect-object-injection
     const tok = tokens[i];
     if (tok.casing === "caps" || tok.casing === "lower") continue;
+    if (PARTICLE_NORMS.has(tok.norm)) continue;
     if (overlapsAny(tok.start, tok.end, occupied)) continue;
     if (isBlocked(tok.norm)) continue;
     if (GENERIC_NAME_LABELS.has(tok.raw.toLowerCase())) continue;
-
-    const inDict = isFirstNameEntry(tok.norm) || isLastNameEntry(tok.norm);
-    if (!inDict) continue;
+    // A token inside an email address is never a name ("jose@example.com"
+    // must not surface "jose" via the nearby-PII cue).
+    if (isEmailPart(tok)) continue;
 
     const beforeWindow = text.slice(Math.max(0, tok.start - 40), tok.start);
     const afterWindow = text.slice(tok.end, Math.min(text.length, tok.end + 40));
+
+    const inDict = isFirstNameEntry(tok.norm) || isLastNameEntry(tok.norm);
+    if (!inDict) {
+      // Invented/rare single name with a STRONG cue only: honorific or
+      // label ("Dr. Quilbex", "Paciente: Quilbex") or possessive
+      // ("Quilbex's chart"). Weak cues (by/from/to) and bare unknown
+      // singles stay missed — that is the FP cliff. Review-only.
+      const strongCue =
+        STRONG_SINGLE_CUE_RE.test(beforeWindow) || /^['’]s\b/.test(afterWindow);
+      if (strongCue && isUnknownCandidate(tok) && !/^\s*:/.test(afterWindow)) {
+        results.push({
+          category: "possible_name",
+          confidence: 0.55,
+          value: tok.raw,
+          start: tok.start,
+          end: tok.end,
+          entityType: "patient_name",
+          tier: 2,
+          reviewOnly: true,
+          source: "bare-tier2",
+          contextSnippet: extractContextSnippet(text, tok.start, tok.end),
+        });
+        occupied.push({ start: tok.start, end: tok.end });
+      }
+      continue;
+    }
 
     // A token immediately followed by ":" is a field label ("Seed:", "Status:"), never a person name.
     if (/^\s*:/.test(afterWindow)) continue;
