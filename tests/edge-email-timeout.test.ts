@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  EMAIL_FETCH_TIMEOUT_MS,
   sendAdminGrantEmail,
   sendPairingTokenEmail,
 } from "../src/shared/supabaseEmail.js";
@@ -50,7 +51,7 @@ describe("supabase/functions/_shared/email.ts Resend timeout", () => {
     delete process.env.GW_GRANT_EMAIL_FROM;
   });
 
-  it("sendAdminGrantEmail passes an AbortSignal and fails after ~10s instead of hanging", async () => {
+  it("sendAdminGrantEmail passes an AbortSignal and fails after the injected timeout instead of hanging", async () => {
     const fetchMock = vi.fn(hangingFetch);
     vi.stubGlobal("fetch", fetchMock);
 
@@ -61,6 +62,10 @@ describe("supabase/functions/_shared/email.ts Resend timeout", () => {
       username: "new.admin",
       tempPassword: "TempPass123!",
       expiresAt: "2026-12-31T00:00:00Z",
+      // Injectable timeout: same abort path as production, shortened so
+      // the suite does not burn a real 10 s per case (and cannot flake
+      // against a 9-19 s wall-clock window under CPU load).
+      timeoutMs: 60,
     });
     const elapsedMs = Date.now() - startedAt;
 
@@ -75,11 +80,11 @@ describe("supabase/functions/_shared/email.ts Resend timeout", () => {
     if (!result.ok) {
       expect(result.error).toMatch(/timeout/i);
     }
-    expect(elapsedMs).toBeGreaterThanOrEqual(9_000);
-    expect(elapsedMs).toBeLessThan(19_000);
-  }, 19_000);
+    expect(elapsedMs).toBeGreaterThanOrEqual(50);
+    expect(elapsedMs).toBeLessThan(5_000);
+  });
 
-  it("sendPairingTokenEmail passes an AbortSignal and fails after ~10s instead of hanging", async () => {
+  it("sendPairingTokenEmail passes an AbortSignal and fails after the injected timeout instead of hanging", async () => {
     const fetchMock = vi.fn(hangingFetch);
     vi.stubGlobal("fetch", fetchMock);
 
@@ -89,6 +94,7 @@ describe("supabase/functions/_shared/email.ts Resend timeout", () => {
       organisationName: "Example Org",
       code: "123456",
       expiresAt: "2026-12-31T00:00:00Z",
+      timeoutMs: 60,
     });
     const elapsedMs = Date.now() - startedAt;
 
@@ -101,9 +107,13 @@ describe("supabase/functions/_shared/email.ts Resend timeout", () => {
     if (!result.ok) {
       expect(result.error).toMatch(/timeout/i);
     }
-    expect(elapsedMs).toBeGreaterThanOrEqual(9_000);
-    expect(elapsedMs).toBeLessThan(19_000);
-  }, 19_000);
+    expect(elapsedMs).toBeGreaterThanOrEqual(50);
+    expect(elapsedMs).toBeLessThan(5_000);
+  });
+
+  it("production default timeout stays 10s when timeoutMs is omitted", () => {
+    expect(EMAIL_FETCH_TIMEOUT_MS).toBe(10_000);
+  });
 
   it("sendAdminGrantEmail still succeeds when Resend answers promptly", async () => {
     const fetchMock = vi.fn(async () => {

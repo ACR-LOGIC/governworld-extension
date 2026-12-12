@@ -22,5 +22,6 @@
     "paste10KbP50Ms": 19.06,
     "paste68KbP50Ms": 33.91,
     "charDataP50Ms": 61.4
-  }
+  },
+  "judging": "Caps unchanged. Quiet runs judge wall-clock p50; proven external CPU contention (calibration cpu/wall ratio < 0.85) judges CPU-time p50 for sync benchmarks and best-of-rounds p50 for paste, all samples reported. See scripts/bench-stats.mjs."
 }
