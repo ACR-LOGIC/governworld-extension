@@ -220,7 +220,9 @@ export function isFrameDocumentFullyLoaded(
   if (
     rawSrc === "" ||
     rawSrc.startsWith("about:") ||
-    rawSrc.startsWith("javascript:")
+    rawSrc.startsWith("javascript:") ||
+    rawSrc.startsWith("data:") ||
+    rawSrc.startsWith("vbscript:")
   ) {
     return true;
   }
