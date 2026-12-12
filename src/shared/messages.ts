@@ -7,7 +7,7 @@ import {
 import type { DocKind, ExtensionMessage, Finding, ScanMode, DocPageMeta, RedactionOptions, RedactionStyle, DocRedactionStage, ScanSettingsMessage, OwningBackend, SupabasePairingState } from "./types.js";
 import type { RedactionVerifyMethod } from "../document-pipeline/verify.js";
 import { isAllowedGatewayOrigin, isCategory } from "./settings.js";
-import { isPageImageKey, isPreviewKey } from "./docStore.js";
+import { isPageImageKey, isPreviewKey } from "./docKeys.js";
 import { parseCustomPattern } from "./customPatterns.js";
 import type { CustomPattern } from "./customPatterns.js";
 import type { FindingCategory, IncompleteWindowInfo, PopupState, ScanStats } from "./types.js";

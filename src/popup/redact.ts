@@ -106,7 +106,14 @@ async function load(): Promise<void> {
     return;
   }
   const manifestKey = redactedManifestKey(fileKey);
-  const raw = await getDocBytes(manifestKey);
+  let raw: ArrayBuffer | null;
+  try {
+    raw = await getDocBytes(manifestKey);
+  } catch {
+    // Sandbox passcode lock: staged redacted pages are encrypted at rest.
+    fail("The document sandbox is locked. Unlock it from the extension, then reopen this print view.");
+    return;
+  }
   if (!raw) {
     fail("This redacted document is no longer available. Re-run the redaction to print it again.");
     return;

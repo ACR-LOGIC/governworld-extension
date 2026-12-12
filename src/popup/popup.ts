@@ -5,6 +5,13 @@ import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
 import { validateMessage } from "../shared/messages.js";
 import { authoritativeFindingCount, countSummary, leftVisibleLabelKey } from "../shared/scanTruth.js";
 import { previewObjectUrl } from "../shared/docStore.js";
+import {
+  ensureDocSandboxReady,
+  isDocSandboxLockedForUi,
+  lockDocSandboxNow,
+  docSandboxLockButtonVisible,
+} from "./docSandboxUi.js";
+import { docSandboxString } from "./docSandboxStrings.js";
 import { docStoreFile, docDeleteByPrefix, docGetStagedStats, getStagedFileKey, markDocumentStaged, clearStagedMarker } from "../shared/docDb.js";
 import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.js";
 import {
@@ -335,6 +342,11 @@ function requestId(): string {
  * sees a staged document and skips, whichever of the two runs first.
  */
 async function storeFile(fileKey: string, bytes: ArrayBuffer): Promise<void> {
+  // Sandbox passcode lock: first upload sets the passcode + security
+  // questions; a locked sandbox must be unlocked before anything is staged.
+  if (!(await ensureDocSandboxReady(currentLang, { requireSetup: true }))) {
+    throw new Error(docSandboxString(currentLang, "doc_sandbox_locked_status"));
+  }
   await markDocumentStaged(fileKey);
   await docStoreFile(fileKey, bytes);
   void refreshStagedStorageAudit();
@@ -557,6 +569,7 @@ function renderPendingDownloads(downloads: PendingDownloadView[]): void {
     retryBtn.setAttribute("data-pending-export", dl.copyId);
     retryBtn.addEventListener("click", () => {
       void (async () => {
+        if (!(await ensureDocSandboxReady(currentLang))) return;
         if (!(await requestExportVerification())) return;
         void chrome.runtime.sendMessage({ type: "POPUP_PENDING_DOWNLOAD_RETRY", requestId: requestId(), copyId: dl.copyId }).catch(() => undefined);
       })();
@@ -654,6 +667,23 @@ function wirePendingDownloadsStorageListener(): void {
 function showDocResumeDialog(doc: { docId: string; fileKey: string; name: string }): void {
   const dialog = document.getElementById("doc-resume-dialog") as HTMLDialogElement | null;
   if (!dialog || dialog.open) return;
+  // Passcode first: Resume/Delete/Export are only offered once the sandbox
+  // is unlocked. Delete stays available without unlocking via Purge staged
+  // data, which needs no key.
+  void (async () => {
+    if (!(await ensureDocSandboxReady(currentLang))) {
+      const workspace = document.getElementById("doc-workspace") as HTMLElement | null;
+      if (workspace) workspace.hidden = true;
+      setDocStatus(docSandboxString(currentLang, "doc_sandbox_locked_status"), false);
+      return;
+    }
+    showDocResumeDialogUnlocked(doc);
+  })();
+}
+
+function showDocResumeDialogUnlocked(doc: { docId: string; fileKey: string; name: string }): void {
+  const dialog = document.getElementById("doc-resume-dialog") as HTMLDialogElement | null;
+  if (!dialog || dialog.open) return;
   const nameEl = document.getElementById("doc-resume-name");
   if (nameEl) nameEl.textContent = doc.name;
   const workspace = document.getElementById("doc-workspace") as HTMLElement | null;
@@ -668,6 +698,7 @@ function showDocResumeDialog(doc: { docId: string; fileKey: string; name: string
     exportBtn.onclick = () => {
       if (!pending) return;
       void (async () => {
+        if (!(await ensureDocSandboxReady(currentLang))) return;
         if (!(await requestExportVerification())) return;
         void chrome.runtime.sendMessage({
         type: "POPUP_PENDING_DOWNLOAD_RETRY",
@@ -1395,6 +1426,12 @@ function renderImageCapture(candidates: ImageCandidate[] | undefined): void {
 }
 
 async function startImageCapture(candidate: ImageCandidate): Promise<void> {
+  // Capturing an image stages it in the sandbox, so the same setup/unlock
+  // gate as an upload applies before anything is captured.
+  if (!(await ensureDocSandboxReady(currentLang, { requireSetup: true }))) {
+    setDocStatus(docSandboxString(currentLang, "doc_sandbox_locked_status"), false);
+    return;
+  }
   // Capture opens the Document Studio, so the panel and any scan results are
   // cleared first: leaving a "0 findings, scan complete" summary above a
   // document under review would be exactly the confusing overlap this feature
@@ -4482,6 +4519,7 @@ export async function initPopup(): Promise<void> {
   docPrintBtn?.addEventListener("click", () => {
     if (!lastPrintFileKey) return;
     void (async () => {
+      if (!(await ensureDocSandboxReady(currentLang))) return;
       if (await requestExportVerification()) {
         await sendDocMessage({ type: "POPUP_DOC_PRINT", requestId: requestId(), fileKey: lastPrintFileKey });
       }
@@ -4500,12 +4538,22 @@ export async function initPopup(): Promise<void> {
       setDocStatus("Preview the document first, then open review.", true);
       return;
     }
-    void openFullScreenReview(lastDoc, lastDoc.degraded === true, lastDoc.source === "capture" ? "capture" : "original");
+    void (async () => {
+      if (!(await ensureDocSandboxReady(currentLang))) {
+        setDocStatus(docSandboxString(currentLang, "doc_sandbox_locked_status"), false);
+        return;
+      }
+      await openFullScreenReview(lastDoc!, lastDoc!.degraded === true, lastDoc!.source === "capture" ? "capture" : "original");
+    })();
   });
 
   docConfirm?.addEventListener("click", async () => {
     docConfirmDialog?.close();
     if (!lastDoc) return;
+    if (!(await ensureDocSandboxReady(currentLang))) {
+      setDocStatus(docSandboxString(currentLang, "doc_sandbox_locked_status"), false);
+      return;
+    }
     const boxes = buildDocBoxes();
     const ids = [...selectedDocFindingIds];
     if (boxes.length === 0) return;
@@ -4572,6 +4620,25 @@ export async function initPopup(): Promise<void> {
     void refreshStagedStorageAudit();
   void chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: requestId() }).catch(() => undefined);
   });
+
+  const docSandboxLockBtn = document.getElementById("doc-sandbox-lock-btn") as HTMLButtonElement | null;
+  const refreshDocSandboxLockBtn = (): void => {
+    void (async () => {
+      const visible = await docSandboxLockButtonVisible();
+      if (docSandboxLockBtn) docSandboxLockBtn.hidden = !visible;
+    })();
+  };
+  docSandboxLockBtn?.addEventListener("click", () => {
+    void (async () => {
+      await lockDocSandboxNow();
+      refreshDocSandboxLockBtn();
+      const workspace = document.getElementById("doc-workspace") as HTMLElement | null;
+      if (workspace) workspace.hidden = true;
+      setDocStatus(docSandboxString(currentLang, "doc_sandbox_locked_status"), false);
+    })();
+  });
+  if (docSandboxLockBtn) docSandboxLockBtn.textContent = docSandboxString(currentLang, "doc_sandbox_lock_now_btn");
+  refreshDocSandboxLockBtn();
 
   const docPurgeStagedBtn = document.getElementById("doc-purge-staged-btn") as HTMLButtonElement | null;
   const docPurgeConfirmBar = document.getElementById("doc-purge-confirm-bar") as HTMLElement | null;
@@ -8679,6 +8746,32 @@ export async function initPopup(): Promise<void> {
     // Banner still reflects the state at open.
   }
   void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId(), ...(initialTab?.id ? { tabId: initialTab.id } : {}) });
+  // Sandbox passcode lock: returning to staged work while locked prompts
+  // for the passcode before anything staged is shown. The worker withholds
+  // the restored session until then; after unlocking, ask for state again
+  // so the resume/delete/export dialog can appear.
+  void (async () => {
+    if (!(await isDocSandboxLockedForUi())) return;
+    const [stagedKey, pending] = await Promise.all([
+      getStagedFileKey().catch(() => null),
+      renderPendingDownloadsFromStorage().catch(() => []),
+    ]);
+    let hasSession = false;
+    try {
+      const raw = await chrome.storage?.session?.get("lastDocSession");
+      hasSession = !!raw?.lastDocSession;
+    } catch {
+      hasSession = false;
+    }
+    if (!stagedKey && pending.length === 0 && !hasSession) return;
+    switchTab("document");
+    if (await ensureDocSandboxReady(currentLang)) {
+      void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId(), ...(initialTab?.id ? { tabId: initialTab.id } : {}) });
+      void renderPendingDownloadsFromStorage();
+    } else {
+      setDocStatus(docSandboxString(currentLang, "doc_sandbox_locked_status"), false);
+    }
+  })();
   // Listener is registered by now, so this request's broadcast cannot be lost;
   // the direct storage render above already showed any waiting copy.
   wirePendingDownloadsStorageListener();
