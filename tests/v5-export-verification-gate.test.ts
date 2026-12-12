@@ -236,14 +236,15 @@ describe("V5 #9: pre-export verification gate", () => {
       expect(html).toContain('id="verify-dismiss"');
       expect(html).toContain('id="verify-understood"');
       expect(html).toContain("I understand.");
-      expect(html).toContain("Deterministic detection can miss information");
-      expect(html).toContain("does not use AI to read or interpret documents");
-      expect(html).toContain("You remain responsible for final verification");
+      expect(html).toContain("Deterministic detection can miss sensitive information");
+      expect(html).toContain("does not use AI to read documents");
+      expect(html).toContain("You remain responsible for the final check");
+      expect(html).toContain("Cancel export");
     }
-    // One definition plus exactly the ten gated call sites: the original
-    // seven (incl. V7 send-audit-log-to-administrator) plus auto-copy,
-    // pending-download retry, and resume-dialog export (Run 12 Item 8).
-    expect(popupTs.match(/requestExportVerification\(\)/g)).toHaveLength(13);
+    // Item 8: one definition plus the gated call sites, each with its
+    // export kind. Auto-copy no longer gates per Apply (standing opt-in);
+    // document verification moved after generation (POPUP_DOC_DONE).
+    expect(popupTs.match(/requestExportVerification\(/g)).toHaveLength(12);
   });
 
   it("copy redacted text: blocked until acknowledged, dismiss aborts, acknowledgment is per-output", async () => {
@@ -253,9 +254,8 @@ describe("V5 #9: pre-export verification gate", () => {
 
     el<HTMLButtonElement>("copy-redacted-btn").click();
     await flushAsync();
-    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(true);
-    el<HTMLButtonElement>("copy-confirm").click();
-    await flushAsync();
+    // Item 8: single modal — no copy-dialog stacked under the verify dialog.
+    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(false);
     expect(verifyDialog().open).toBe(true);
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(0);
 
@@ -266,8 +266,6 @@ describe("V5 #9: pre-export verification gate", () => {
     // A previous dismiss does not poison the next attempt, and the gate
     // is asked again rather than remembered.
     el<HTMLButtonElement>("copy-redacted-btn").click();
-    await flushAsync();
-    el<HTMLButtonElement>("copy-confirm").click();
     await flushAsync();
     expect(verifyDialog().open).toBe(true);
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(0);
@@ -280,8 +278,6 @@ describe("V5 #9: pre-export verification gate", () => {
 
     // Acknowledging once does not waive the gate for the next output.
     el<HTMLButtonElement>("copy-redacted-btn").click();
-    await flushAsync();
-    el<HTMLButtonElement>("copy-confirm").click();
     await flushAsync();
     expect(verifyDialog().open).toBe(true);
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(1);
@@ -328,7 +324,7 @@ describe("V5 #9: pre-export verification gate", () => {
     expect(parsed.totalFindings).toBe(1);
   });
 
-  it("document redaction: confirm dialog stays shut until acknowledged", async () => {
+  it("document redaction: verify runs after generation, before export (Item 8)", async () => {
     const h = await setupPopupHarness();
     await h.emit({
       type: "POPUP_DOC_STATE",
@@ -357,20 +353,10 @@ describe("V5 #9: pre-export verification gate", () => {
     }
     h.sent.length = 0;
 
+    // Single modal per decision: Redact opens only the confirm dialog.
     el<HTMLButtonElement>("doc-redact-btn").click();
     await flushAsync();
-    expect(verifyDialog().open).toBe(true);
-    expect(el<HTMLDialogElement>("doc-confirm-dialog").open).toBe(false);
-    expect(h.sentOfType("POPUP_DOC_REDACT")).toHaveLength(0);
-
-    await dismissGate();
-    expect(el<HTMLDialogElement>("doc-confirm-dialog").open).toBe(false);
-    expect(h.sentOfType("POPUP_DOC_REDACT")).toHaveLength(0);
-
-    el<HTMLButtonElement>("doc-redact-btn").click();
-    await flushAsync();
-    expect(verifyDialog().open).toBe(true);
-    await acknowledgeGate();
+    expect(verifyDialog().open).toBe(false);
     expect(el<HTMLDialogElement>("doc-confirm-dialog").open).toBe(true);
     expect(h.sentOfType("POPUP_DOC_REDACT")).toHaveLength(0);
 
@@ -380,6 +366,36 @@ describe("V5 #9: pre-export verification gate", () => {
     expect(redactions).toHaveLength(1);
     expect(redactions[0]?.docId).toBe("doc-1");
     expect(redactions[0]?.findingIds).toEqual(["f-1"]);
+    // Generation is staged, not downloaded, until verification passes.
+    expect(
+      (redactions[0]?.options as { deferDownload?: boolean } | undefined)?.deferDownload
+    ).toBe(true);
+
+    // Redaction exists -> verify dialog -> Cancel export: nothing exported.
+    await h.emit({
+      type: "POPUP_DOC_DONE",
+      outputName: "report-redacted.pdf",
+      pendingCopyId: "copy-1",
+      downloadDeferred: true,
+    });
+    await flushAsync();
+    expect(verifyDialog().open).toBe(true);
+    await dismissGate();
+    expect(h.sentOfType("POPUP_PENDING_DOWNLOAD_RETRY")).toHaveLength(0);
+
+    // Again, acknowledged: the staged copy exports.
+    await h.emit({
+      type: "POPUP_DOC_DONE",
+      outputName: "report-redacted.pdf",
+      pendingCopyId: "copy-1",
+      downloadDeferred: true,
+    });
+    await flushAsync();
+    expect(verifyDialog().open).toBe(true);
+    await acknowledgeGate();
+    const retries = h.sentOfType("POPUP_PENDING_DOWNLOAD_RETRY");
+    expect(retries).toHaveLength(1);
+    expect(retries[0]?.copyId).toBe("copy-1");
   });
 
   it("document print view and signed audit export: blocked until acknowledged", async () => {
@@ -508,8 +524,10 @@ describe("V5 #7: popup settings toggles reflect and persist stored values", () =
       expect(html).toContain("Always scan for medical terms on document upload");
       expect(html).toContain('id="rescan-on-navigation-toggle"');
       expect(html).toContain('id="document-chunk-mode-select"');
-      expect(html).toContain('<option value="full">Full document</option>');
-      expect(html).toContain('<option value="80">Separate parts: 80 pages</option>');
+      expect(html).toContain('value="full"');
+      expect(html).toContain("Full document");
+      expect(html).toContain('value="80"');
+      expect(html).toContain("Separate parts: 80 pages");
     }
   });
 });

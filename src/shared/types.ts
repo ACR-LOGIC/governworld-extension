@@ -156,6 +156,13 @@ export interface RedactionOptions {
   stampText?: string;
   padding?: number;
   fillColor?: string;
+  /**
+   * Generate and stage the redacted copy but do not download it yet, so the
+   * popup can run the pre-export verification after the redaction exists and
+   * before anything leaves the extension (Item 8). The staged copy is then
+   * exported through the pending-download path.
+   */
+  deferDownload?: boolean;
 }
 
 export type ScanMode = "local" | "cloud";
@@ -737,6 +744,8 @@ export type PopupFromWorker =
       printFileKey?: string;
       /** Pending durable redacted download record id when managed by redactedDownloads. */
       pendingCopyId?: string;
+      /** True when generation finished but export awaits user verification. */
+      downloadDeferred?: boolean;
     }
   | {
       type: "POPUP_DOC_STATUS";

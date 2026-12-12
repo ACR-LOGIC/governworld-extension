@@ -80,12 +80,13 @@
         <strong id="pinned-target-title" class="pinned-target__title" data-i18n="pinned_target_none">No target tab pinned</strong>
         <span id="pinned-target-domain" class="pinned-target__domain"></span>
       </div>
-      <p class="footnote pinned-target__note">Scans and masks apply to the pinned tab. Pin the tab you are reviewing so results never land on the wrong page.</p>
+      <p class="footnote pinned-target__note" data-i18n="residue_000">Scans and masks apply to the pinned tab. Pin the tab you are reviewing so results never land on the wrong page.</p>
       <div id="pinned-target-controls" class="pinned-target__controls">
         <select id="pinned-tab-select" class="preset-select pinned-target__select" aria-label="Change target tab">
           <option value="" data-i18n="pinned_target_select_placeholder">— Change target tab —</option>
         </select>
         <button id="pin-current-tab-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="pin_current_tab_btn">Pin current tab</button>
+        <button id="pin-grant-access-btn" class="btn btn--primary btn--sm" type="button" data-i18n="grant_access_btn" hidden>Grant site access</button>
       </div>
       <div id="pinned-target-warning" class="pinned-target-warning" role="alert" hidden>
         <p id="pinned-target-warning-text" class="pinned-target-warning__text"></p>
@@ -126,7 +127,7 @@
 
     <div id="pending-downloads-banner" class="summary summary--warn pending-downloads-banner" hidden role="status" aria-live="polite">
       <div class="section-header">
-        <strong id="pending-downloads-title">Redacted copy waiting — download it when you are ready</strong>
+        <strong id="pending-downloads-title" data-i18n="residue_001">Redacted copy waiting — download it when you are ready</strong>
         <span id="pending-downloads-storage" class="footnote"></span>
       </div>
       <ul id="pending-downloads-list" class="pending-downloads-list"></ul>
@@ -174,7 +175,7 @@
           </svg>
         </span>
         <div class="protection-hero__text">
-          <h2>Page Privacy Scan</h2>
+          <h2 data-i18n="residue_002">Page Privacy Scan</h2>
           <p class="footnote" data-i18n="scan_hero_desc">Check for sensitive information on this page.</p>
         </div>
       </div>
@@ -187,8 +188,8 @@
         <div id="selected-profiles-bar" class="selected-profiles-bar" hidden role="group" aria-label="Optional name profiles for this scan"></div>
         <button id="scan-btn" class="btn btn--primary btn--block" type="button" data-i18n="scan_page_btn">Scan This Page</button>
         <div class="action-row">
-          <button id="scan-for-names-btn" class="btn btn--ghost btn--sm" type="button">Scan for Names</button>
-          <button id="scan-for-medical-btn" class="btn btn--ghost btn--sm" type="button">Scan for Medical Terms</button>
+          <button id="scan-for-names-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_003">Scan for Names</button>
+          <button id="scan-for-medical-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_004">Scan for Medical Terms</button>
           <button type="button" class="help-link help-link--sm" data-guide="guide-page-scan" data-i18n="how_to_scan" data-i18n-aria-label="guide-page-scan" aria-label="How to scan: Page Scan">How to scan ↗</button>
         </div>
         <button id="manual-redact-btn" class="btn btn--ghost btn--block" type="button" data-i18n="manual_redact_btn">Custom editing: cover anything</button>
@@ -196,13 +197,13 @@
       </div>
 
       <div id="dictionary-status-warning" class="summary summary--warn" role="alert" aria-live="polite" hidden>
-        <p id="dictionary-status-warning-text" class="summary__note">Name dictionary unavailable — names may be missed.</p>
+        <p id="dictionary-status-warning-text" class="summary__note" data-i18n="residue_005">Name dictionary unavailable — names may be missed.</p>
       </div>
 
       <div id="scan-for-names-results" class="summary name-review-panel" hidden role="region" aria-label="Additional name candidates">
         <div class="section-header">
-          <strong id="scan-for-names-title">Additional Name Candidates (Review)</strong>
-          <button id="scan-for-names-dismiss-btn" class="btn btn--ghost btn--sm" type="button">Close</button>
+          <strong id="scan-for-names-title" data-i18n="residue_006">Additional Name Candidates (Review)</strong>
+          <button id="scan-for-names-dismiss-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_007">Close</button>
         </div>
         <ul id="scan-for-names-list" class="name-review-list"></ul>
       </div>
@@ -391,70 +392,70 @@
 
       <details id="name-profiles-accordion" class="protection-accordion">
         <summary class="protection-accordion__summary" aria-expanded="false">
-          <span>Custom Name Profiles &amp; Watchlists (Local-Only)</span>
+          <span data-i18n="residue_008">Custom Name Profiles &amp; Watchlists (Local-Only)</span>
         </summary>
         <div class="howto-card__body">
-          <p class="footnote">Stored locally, separate from the census dictionary. Runs on first pass according to each profile&rsquo;s run mode.</p>
+          <p class="footnote" data-i18n="residue_009">Stored locally, separate from the census dictionary. Runs on first pass according to each profile&rsquo;s run mode.</p>
           <div class="form-row">
-            <label for="np-name-input">Profile name</label>
+            <label for="np-name-input" data-i18n="residue_010">Profile name</label>
             <input id="np-name-input" type="text" placeholder="e.g. Executive Watchlist" />
           </div>
           <div class="form-row">
-            <label for="np-mode-select">Run mode</label>
+            <label for="np-mode-select" data-i18n="residue_011">Run mode</label>
             <select id="np-mode-select" class="preset-select">
-              <option value="always">Always (every scan)</option>
-              <option value="first">First scan of page/session only</option>
-              <option value="when-applicable">When applicable (URL/language trigger)</option>
-              <option value="only-if-selected">Only if selected before scan</option>
+              <option value="always" data-i18n="residue_012">Always (every scan)</option>
+              <option value="first" data-i18n="residue_013">First scan of page/session only</option>
+              <option value="when-applicable" data-i18n="residue_014">When applicable (URL/language trigger)</option>
+              <option value="only-if-selected" data-i18n="residue_015">Only if selected before scan</option>
             </select>
           </div>
           <div class="form-row">
-            <label for="np-entries-input">Names or terms (one per line or comma-separated)</label>
+            <label for="np-entries-input" data-i18n="residue_016">Names or terms (one per line or comma-separated)</label>
             <textarea id="np-entries-input" rows="2" placeholder="Jane Doe, Project Orion"></textarea>
           </div>
           <div class="form-row">
-            <label for="np-url-trigger-input">Optional site filter (for &ldquo;When applicable&rdquo;)</label>
+            <label for="np-url-trigger-input" data-i18n="residue_017">Optional site filter (for &ldquo;When applicable&rdquo;)</label>
             <input id="np-url-trigger-input" type="text" placeholder="e.g. *clinic.org*" />
           </div>
           <label class="toggle-row">
             <input id="np-enabled-toggle" type="checkbox" checked />
-            <span>Profile enabled</span>
+            <span data-i18n="residue_018">Profile enabled</span>
           </label>
           <label class="toggle-row">
             <input id="np-schedule-enabled" type="checkbox" />
-            <span>Restrict to schedule window</span>
+            <span data-i18n="residue_019">Restrict to schedule window</span>
           </label>
           <div id="np-schedule-fields" class="np-schedule-fields" hidden>
             <div class="form-row">
-              <span class="footnote">Active days (leave all unchecked for every day)</span>
+              <span class="footnote" data-i18n="residue_020">Active days (leave all unchecked for every day)</span>
               <div class="np-days-row" role="group" aria-label="Schedule days of week">
-                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="0" /><span>Sun</span></label>
-                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="1" checked /><span>Mon</span></label>
-                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="2" checked /><span>Tue</span></label>
-                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="3" checked /><span>Wed</span></label>
-                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="4" checked /><span>Thu</span></label>
-                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="5" checked /><span>Fri</span></label>
-                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="6" /><span>Sat</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="0" /><span data-i18n="residue_021">Sun</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="1" checked /><span data-i18n="residue_022">Mon</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="2" checked /><span data-i18n="residue_023">Tue</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="3" checked /><span data-i18n="residue_024">Wed</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="4" checked /><span data-i18n="residue_025">Thu</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="5" checked /><span data-i18n="residue_026">Fri</span></label>
+                <label class="np-day-chip"><input type="checkbox" class="np-day-cb" data-day="6" /><span data-i18n="residue_027">Sat</span></label>
               </div>
             </div>
             <div class="np-hours-grid">
               <div class="form-row">
-                <label for="np-start-hour">Start hour (0–23)</label>
+                <label for="np-start-hour" data-i18n="residue_028">Start hour (0–23)</label>
                 <input id="np-start-hour" type="number" min="0" max="23" value="9" />
               </div>
               <div class="form-row">
-                <label for="np-end-hour">End hour (1–24)</label>
+                <label for="np-end-hour" data-i18n="residue_029">End hour (1–24)</label>
                 <input id="np-end-hour" type="number" min="1" max="24" value="17" />
               </div>
               <div class="form-row">
-                <label for="np-interval-mins">Min interval (minutes, 0 = every scan)</label>
+                <label for="np-interval-mins" data-i18n="residue_030">Min interval (minutes, 0 = every scan)</label>
                 <input id="np-interval-mins" type="number" min="0" max="1440" value="0" />
               </div>
             </div>
           </div>
           <div class="action-row">
-            <button id="np-save-btn" class="btn btn--primary btn--sm" type="button">Save Profile</button>
-            <button id="np-cancel-edit-btn" class="btn btn--ghost btn--sm" type="button" hidden>Cancel Edit</button>
+            <button id="np-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_031">Save Profile</button>
+            <button id="np-cancel-edit-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="residue_032">Cancel Edit</button>
           </div>
           <p id="np-status" class="footnote" role="status" aria-live="polite" hidden></p>
           <ul id="np-list" class="findings-list"></ul>
@@ -463,29 +464,29 @@
 
       <details id="community-sources-accordion" class="protection-accordion">
         <summary class="protection-accordion__summary" aria-expanded="false">
-          <span>Signed Community Rule Pack Feeds (Opt-In)</span>
+          <span data-i18n="residue_033">Signed Community Rule Pack Feeds (Opt-In)</span>
         </summary>
         <div class="howto-card__body">
-          <p class="footnote">Every manifest is verified cryptographically over exact bytes against your locally pinned public key before parsing. Nothing is fetched until you add a feed.</p>
+          <p class="footnote" data-i18n="residue_034">Every manifest is verified cryptographically over exact bytes against your locally pinned public key before parsing. Nothing is fetched until you add a feed.</p>
           <div class="form-row">
-            <label for="cs-name-input">Feed name</label>
+            <label for="cs-name-input" data-i18n="residue_035">Feed name</label>
             <input id="cs-name-input" type="text" placeholder="e.g. Healthcare Community Pack" />
           </div>
           <div class="form-row">
-            <label for="cs-url-input">Signed manifest HTTPS URL</label>
+            <label for="cs-url-input" data-i18n="residue_036">Signed manifest HTTPS URL</label>
             <input id="cs-url-input" type="url" placeholder="https://example.org/packs/manifest.json" />
           </div>
           <div class="form-row">
-            <label for="cs-keyid-input">Signer Key ID</label>
+            <label for="cs-keyid-input" data-i18n="residue_037">Signer Key ID</label>
             <input id="cs-keyid-input" type="text" placeholder="e.g. community-root-2026" />
           </div>
           <div class="form-row">
-            <label for="cs-jwk-input">Pinned Verification Public Key (JWK JSON)</label>
+            <label for="cs-jwk-input" data-i18n="residue_038">Pinned Verification Public Key (JWK JSON)</label>
             <textarea id="cs-jwk-input" rows="2" placeholder='{"kty":"OKP","crv":"Ed25519","x":"..."}'></textarea>
           </div>
           <div class="action-row">
-            <button id="cs-save-btn" class="btn btn--primary btn--sm" type="button">Add Feed</button>
-            <button id="cs-sync-btn" class="btn btn--ghost btn--sm" type="button">Check for Updates</button>
+            <button id="cs-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_039">Add Feed</button>
+            <button id="cs-sync-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_040">Check for Updates</button>
           </div>
           <p id="cs-status" class="footnote" role="status" aria-live="polite" hidden></p>
           <ul id="cs-list" class="findings-list"></ul>
@@ -530,42 +531,42 @@
         </div>
       </div>
       <dialog id="doc-resume-dialog" class="doc-resume-dialog" aria-modal="true" aria-labelledby="doc-resume-title">
-        <h3 id="doc-resume-title">Staged document found</h3>
+        <h3 id="doc-resume-title" data-i18n="residue_041">Staged document found</h3>
         <p class="footnote">“<span id="doc-resume-name"></span>” is still staged on this device and locked. Resume it, export its waiting redacted copy, or delete the staged document. A waiting redacted copy is kept until you download or discard it.</p>
         <div class="doc-resume-dialog__actions">
-          <button id="doc-resume-btn" class="btn btn--primary btn--sm" type="button">Resume</button>
-          <button id="doc-resume-export-btn" class="btn btn--ghost btn--sm" type="button">Export redacted copy</button>
-          <button id="doc-resume-delete-btn" class="btn btn--ghost btn--sm" type="button">Delete staged document</button>
+          <button id="doc-resume-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_042">Resume</button>
+          <button id="doc-resume-export-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_043">Export redacted copy</button>
+          <button id="doc-resume-delete-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_044">Delete staged document</button>
         </div>
       </dialog>
       <dialog id="doc-sandbox-dialog" class="doc-sandbox-dialog" aria-modal="true" aria-labelledby="doc-sandbox-title">
-        <h3 id="doc-sandbox-title">Protect staged documents</h3>
+        <h3 id="doc-sandbox-title" data-i18n="residue_045">Protect staged documents</h3>
         <p id="doc-sandbox-explain" class="footnote"></p>
         <p id="doc-sandbox-error" class="footnote doc-sandbox-error" role="alert" hidden></p>
         <div id="doc-sandbox-setup-fields">
-          <label class="doc-sandbox-field"><span id="doc-sandbox-passcode-label">Sandbox passcode (any length you choose)</span>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-passcode-label" data-i18n="residue_046">Sandbox passcode (any length you choose)</span>
             <input id="doc-sandbox-passcode" type="password" autocomplete="new-password" /></label>
-          <label class="doc-sandbox-field"><span id="doc-sandbox-passcode-confirm-label">Confirm passcode</span>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-passcode-confirm-label" data-i18n="residue_047">Confirm passcode</span>
             <input id="doc-sandbox-passcode-confirm" type="password" autocomplete="new-password" /></label>
-          <label class="doc-sandbox-field"><span id="doc-sandbox-question1-label">Security question 1</span>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-question1-label" data-i18n="residue_048">Security question 1</span>
             <input id="doc-sandbox-question1" type="text" autocomplete="off" /></label>
-          <label class="doc-sandbox-field"><span id="doc-sandbox-answer1-label">Answer 1</span>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-answer1-label" data-i18n="residue_049">Answer 1</span>
             <input id="doc-sandbox-answer1" type="text" autocomplete="off" /></label>
-          <label class="doc-sandbox-field"><span id="doc-sandbox-question2-label">Security question 2</span>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-question2-label" data-i18n="residue_050">Security question 2</span>
             <input id="doc-sandbox-question2" type="text" autocomplete="off" /></label>
-          <label class="doc-sandbox-field"><span id="doc-sandbox-answer2-label">Answer 2</span>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-answer2-label" data-i18n="residue_051">Answer 2</span>
             <input id="doc-sandbox-answer2" type="text" autocomplete="off" /></label>
         </div>
         <div id="doc-sandbox-unlock-fields" hidden>
           <p id="doc-sandbox-question-text" class="footnote" hidden></p>
-          <label class="doc-sandbox-field"><span id="doc-sandbox-secret-label">Sandbox passcode</span>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-secret-label" data-i18n="residue_052">Sandbox passcode</span>
             <input id="doc-sandbox-secret" type="password" autocomplete="current-password" /></label>
           <p id="doc-sandbox-attempts" class="footnote"></p>
         </div>
         <div class="doc-sandbox-dialog__actions">
-          <button id="doc-sandbox-primary-btn" class="btn btn--primary btn--sm" type="button">Continue</button>
-          <button id="doc-sandbox-reset-btn" class="btn btn--ghost btn--sm" type="button" hidden>Reset sandbox (wipe staged copies)</button>
-          <button id="doc-sandbox-cancel-btn" class="btn btn--ghost btn--sm" type="button">Cancel</button>
+          <button id="doc-sandbox-primary-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_053">Continue</button>
+          <button id="doc-sandbox-reset-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="residue_054">Reset sandbox (wipe staged copies)</button>
+          <button id="doc-sandbox-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_055">Cancel</button>
         </div>
       </dialog>
       <dialog id="doc-profile-prompt-dialog" class="doc-profile-prompt-dialog" aria-modal="true" aria-labelledby="doc-profile-prompt-title">
@@ -606,8 +607,8 @@
           <button id="tool-clear-custom" class="tool-btn" type="button" data-i18n="tool_clear_custom">🧹 Clear Drawn</button>
           <button id="tool-toggle-all-doc" class="tool-btn" type="button" data-i18n="tool_toggle_all">☑️ Toggle All</button>
           <button id="tool-save-location-rule" class="tool-btn" type="button" data-i18n="tool_save_location">📍 Learn Location Rule</button>
-          <button id="doc-scan-names-btn" class="tool-btn" type="button">🔎 Scan for Names</button>
-          <button id="doc-scan-medical-btn" class="tool-btn" type="button">🩺 Scan for Medical Terms</button>
+          <button id="doc-scan-names-btn" class="tool-btn" type="button" data-i18n="residue_056">🔎 Scan for Names</button>
+          <button id="doc-scan-medical-btn" class="tool-btn" type="button" data-i18n="residue_057">🩺 Scan for Medical Terms</button>
           <button type="button" class="help-link help-link--sm" data-guide="guide-doc-redact" data-i18n="doc_guide_btn" data-i18n-aria-label="guide-doc-redact" aria-label="Document guide: Document Redaction">Document guide ↗</button>
         </div>
         <p id="doc-location-rule-status" class="footnote" role="status" aria-live="polite" hidden></p>
@@ -713,13 +714,13 @@
 
         <p id="doc-staging-help" class="summary__note">
           Document bytes and page previews stay staged only in your browser&rsquo;s local storage during active review, encrypted under your document sandbox passcode once you set one. The sandbox locks after 5 minutes without document activity.
-          <strong>Cancel</strong> aborts rendering/OCR and clears staged bytes immediately; <strong>Start Over</strong> removes all staged keys for this document.
+          <strong data-i18n="residue_055">Cancel</strong> aborts rendering/OCR and clears staged bytes immediately; <strong data-i18n="residue_058">Start Over</strong> removes all staged keys for this document.
         </p>
 
         <div id="doc-staged-audit" class="summary doc-staged-audit" role="region" aria-label="Staged storage audit">
           <div class="doc-staged-audit__row">
             <span id="doc-staged-summary" class="summary__note" data-i18n="doc_staged_zero">Staged data: 0 keys (0 B)</span>
-            <button id="doc-sandbox-lock-btn" class="btn btn--ghost btn--sm" type="button" hidden>Lock sandbox now</button>
+            <button id="doc-sandbox-lock-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="residue_059">Lock sandbox now</button>
             <button id="doc-purge-staged-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="doc_purge_staged_btn">Purge staged data</button>
           </div>
           <div id="doc-purge-confirm-bar" class="doc-staged-audit__confirm" hidden>
@@ -792,9 +793,11 @@
       </div>
       <p class="footnote" data-i18n="settings_subtitle">Customize your extension experience.</p>
       <div class="settings-search">
-        <label class="sr-only" for="settings-search-input">Search settings</label>
-        <input id="settings-search-input" type="search" placeholder="Search settings…" autocomplete="off" />
-        <p id="settings-search-empty" class="footnote" hidden>No settings match your search.</p>
+        <label class="sr-only" for="settings-search-input" data-i18n="settings_search_placeholder">Search settings</label>
+        <input id="settings-search-input" type="search" placeholder="Search settings…" data-i18n-placeholder="settings_search_placeholder" autocomplete="off" />
+        <p class="footnote" data-i18n="settings_search_hint">Search finds individual settings. Choose a result to open its section and highlight the control.</p>
+        <div id="settings-search-results" class="settings-search-results" role="listbox" aria-label="Settings search results"></div>
+        <p id="settings-search-empty" class="footnote" data-i18n="settings_search_no_match" hidden>No settings match your search.</p>
       </div>
 
       <div class="settings-layout">
@@ -926,6 +929,18 @@
               <p id="account-plan" class="footnote"></p>
             </div>
             <p id="account-managed-note" class="footnote" hidden data-i18n="account_managed_note">You can view and change organization settings.</p>
+            <div id="account-plan-select-row" class="form-row" hidden>
+              <label for="account-plan-select" data-i18n="account_plan_select_label">Subscription plan</label>
+              <select id="account-plan-select">
+                <option value="starter" data-i18n="residue_060">Starter — 7 seats ($29/mo)</option>
+                <option value="growth" data-i18n="residue_061">Growth — 20 seats ($69/mo)</option>
+                <option value="enterprise" data-i18n="residue_062">Enterprise — 50 seats ($249/mo)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <button id="account-purchase-btn" class="btn btn--primary btn--sm" type="button" hidden data-i18n="buy_addon_btn">Buy extension add-on</button>
+              <button id="account-portal-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="manage_billing_btn">Manage billing</button>
+            </div>
             <div class="form-row">
               <button id="account-clear-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="disconnect_account_btn">Disconnect account</button>
             </div>
@@ -939,17 +954,17 @@
           <div class="local-guarantee-card">
             <div class="local-guarantee-card__header">
               <span class="local-guarantee-card__icon" aria-hidden="true">🛡️</span>
-              <div class="local-guarantee-card__title">Standalone Local Processing</div>
+              <div class="local-guarantee-card__title" data-i18n="residue_063">Standalone Local Processing</div>
             </div>
-            <p class="footnote">GovernWorld runs detection, OCR, and redaction on your device by default with no account required. Page text and documents stay on this device.</p>
+            <p class="footnote" data-i18n="residue_064">GovernWorld runs detection, OCR, and redaction on your device by default with no account required. Page text and documents stay on this device.</p>
           </div>
 
           <!-- Unified Office Manager Coordination & Single-Entry Pairing -->
           <div id="office-manager-card" class="office-card">
-            <div class="office-card__title">Office Manager Coordination</div>
-            <p class="footnote">Link this browser extension to your organization's coordinator to switch to managed mode (1 user = 1 seat across distinct browser families).</p>
-            <div id="office-browser-binding" class="office-card__binding footnote">Host browser: Detecting…</div>
-            <div id="office-manager-status" class="footnote" role="status" aria-live="polite">Status: Local unmanaged</div>
+            <div class="office-card__title" data-i18n="residue_065">Office Manager Coordination</div>
+            <p class="footnote" data-i18n="residue_066">Link this browser extension to your organization's coordinator to switch to managed mode (1 user = 1 seat across distinct browser families).</p>
+            <div id="office-browser-binding" class="office-card__binding footnote" data-i18n="residue_067">Host browser: Detecting…</div>
+            <div id="office-manager-status" class="footnote" role="status" aria-live="polite" data-i18n="residue_068">Status: Local unmanaged</div>
             <p id="office-admin-lock-notice" class="office-card__lock-notice footnote" role="note" hidden data-i18n="office_admin_lock_notice">Managed and locked by your organization administrator. Once paired, only your administrator can unpair or reset this extension.</p>
             <button id="office-recheck-billing-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="recheck_subscription_btn">Recheck subscription</button>
             <button id="office-pair-start-btn" class="btn btn--primary btn--sm" type="button" data-i18n="profile_pair_extension">Pair Extension</button>
@@ -957,12 +972,12 @@
               <input id="office-pairing-email-input" class="office-card__input office-card__input--email" type="email" autocomplete="email" aria-label="Work email (for email-bound token)" placeholder="Work email (for email-bound token)" />
               <input id="office-pairing-input" class="office-card__input" type="text" inputmode="numeric" maxlength="8" aria-label="8-digit Pairing Code" placeholder="8-digit Pairing Code" />
               <div class="office-card__actions">
-                <button id="office-pair-btn" class="btn btn--primary btn--sm" type="button">Pair with Office Manager</button>
+                <button id="office-pair-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_069">Pair with Office Manager</button>
               </div>
             </div>
             <div class="office-card__actions">
-              <a id="office-console-link" class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard" target="_blank" rel="noopener noreferrer" data-i18n="office_console_link">Extension Manager Console ↗</a>
-              <a id="office-billing-link" class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard/billing" target="_blank" rel="noopener noreferrer" data-i18n="office_billing_link">Billing &amp; Plans ↗</a>
+              <a id="office-console-link" hidden class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard" target="_blank" rel="noopener noreferrer" data-i18n="office_console_link">Extension Manager Console ↗</a>
+              <a id="office-billing-link" hidden class="help-link help-link--sm" href="https://acrlogic.com/browser-extension-manager/dashboard/billing" target="_blank" rel="noopener noreferrer" data-i18n="office_billing_link">Billing &amp; Plans ↗</a>
             </div>
           </div>
           <hr class="section-divider" />
@@ -982,18 +997,8 @@
               <label for="gateway-key-input" data-i18n="api_key_label">API key</label>
               <input id="gateway-key-input" type="password" inputmode="text" autocomplete="off" placeholder="gw_live_…" />
             </div>
-            <div id="account-plan-select-row" class="form-row" hidden>
-              <label for="account-plan-select" data-i18n="account_plan_select_label">Subscription plan</label>
-              <select id="account-plan-select">
-                <option value="starter">Starter — 7 seats ($29/mo)</option>
-                <option value="growth">Growth — 20 seats ($69/mo)</option>
-                <option value="enterprise">Enterprise — 50 seats ($249/mo)</option>
-              </select>
-            </div>
             <div class="form-row">
               <button id="account-save-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="save_account_btn">Save account</button>
-              <button id="account-purchase-btn" class="btn btn--primary btn--sm" type="button" hidden data-i18n="buy_addon_btn">Buy extension add-on</button>
-              <button id="account-portal-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="manage_billing_btn">Manage billing</button>
             </div>
           </div>
 
@@ -1011,25 +1016,25 @@
           <h3 data-i18n="protection_settings_title">Protection Settings</h3>
           <details id="priority-items-accordion" class="protection-accordion">
             <summary class="protection-accordion__summary" aria-expanded="false">
-              <span>My Priority Items (Encrypted Local-Only)</span>
+              <span data-i18n="residue_070">My Priority Items (Encrypted Local-Only)</span>
             </summary>
             <div class="howto-card__body">
-              <p class="footnote">Priority values are encrypted on this device and are never included in managed policy, telemetry, audit reports, or network requests. While the vault is unlocked, Priority Items are checked by the paste/submit guard, page scans, and document redaction. While it is locked, they are not checked.</p>
+              <p class="footnote" data-i18n="residue_240">Priority values are encrypted on this device and are never included in managed policy, telemetry, audit reports, or network requests. While the vault is unlocked, Priority Items are checked by the paste/submit guard, page scans, and document redaction. While it is locked, they are not checked.</p>
               <div class="form-row">
-                <label class="toggle-row"><input id="priority-items-enabled-toggle" type="checkbox" switch role="switch" aria-checked="false" /><span>Enable My Priority Items</span></label>
+                <label class="toggle-row"><input id="priority-items-enabled-toggle" type="checkbox" switch role="switch" aria-checked="false" /><span data-i18n="residue_071">Enable My Priority Items</span></label>
               </div>
               <div class="form-row">
-                <label for="priority-credential-kind">Unlock method</label>
-                <select id="priority-credential-kind" class="preset-select"><option value="passphrase">Passphrase</option><option value="password">Password</option><option value="passcode">Passcode</option></select>
+                <label for="priority-credential-kind" data-i18n="residue_072">Unlock method</label>
+                <select id="priority-credential-kind" class="preset-select"><option value="passphrase" data-i18n="residue_073">Passphrase</option><option value="password" data-i18n="residue_074">Password</option><option value="passcode" data-i18n="residue_075">Passcode</option></select>
                 <input id="priority-credential-input" type="password" autocomplete="new-password" placeholder="Required to unlock" aria-label="Priority vault unlock secret" />
               </div>
-              <div class="logic-actions-row"><button id="priority-vault-setup-btn" class="btn btn--primary btn--sm" type="button">Set up / Unlock</button><button id="priority-vault-add-credential-btn" class="btn btn--ghost btn--sm" type="button">Add unlock method</button><button id="priority-vault-lock-btn" class="btn btn--ghost btn--sm" type="button">Lock</button></div>
-              <p id="priority-vault-status" class="footnote" role="status" aria-live="polite">Locked</p>
-              <div class="form-row"><label for="priority-item-label">Label</label><input id="priority-item-label" type="text" placeholder="e.g. Primary account" /></div>
-              <div class="form-row"><label for="priority-item-value">Value</label><input id="priority-item-value" type="password" autocomplete="off" /></div>
-              <div class="form-row"><label for="priority-item-match-mode">Matching</label><select id="priority-item-match-mode" class="preset-select"><option value="exact">Exact, boundary-safe</option><option value="partial">Partial, boundary-safe</option></select></div>
-              <div class="form-row"><label for="priority-item-action">Action</label><select id="priority-item-action" class="preset-select"><option value="mask">Mask</option><option value="review">Review</option></select></div>
-              <div class="logic-actions-row"><button id="priority-item-save-btn" class="btn btn--primary btn--sm" type="button">Add item</button><button id="priority-item-cancel-btn" class="btn btn--ghost btn--sm" type="button" hidden>Cancel edit</button></div>
+              <div class="logic-actions-row"><button id="priority-vault-setup-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_076">Set up / Unlock</button><button id="priority-vault-add-credential-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_077">Add unlock method</button><button id="priority-vault-lock-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_078">Lock</button></div>
+              <p id="priority-vault-status" class="footnote" role="status" aria-live="polite" data-i18n="residue_079">Locked</p>
+              <div class="form-row"><label for="priority-item-label" data-i18n="residue_080">Label</label><input id="priority-item-label" type="text" placeholder="e.g. Primary account" /></div>
+              <div class="form-row"><label for="priority-item-value" data-i18n="residue_081">Value</label><input id="priority-item-value" type="password" autocomplete="off" /></div>
+              <div class="form-row"><label for="priority-item-match-mode" data-i18n="residue_082">Matching</label><select id="priority-item-match-mode" class="preset-select"><option value="exact" data-i18n="residue_083">Exact, boundary-safe</option><option value="partial" data-i18n="residue_084">Partial, boundary-safe</option></select></div>
+              <div class="form-row"><label for="priority-item-action" data-i18n="residue_085">Action</label><select id="priority-item-action" class="preset-select"><option value="mask" data-i18n="residue_086">Mask</option><option value="review" data-i18n="residue_087">Review</option></select></div>
+              <div class="logic-actions-row"><button id="priority-item-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_088">Add item</button><button id="priority-item-cancel-btn" class="btn btn--ghost btn--sm" type="button" hidden data-i18n="residue_089">Cancel edit</button></div>
               <ul id="priority-items-list" class="findings-list"></ul>
             </div>
           </details>
@@ -1139,9 +1144,9 @@
           </div>
           <label class="toggle-row">
             <input id="rescan-on-navigation-toggle" type="checkbox" switch role="switch" aria-checked="true" checked />
-            <span>Rescan and re-mask when returning to a page or changing its hash</span>
+            <span data-i18n="residue_090">Rescan and re-mask when returning to a page or changing its hash</span>
           </label>
-          <p class="footnote">On by default, so going back or changing the hash never leaves a protected page unmasked. Rescans are debounced, old counts are hidden until the fresh scan lands, and turning this off is remembered. If you turned it off in an earlier version, check this setting once: earlier versions could not tell a deliberate choice from the old untouched default, so it was switched on one time.</p>
+          <p class="footnote" data-i18n="residue_241">On by default, so going back or changing the hash does not leave a protected page unmasked. Rescans are debounced, old counts are hidden until the fresh scan lands, and turning this off is remembered. If you turned it off in an earlier version, check this setting once: earlier versions could not tell a deliberate choice from the old untouched default, so it was switched on one time.</p>
           <div class="form-row">
             <label for="default-doc-style-select" data-i18n="default_style_label">Default redaction style</label>
             <select id="default-doc-style-select" class="preset-select">
@@ -1163,24 +1168,24 @@
               <option value="[DE-IDENTIFIED]">[DE-IDENTIFIED]</option>
             </select>
           </div>
-          <h4 class="settings-subheading">Automatic document scans</h4>
+          <h4 class="settings-subheading" data-i18n="residue_091">Automatic document scans</h4>
           <label class="toggle-row">
             <input id="always-scan-names-toggle" type="checkbox" switch role="switch" aria-checked="false" />
-            <span>Always scan for names on document upload</span>
+            <span data-i18n="residue_092">Always scan for names on document upload</span>
           </label>
           <label class="toggle-row">
             <input id="always-scan-medical-terms-toggle" type="checkbox" switch role="switch" aria-checked="false" />
-            <span>Always scan for medical terms on document upload</span>
+            <span data-i18n="residue_093">Always scan for medical terms on document upload</span>
           </label>
-          <p class="footnote">These additional local scans may increase processing time. Medical-term matching is dictionary-based and is not clinical interpretation.</p>
+          <p class="footnote" data-i18n="residue_094">These additional local scans may increase processing time. Medical-term matching is dictionary-based and is not clinical interpretation.</p>
           <div class="form-row">
-            <label for="document-chunk-mode-select">Long-document processing</label>
+            <label for="document-chunk-mode-select" data-i18n="residue_095">Long-document processing</label>
             <select id="document-chunk-mode-select" class="preset-select">
-              <option value="full">Full document</option>
-              <option value="20">Separate parts: 20 pages</option>
-              <option value="40">Separate parts: 40 pages</option>
-              <option value="60">Separate parts: 60 pages</option>
-              <option value="80">Separate parts: 80 pages</option>
+              <option value="full" data-i18n="residue_096">Full document</option>
+              <option value="20" data-i18n="residue_097">Separate parts: 20 pages</option>
+              <option value="40" data-i18n="residue_098">Separate parts: 40 pages</option>
+              <option value="60" data-i18n="residue_099">Separate parts: 60 pages</option>
+              <option value="80" data-i18n="residue_100">Separate parts: 80 pages</option>
             </select>
           </div>
           <!-- Detection controls live here (merged from the former standalone
@@ -1191,7 +1196,7 @@
           <div class="form-row">
             <label for="preset-select" data-i18n="preset_config_label">Compliance preset</label>
             <select id="preset-select" class="preset-select">
-              <option value="custom">Custom</option>
+              <option value="custom" data-i18n="residue_101">Custom</option>
               <option value="hipaa">HIPAA</option>
               <option value="pci">PCI DSS</option>
               <option value="gdpr">GDPR</option>
@@ -1200,7 +1205,7 @@
               <option value="india_dpdp">India DPDP</option>
               <option value="australia_privacy">Australia Privacy</option>
               <option value="brazil_lgpd">Brazil LGPD</option>
-              <option value="developer">Developer / Secrets</option>
+              <option value="developer" data-i18n="residue_102">Developer / Secrets</option>
             </select>
             <button type="button" class="help-link help-link--sm" data-guide="guide-categories" data-i18n="info_btn" data-i18n-aria-label="guide-categories" aria-label="Info: Categories">Info ↗</button>
           </div>
@@ -1229,11 +1234,11 @@
             <div class="form-row" id="clinic-mode-row">
               <label for="clinic-mode-select" data-i18n="clinic_mode_label">Clinic specialty mode</label>
               <select id="clinic-mode-select" class="preset-select" aria-label="Clinic specialty mode">
-                <option value="general">General</option>
-                <option value="pediatrics">Pediatrics</option>
-                <option value="obgyn">OB-GYN</option>
-                <option value="geriatrics">Geriatrics</option>
-                <option value="urology">Urology</option>
+                <option value="general" data-i18n="residue_103">General</option>
+                <option value="pediatrics" data-i18n="residue_104">Pediatrics</option>
+                <option value="obgyn" data-i18n="residue_105">OB-GYN</option>
+                <option value="geriatrics" data-i18n="residue_106">Geriatrics</option>
+                <option value="urology" data-i18n="residue_107">Urology</option>
               </select>
             </div>
             <p class="footnote" data-i18n="threshold_disclosure">Compliance presets choose which categories are detected. Every finding above a category's confidence threshold is reported; nothing is silently discarded.</p>
@@ -1241,7 +1246,7 @@
             <label for="threshold-category-select" data-i18n="threshold_category_label">Category confidence threshold</label>
             <div class="threshold-controls">
               <select id="threshold-category-select" class="preset-select" aria-label="Category for threshold">
-                <option value="email">Email</option>
+                <option value="email" data-i18n="residue_108">Email</option>
               </select>
               <select id="threshold-value-select" class="preset-select" aria-label="Minimum confidence threshold">
                 <option value="0" data-i18n="threshold_all">0% (Report all)</option>
@@ -1285,11 +1290,11 @@
             <label for="lang-select" data-i18n="lang_select_label">Language</label>
             <select id="lang-select" class="preset-select">
               <option value="en">🇺🇸 English</option>
-              <option value="es">🇪🇸 Español</option>
-              <option value="fr">🇫🇷 Français</option>
-              <option value="de">🇩🇪 Deutsch</option>
+              <option value="es" data-i18n="residue_109">🇪🇸 Español</option>
+              <option value="fr" data-i18n="residue_110">🇫🇷 Français</option>
+              <option value="de" data-i18n="residue_111">🇩🇪 Deutsch</option>
               <option value="ja">🇯🇵 日本語</option>
-              <option value="pt">🇵🇹 Português</option>
+              <option value="pt" data-i18n="residue_112">🇵🇹 Português</option>
               <option value="zh">🇨🇳 简体中文</option>
             </select>
           </div>
@@ -1392,8 +1397,8 @@
             <li><strong>alarms:</strong> <span data-i18n="perm_alarms">Run periodic status checks only when paired in MANAGE mode.</span></li>
           </ul>
           <div class="help-link-row">
-            <button type="button" class="help-link help-link--sm" data-guide="guide-privacy" aria-label="Privacy Info: Zero-Egress Guarantee">Privacy Info ↗</button>
-            <button type="button" class="help-link help-link--sm" data-guide="guide-local-mode" aria-label="Local Mode Info">Local Mode Info ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-privacy" aria-label="Privacy Info: Zero-Egress Guarantee" data-i18n="residue_113">Privacy Info ↗</button>
+            <button type="button" class="help-link help-link--sm" data-guide="guide-local-mode" aria-label="Local Mode Info" data-i18n="residue_114">Local Mode Info ↗</button>
             <button type="button" class="help-link help-link--sm" data-guide="guide-shortcuts" data-i18n="shortcuts_guide_btn" data-i18n-aria-label="guide-shortcuts" aria-label="Shortcuts">Shortcuts ↗</button>
           </div>
           <div class="form-row" style="margin-top: 12px;">
@@ -1504,9 +1509,9 @@
             <div class="about-legal-links">
               <a id="privacy-link" href="#" class="footnote" data-i18n="privacy_link">Privacy policy</a>
               <span class="footnote" aria-hidden="true">·</span>
-              <a id="terms-link" href="#" target="_blank" rel="noopener noreferrer" class="footnote">Terms &amp; Conditions</a>
+              <a id="terms-link" href="#" target="_blank" rel="noopener noreferrer" class="footnote" data-i18n="residue_115">Terms &amp; Conditions</a>
               <span class="footnote" aria-hidden="true">·</span>
-              <a id="about-privacy-link" href="#" target="_blank" rel="noopener noreferrer" class="footnote">Full Privacy Details</a>
+              <a id="about-privacy-link" href="#" target="_blank" rel="noopener noreferrer" class="footnote" data-i18n="residue_116">Full Privacy Details</a>
             </div>
           </div>
 
@@ -1631,39 +1636,39 @@
             <summary data-i18n="about_explainers_summary">How GovernWorld works &amp; privacy details</summary>
             <div class="about-collapsible__body">
               <div class="about-block">
-                <h4 class="about-block__title">Why this is free</h4>
-                <p class="footnote">
+                <h4 class="about-block__title" data-i18n="residue_117">Why this is free</h4>
+                <p class="footnote" data-i18n="residue_242">
                   GovernWorld is free because the obvious business model for software like this is the one that
                   would have made it worthless. Every detection and redaction path in this extension runs on your
                   own machine, which means there is nothing to meter, no inference to bill, and no user data to monetise.
                 </p>
               </div>
               <div class="about-block">
-                <h4 class="about-block__title">Who built it</h4>
+                <h4 class="about-block__title" data-i18n="residue_118">Who built it</h4>
                 <p class="footnote">
                   GovernWorld is built by <strong>ACR LOGIC</strong>, an independent project led by
                   <strong>Andres Chavez Ramirez</strong>, working on privacy and security tooling.
                 </p>
               </div>
               <div class="about-block">
-                <h4 class="about-block__title">Page text and documents stay on your device</h4>
+                <h4 class="about-block__title" data-i18n="residue_119">Page text and documents stay on your device</h4>
                 <ul class="footnote about-list">
-                  <li>Installs with <strong>no install-time host permissions</strong>. Always-on paste mode adds optional site access only if you approve it and can be revoked anytime.</li>
+                  <li>Installs with <strong data-i18n="residue_120">no install-time host permissions</strong>. Always-on paste mode adds optional site access only if you approve it and can be revoked anytime.</li>
                   <li>Detection, OCR (<strong>Tesseract WebAssembly</strong>), and PDF/DOCX/image redaction execute inside your browser with no external model or third-party AI service.</li>
-                  <li>Staged documents are held only in the extension's private storage while you review them and deleted when cleared or redacted.</li>
+                  <li data-i18n="residue_121">Staged documents are held only in the extension's private storage while you review them and deleted when cleared or redacted.</li>
                 </ul>
               </div>
               <div class="about-block">
-                <h4 class="about-block__title">How it works and how it runs</h4>
-                <p class="footnote">
+                <h4 class="about-block__title" data-i18n="residue_122">How it works and how it runs</h4>
+                <p class="footnote" data-i18n="residue_243">
                   Detection uses deterministic pattern matching across 24 categories (23 built-in plus custom rules),
                   with configurable thresholds and compliance presets. Page masks render in a closed Shadow DOM overlay
                   without altering the website; document redactions flatten into a new copy while keeping your original untouched.
                 </p>
               </div>
               <div class="about-block">
-                <h4 class="about-block__title">Before you rely on it</h4>
-                <p class="footnote">
+                <h4 class="about-block__title" data-i18n="residue_123">Before you rely on it</h4>
+                <p class="footnote" data-i18n="residue_124">
                   GovernWorld is a free assistant, not a compliance guarantee. Always review redacted output before sharing it.
                 </p>
               </div>
@@ -1677,17 +1682,17 @@
                 <li class="credit-item">
                   <span class="credit-name">Mozilla PDF.js</span>
                   <span class="credit-lic">Apache-2.0</span>
-                  <span class="credit-role">Renders each PDF page to a bitmap so it can be scanned and redacted.</span>
+                  <span class="credit-role" data-i18n="residue_125">Renders each PDF page to a bitmap so it can be scanned and redacted.</span>
                 </li>
                 <li class="credit-item">
                   <span class="credit-name">Tesseract &amp; tesseract.js</span>
                   <span class="credit-lic">Apache-2.0</span>
-                  <span class="credit-role">WebAssembly optical character recognition running locally with bundled traineddata.</span>
+                  <span class="credit-role" data-i18n="residue_126">WebAssembly optical character recognition running locally with bundled traineddata.</span>
                 </li>
                 <li class="credit-item">
                   <span class="credit-name">pdf-lib</span>
                   <span class="credit-lic">MIT</span>
-                  <span class="credit-role">Builds the flattened PDF output with redactions baked into the page content.</span>
+                  <span class="credit-role" data-i18n="residue_127">Builds the flattened PDF output with redactions baked into the page content.</span>
                 </li>
                 <li class="credit-item">
                   <span class="credit-name">mammoth</span>
@@ -1704,33 +1709,33 @@
           <details id="contributions-details" class="about-collapsible">
             <summary>
               <span data-i18n="sec_contributions">Support &amp; Contributions</span>
-              <span class="guide-badge" style="background: rgba(255, 129, 63, 0.15); color: #ff813f; border-color: rgba(255, 129, 63, 0.3); font-size: 10px; margin-left: 6px;">Free &amp; Local-First</span>
+              <span class="guide-badge" style="background: rgba(255, 129, 63, 0.15); color: #ff813f; border-color: rgba(255, 129, 63, 0.3); font-size: 10px; margin-left: 6px;" data-i18n="residue_128">Free &amp; Local-First</span>
             </summary>
             <div class="contrib-card">
               <div class="contrib-card__header">
                 <span class="contrib-card__icon" aria-hidden="true">☕</span>
                 <div class="contrib-card__title-box">
-                  <strong>GovernWorld is Free &amp; Local-First</strong>
-                  <span class="footnote">Zero data monetization, no paywalls, zero telemetry. Built to keep your sensitive data private.</span>
+                  <strong data-i18n="residue_129">GovernWorld is Free &amp; Local-First</strong>
+                  <span class="footnote" data-i18n="residue_130">Zero data monetization, no paywalls, zero telemetry. Built to keep your sensitive data private.</span>
                 </div>
               </div>
-              <p class="footnote">
+              <p class="footnote" data-i18n="residue_131">
                 Your voluntary support helps fund ongoing maintenance, model updates, and offline validator improvements.
               </p>
               <a href="https://github.com/sponsors/ACR-LOGIC" target="_blank" rel="noopener noreferrer" class="btn btn--sponsor btn--block" id="github-sponsors-link">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                   <path d="M4.25 2.5c-1.336 0-2.75 1.164-2.75 3 0 2.15 1.58 4.144 3.365 5.682A20.565 20.565 0 008 13.393a20.561 20.561 0 003.135-2.211C12.92 9.644 14.5 7.65 14.5 5.5c0-1.836-1.414-3-2.75-3-1.373 0-2.609.986-3.029 2.456a.75.75 0 01-1.442 0C6.859 3.486 5.623 2.5 4.25 2.5zM8 14.25l-.345.666-.002-.001-.006-.003-.018-.01a7.643 7.643 0 01-.31-.17 22.075 22.075 0 01-3.434-2.414C2.045 10.731 0 8.35 0 5.5 0 2.836 2.086 1 4.25 1 5.797 1 7.153 1.802 8 3.02 8.847 1.802 10.203 1 11.75 1 13.914 1 16 2.836 16 5.5c0 2.85-2.045 5.231-3.885 6.818a22.08 22.08 0 01-3.744 2.584l-.018.01-.006.003h-.002L8 14.25z" />
                 </svg>
-                <span>Sponsor ACR-LOGIC on GitHub</span>
+                <span data-i18n="residue_132">Sponsor ACR-LOGIC on GitHub</span>
               </a>
               <a href="https://buymeacoffee.com/governworld" target="_blank" rel="noopener noreferrer" class="btn btn--coffee btn--block" id="buymeacoffee-link">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.9 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM2 21h18v-2H2v2z" />
                 </svg>
-                <span>Support on Buy Me a Coffee</span>
+                <span data-i18n="residue_133">Support on Buy Me a Coffee</span>
               </a>
               <div class="contrib-sublinks">
-                <a href="https://github.com/ACR-LOGIC/governworld-extension" target="_blank" rel="noopener noreferrer" class="help-link help-link--sm">GitHub Repo ↗</a>
+                <a href="https://github.com/ACR-LOGIC/governworld-extension" target="_blank" rel="noopener noreferrer" class="help-link help-link--sm" data-i18n="residue_134">GitHub Repo ↗</a>
                 <button type="button" class="help-link help-link--sm" data-guide="guide-contributions" data-i18n="why_free_btn" data-i18n-aria-label="guide-contributions" aria-label="Why Free &amp; Local?: Contributions">Why Free &amp; Local? ↗</button>
                 <button type="button" class="help-link help-link--sm" data-guide="guide-troubleshooting" data-i18n="info_btn" data-i18n-aria-label="guide-troubleshooting" aria-label="Info: Troubleshooting">Info ↗</button>
               </div>
@@ -1742,7 +1747,7 @@
             <div class="guide-container" style="margin-top: 10px;">
               <div id="guide-overview" class="guide-card">
                 <h4 data-i18n="guide-overview">Overview</h4>
-                <p class="footnote">GovernWorld protects sensitive data locally on your device across three workflows: live webpage scanning &amp; masking, in-page Paste Shield for AI chats and forms, and Document Studio redaction for PDFs, Word files, and images.</p>
+                <p class="footnote" data-i18n="residue_244">GovernWorld protects sensitive data locally on your device across three workflows: live webpage scanning &amp; masking, in-page Paste Shield for AI chats and forms, and Document Studio redaction for PDFs, Word files, and images.</p>
               </div>
               <div id="guide-local-mode" class="guide-card">
                 <h4 data-i18n="guide-local-mode">Local Mode</h4>
@@ -1759,9 +1764,9 @@
                 </div>
                 <ol class="guide-steps footnote">
                   <li>Open any regular <code>http://</code> or <code>https://</code> webpage.</li>
-                  <li>Click <strong>Scan This Page</strong> in the Protection tab (or press <code>Alt+Shift+S</code>).</li>
-                  <li>Review the <strong>Compliance Risk Scorecard (0–100)</strong> and the list of detected findings.</li>
-                  <li>Check or uncheck individual findings, then click <strong>Apply Masks</strong>, <strong>Copy Redacted</strong>, or <strong>Export (CSV/JSON)</strong>.</li>
+                  <li>Click <strong data-i18n="residue_135">Scan This Page</strong> in the Protection tab (or press <code>Alt+Shift+S</code>).</li>
+                  <li>Review the <strong data-i18n="residue_136">Compliance Risk Scorecard (0–100)</strong> and the list of detected findings.</li>
+                  <li>Check or uncheck individual findings, then click <strong data-i18n="residue_137">Apply Masks</strong>, <strong data-i18n="residue_138">Copy Redacted</strong>, or <strong data-i18n="residue_139">Export (CSV/JSON)</strong>.</li>
                 </ol>
               </div>
               <div id="guide-masking" class="guide-card">
@@ -1774,9 +1779,9 @@
                   <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_apply_masks">Apply masks</span></span>
                 </div>
                 <ol class="guide-steps footnote">
-                  <li>After scanning a page, keep the checkboxes checked for values you want to hide on-screen.</li>
-                  <li>Click <strong>Apply Masks</strong> (or press <code>Alt+Shift+M</code>) to draw non-destructive Shadow DOM privacy blocks over the page before screen-sharing or taking screenshots.</li>
-                  <li>Use <strong>Undo</strong> to revert the last mask change, <strong>Remove All</strong> to clear overlays, or <strong>Copy Redacted</strong> to copy text with sensitive values replaced by <code>[REDACTED]</code>.</li>
+                  <li data-i18n="residue_140">After scanning a page, keep the checkboxes checked for values you want to hide on-screen.</li>
+                  <li>Click <strong data-i18n="residue_137">Apply Masks</strong> (or press <code>Alt+Shift+M</code>) to draw non-destructive Shadow DOM privacy blocks over the page before screen-sharing or taking screenshots.</li>
+                  <li>Use <strong data-i18n="residue_141">Undo</strong> to revert the last mask change, <strong data-i18n="residue_142">Remove All</strong> to clear overlays, or <strong data-i18n="residue_138">Copy Redacted</strong> to copy text with sensitive values replaced by <code>[REDACTED]</code>.</li>
                 </ol>
               </div>
               <div id="guide-doc-redact" class="guide-card">
@@ -1789,18 +1794,18 @@
                   <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_redact_download">Redact &amp; download</span></span>
                 </div>
                 <ol class="guide-steps footnote">
-                  <li>Drag and drop a <strong>PDF (.pdf)</strong>, <strong>Word (.docx)</strong>, or <strong>Image (.png, .jpg, .webp)</strong> up to 20 MB into the upload box in the <strong>Document</strong> tab (in Popup mode, GovernWorld automatically opens the persistent Side Panel so the file picker never closes your session).</li>
-                  <li>For documents over 20 pages, choose which 20-page window to scan first.</li>
-                  <li>Click findings on page thumbnails to toggle them, or use <strong>✏️ Draw Box</strong> to drag custom redaction boxes. Draw boxes on 3+ pages and click <strong>📍 Learn Location Rule</strong> to save a reusable coordinate rule.</li>
-                  <li>Select <strong>Blackout</strong>, <strong>Whiteout</strong>, or <strong>Text Stamp</strong>, then click <strong>Open full-screen review</strong> or <strong>Redact Document</strong> to save a flattened, pixel-verified copy.</li>
+                  <li>Drag and drop a <strong data-i18n="residue_143">PDF (.pdf)</strong>, <strong data-i18n="residue_144">Word (.docx)</strong>, or <strong data-i18n="residue_145">Image (.png, .jpg, .webp)</strong> up to 20 MB into the upload box in the <strong data-i18n="residue_146">Document</strong> tab (in Popup mode, GovernWorld automatically opens the persistent Side Panel so the file picker never closes your session).</li>
+                  <li data-i18n="residue_147">For documents over 20 pages, choose which 20-page window to scan first.</li>
+                  <li>Click findings on page thumbnails to toggle them, or use <strong data-i18n="residue_148">✏️ Draw Box</strong> to drag custom redaction boxes. Draw boxes on 3+ pages and click <strong data-i18n="residue_149">📍 Learn Location Rule</strong> to save a reusable coordinate rule.</li>
+                  <li>Select <strong data-i18n="residue_150">Blackout</strong>, <strong data-i18n="residue_151">Whiteout</strong>, or <strong data-i18n="residue_152">Text Stamp</strong>, then click <strong data-i18n="residue_153">Open full-screen review</strong> or <strong data-i18n="residue_154">Redact Document</strong> to save a flattened, pixel-verified copy.</li>
                 </ol>
               </div>
               <div id="guide-verification" class="guide-card">
                 <h4 data-i18n="guide-verification">Verification &amp; Compliance Certificates</h4>
                 <ol class="guide-steps footnote">
-                  <li>When you redact a document, GovernWorld re-reads the rendered output pixels to confirm every selected region is covered before declaring it verified.</li>
-                  <li>In <strong>Protection</strong>, under <strong>Tab Scan Status</strong>, check the <strong>Coverage</strong> section to see whether all page content, images, and OCR regions were inspected.</li>
-                  <li>Click <strong>Export signed audit log</strong> to download the ECDSA P-256 signed <code>.jsonl</code> log, <code>.sig.json</code> signature, and printable <strong>Compliance Certificate</strong>.</li>
+                  <li data-i18n="residue_155">When you redact a document, GovernWorld re-reads the rendered output pixels to confirm every selected region is covered before declaring it verified.</li>
+                  <li>In <strong data-i18n="residue_156">Protection</strong>, under <strong data-i18n="residue_157">Tab Scan Status</strong>, check the <strong data-i18n="residue_158">Coverage</strong> section to see whether all page content, images, and OCR regions were inspected.</li>
+                  <li>Click <strong data-i18n="residue_159">Export signed audit log</strong> to download the ECDSA P-256 signed <code>.jsonl</code> log, <code>.sig.json</code> signature, and printable <strong data-i18n="residue_160">Compliance Certificate</strong>.</li>
                 </ol>
               </div>
               <div id="guide-wizard" class="guide-card">
@@ -1813,15 +1818,15 @@
                   <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_save_rule">Save rule</span></span>
                 </div>
                 <ol class="guide-steps footnote">
-                  <li>Go to the <strong>Logic</strong> tab. Click <strong>+ Create Personal Logic</strong> for the plain-language rule builder (name the rule, add condition rows, check <strong>Live preview</strong>, then <strong>Save as Draft</strong> or <strong>Save &amp; Enable</strong>), or click <strong>Logic Wizard — learn from examples</strong> for the 4-step wizard below. Each dialog also has a button to switch to the other.</li>
-                  <li><strong>Wizard Step 1:</strong> Paste 2 or more positive examples (one per line, e.g. <code>EMP-104928</code>) or click <strong>Import File ↗</strong>, plus optional negative examples that should NOT match, then click <strong>Analyze</strong>.</li>
-                  <li><strong>Wizard Step 2:</strong> Select a proposed pattern, then click <strong>Next</strong>. <strong>Step 3:</strong> Test it live against sample text, then click <strong>Next</strong>.</li>
-                  <li><strong>Wizard Step 4:</strong> Enter a Rule Name, Category, Confidence threshold (0–1), optional <strong>Context Cues</strong> (nearby keywords), and Min/Max length, then click <strong>Save Rule</strong>.</li>
+                  <li>Go to the <strong data-i18n="residue_161">Logic</strong> tab. Click <strong data-i18n="residue_162">+ Create Personal Logic</strong> for the plain-language rule builder (name the rule, add condition rows, check <strong data-i18n="residue_163">Live preview</strong>, then <strong data-i18n="residue_164">Save as Draft</strong> or <strong data-i18n="residue_165">Save &amp; Enable</strong>), or click <strong data-i18n="residue_166">Logic Wizard — learn from examples</strong> for the 4-step wizard below. Each dialog also has a button to switch to the other.</li>
+                  <li><strong data-i18n="residue_167">Wizard Step 1:</strong> Paste 2 or more positive examples (one per line, e.g. <code>EMP-104928</code>) or click <strong data-i18n="residue_168">Import File ↗</strong>, plus optional negative examples that should NOT match, then click <strong data-i18n="residue_169">Analyze</strong>.</li>
+                  <li><strong data-i18n="residue_170">Wizard Step 2:</strong> Select a proposed pattern, then click <strong data-i18n="residue_171">Next</strong>. <strong data-i18n="residue_172">Step 3:</strong> Test it live against sample text, then click <strong data-i18n="residue_171">Next</strong>.</li>
+                  <li><strong data-i18n="residue_173">Wizard Step 4:</strong> Enter a Rule Name, Category, Confidence threshold (0–1), optional <strong data-i18n="residue_174">Context Cues</strong> (nearby keywords), and Min/Max length, then click <strong data-i18n="residue_175">Save Rule</strong>.</li>
                 </ol>
               </div>
               <div id="guide-categories" class="guide-card">
                 <h4 data-i18n="guide-categories">Categories &amp; Confidence Thresholds (24 Detectors)</h4>
-                <p class="footnote">Includes 24 detection categories (23 built-in plus custom rules) across PII, HIPAA/PHI (MRN, NPI, DEA, MBI), financial (Luhn payment cards, bank accounts, CUSIP/ISIN/IBAN), international IDs (SIN, NHS, Aadhaar, PAN, TFN, CPF), and developer secrets. In <strong>Profile menu → Settings → Protection Settings</strong>, under Detection categories &amp; thresholds, pick a compliance preset (HIPAA, PCI DSS, GDPR, etc.), toggle categories, and set per-category confidence thresholds.</p>
+                <p class="footnote">Includes 24 detection categories (23 built-in plus custom rules) across PII, HIPAA/PHI (MRN, NPI, DEA, MBI), financial (Luhn payment cards, bank accounts, CUSIP/ISIN/IBAN), international IDs (SIN, NHS, Aadhaar, PAN, TFN, CPF), and developer secrets. In <strong data-i18n="residue_176">Profile menu → Settings → Protection Settings</strong>, under Detection categories &amp; thresholds, pick a compliance preset (HIPAA, PCI DSS, GDPR, etc.), toggle categories, and set per-category confidence thresholds.</p>
               </div>
               <div id="guide-paste-guard" class="guide-card">
                 <h4 data-i18n="guide-paste-guard">Paste Guard — Protecting AI Prompts &amp; Forms</h4>
@@ -1833,34 +1838,34 @@
                   <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_choose_action">Choose action</span></span>
                 </div>
                 <ol class="guide-steps footnote">
-                  <li><strong>This Tab (Default):</strong> Requires zero install-time host permissions; activates on the current tab once you open or scan with GovernWorld.</li>
-                  <li><strong>Always On:</strong> Toggle <strong>Always protect all sites</strong> in <strong>Profile menu → Settings → Protection</strong> and approve the browser site-access prompt (revocable anytime) to guard every tab automatically.</li>
-                  <li>When you paste sensitive data into ChatGPT, Claude, Gemini, Slack, or web forms, Paste Shield pauses the paste and lets you choose <strong>Sanitize &amp; Paste</strong>, <strong>Paste Unchanged</strong>, or <strong>Cancel</strong>.</li>
+                  <li><strong data-i18n="residue_177">This Tab (Default):</strong> Requires zero install-time host permissions; activates on the current tab once you open or scan with GovernWorld.</li>
+                  <li><strong data-i18n="residue_178">Always On:</strong> Toggle <strong data-i18n="residue_179">Always protect all sites</strong> in <strong data-i18n="residue_180">Profile menu → Settings → Protection</strong> and approve the browser site-access prompt (revocable anytime) to guard every tab automatically.</li>
+                  <li>When you paste sensitive data into ChatGPT, Claude, Gemini, Slack, or web forms, Paste Shield pauses the paste and lets you choose <strong data-i18n="residue_181">Sanitize &amp; Paste</strong>, <strong data-i18n="residue_182">Paste Unchanged</strong>, or <strong data-i18n="residue_055">Cancel</strong>.</li>
                 </ol>
               </div>
               <div id="guide-context-menus" class="guide-card">
                 <h4 data-i18n="guide-context-menus">Context Menus — Right-Click Actions</h4>
                 <ol class="guide-steps footnote">
-                  <li>Highlight any text on a webpage and <strong>right-click</strong> to open the browser context menu.</li>
-                  <li>Choose <strong>Scan page for sensitive data</strong>, <strong>Redact selection to clipboard</strong> (copies sanitized text with <code>[REDACTED]</code>), or <strong>Mask selected text</strong> (covers the selection in-place).</li>
-                  <li>Enable or disable right-click menus anytime in <strong>Settings → Protection → Context Menu Protection</strong>.</li>
+                  <li>Highlight any text on a webpage and <strong data-i18n="residue_183">right-click</strong> to open the browser context menu.</li>
+                  <li>Choose <strong data-i18n="residue_184">Scan page for sensitive data</strong>, <strong data-i18n="residue_185">Redact selection to clipboard</strong> (copies sanitized text with <code>[REDACTED]</code>), or <strong data-i18n="residue_186">Mask selected text</strong> (covers the selection in-place).</li>
+                  <li>Enable or disable right-click menus anytime in <strong data-i18n="residue_187">Settings → Protection → Context Menu Protection</strong>.</li>
                 </ol>
               </div>
               <div id="guide-ocr-languages" class="guide-card">
                 <h4 data-i18n="guide-ocr-languages">OCR Languages</h4>
-                <p class="footnote">English (eng), Spanish (spa), and bilingual Spanish + English (spa+eng) are bundled in this build and lazy-loaded locally on selection. Nothing is downloaded from a CDN at runtime. Select your bundled OCR language in the Document tab or Profile menu → Settings → Advanced before scanning image-based PDFs or screenshots.</p>
+                <p class="footnote" data-i18n="residue_245">English (eng), Spanish (spa), and bilingual Spanish + English (spa+eng) are bundled in this build and lazy-loaded locally on selection. Nothing is downloaded from a CDN at runtime. Select your bundled OCR language in the Document tab or Profile menu → Settings → Advanced before scanning image-based PDFs or screenshots.</p>
               </div>
               <div id="guide-redaction-styles" class="guide-card">
                 <h4 data-i18n="guide-redaction-styles">Redaction Styles — Blackout, Whiteout &amp; Stamp</h4>
-                <p class="footnote">Choose how redacted boxes are baked into downloaded documents: <strong>Blackout</strong> (solid opaque black rectangle), <strong>Whiteout</strong> (solid white box with subtle border), or <strong>Text Stamp</strong> (opaque box stamped with <code>[REDACTED]</code>, <code>[CONFIDENTIAL]</code>, <code>[PHI REMOVED]</code>, or custom text). Set your default style in <strong>Profile menu → Settings → Protection</strong>.</p>
+                <p class="footnote">Choose how redacted boxes are baked into downloaded documents: <strong data-i18n="residue_150">Blackout</strong> (solid opaque black rectangle), <strong data-i18n="residue_151">Whiteout</strong> (solid white box with subtle border), or <strong data-i18n="residue_152">Text Stamp</strong> (opaque box stamped with <code>[REDACTED]</code>, <code>[CONFIDENTIAL]</code>, <code>[PHI REMOVED]</code>, or custom text). Set your default style in <strong data-i18n="residue_180">Profile menu → Settings → Protection</strong>.</p>
               </div>
               <div id="guide-accessibility" class="guide-card">
                 <h4 data-i18n="guide-accessibility">Accessibility — Vision, Motion &amp; Screen Readers</h4>
-                <p class="footnote">In <strong>Profile menu → Settings → Appearance &amp; Accessibility</strong>, customize Text Size (Default to Extra Large), <strong>High Contrast</strong> borders, <strong>Dyslexia-Friendly Mode</strong> spacing, <strong>Reduced Motion</strong>, <strong>Speech Announcements</strong> (Web Speech API audio readouts), and <strong>Verbose ARIA Mode</strong>.</p>
+                <p class="footnote">In <strong data-i18n="residue_188">Profile menu → Settings → Appearance &amp; Accessibility</strong>, customize Text Size (Default to Extra Large), <strong data-i18n="residue_189">High Contrast</strong> borders, <strong data-i18n="residue_190">Dyslexia-Friendly Mode</strong> spacing, <strong data-i18n="residue_191">Reduced Motion</strong>, <strong data-i18n="residue_192">Speech Announcements</strong> (Web Speech API audio readouts), and <strong data-i18n="residue_193">Verbose ARIA Mode</strong>.</p>
               </div>
               <div id="guide-languages" class="guide-card">
                 <h4 data-i18n="guide-languages">Languages — 7 Localized UI Languages</h4>
-                <p class="footnote">Switch the entire interface instantaneously in <strong>Profile menu → Settings → Appearance &amp; Accessibility → Language</strong> between English, Español, Français, Deutsch, 日本語, Português, and 简体中文.</p>
+                <p class="footnote">Switch the entire interface instantaneously in <strong data-i18n="residue_194">Profile menu → Settings → Appearance &amp; Accessibility → Language</strong> between English, Español, Français, Deutsch, 日本語, Português, and 简体中文.</p>
               </div>
               <div id="guide-notifications" class="guide-card">
                 <h4 data-i18n="guide-notifications">Notifications &amp; Zero-Knowledge Privacy Mode</h4>
@@ -1868,7 +1873,7 @@
               </div>
               <div id="guide-settings" class="guide-card">
                 <h4 data-i18n="guide-settings">Settings — Navigating All 7 Sections</h4>
-                <p class="footnote">Use the top-right <strong>Profile Avatar</strong> menu and choose <strong>Settings</strong> to access: <strong>Profile &amp; Account</strong> (single-entry Office Manager Coordination pairing and administrator lock status), <strong>Protection</strong> (Paste Shield, Always-On, detection presets, 24 categories, confidence thresholds), <strong>Appearance</strong>, <strong>Notifications</strong>, <strong>Privacy</strong>, <strong>Advanced</strong> (scan limits &amp; OCR), and <strong>About &amp; Diagnostics</strong>.</p>
+                <p class="footnote">Use the top-right <strong data-i18n="residue_195">Profile Avatar</strong> menu and choose <strong data-i18n="residue_196">Settings</strong> to access: <strong data-i18n="residue_197">Profile &amp; Account</strong> (single-entry Office Manager Coordination pairing and administrator lock status), <strong data-i18n="residue_156">Protection</strong> (Paste Shield, Always-On, detection presets, 24 categories, confidence thresholds), <strong data-i18n="residue_198">Appearance</strong>, <strong data-i18n="residue_199">Notifications</strong>, <strong data-i18n="residue_200">Privacy</strong>, <strong data-i18n="residue_201">Advanced</strong> (scan limits &amp; OCR), and <strong data-i18n="residue_202">About &amp; Diagnostics</strong>.</p>
               </div>
               <div id="guide-shortcuts" class="guide-card">
                 <h4 data-i18n="guide-shortcuts">Shortcuts — Keyboard Hotkeys</h4>
@@ -1877,14 +1882,14 @@
               <div id="guide-troubleshooting" class="guide-card">
                 <h4 data-i18n="guide-troubleshooting">Troubleshooting — Common Questions</h4>
                 <ul class="guide-steps footnote">
-                  <li><strong>Scan says restricted or unavailable:</strong> Browser internal pages (<code>chrome://</code>, <code>edge://</code>, <code>about:</code>, Chrome Web Store) block extensions by browser security policy. Test on any regular <code>https://</code> website.</li>
-                  <li><strong>Page has 0 characters:</strong> The page is likely a scanned image or canvas; use the offered <strong>Capture Image</strong> button to send the page image to the Document tab for local OCR.</li>
-                  <li><strong>Paste Shield says Waiting for access:</strong> Click the <strong>Paste Shield</strong> pill or <strong>Grant site access</strong> in Settings → Protection to approve browser host permissions.</li>
+                  <li><strong data-i18n="residue_203">Scan says restricted or unavailable:</strong> Browser internal pages (<code>chrome://</code>, <code>edge://</code>, <code>about:</code>, Chrome Web Store) block extensions by browser security policy. Test on any regular <code>https://</code> website.</li>
+                  <li><strong data-i18n="residue_204">Page has 0 characters:</strong> The page is likely a scanned image or canvas; use the offered <strong data-i18n="residue_205">Capture Image</strong> button to send the page image to the Document tab for local OCR.</li>
+                  <li><strong data-i18n="residue_206">Paste Shield says Waiting for access:</strong> Click the <strong data-i18n="residue_207">Paste Shield</strong> pill or <strong data-i18n="residue_208">Grant site access</strong> in Settings → Protection to approve browser host permissions.</li>
                 </ul>
               </div>
               <div id="guide-cloud" class="guide-card">
                 <h4 data-i18n="guide-cloud">Cloud &amp; Enterprise Coordination</h4>
-                <p class="footnote">Cloud analysis is disabled by default so all page and document scanning runs locally on your device. Optional Office Manager Coordination pairing in <strong>Profile menu → Settings → Profile &amp; Account</strong> (subject to explicit pre-pairing confirmation and administrator-only unpairing) pulls Ed25519-signed compliance policies and emits 15-minute closed-schema metadata health checks while keeping accessibility controls unlocked and transmitting zero browsing history, URLs, page text, or documents.</p>
+                <p class="footnote">Cloud analysis is disabled by default so all page and document scanning runs locally on your device. Optional Office Manager Coordination pairing in <strong data-i18n="residue_209">Profile menu → Settings → Profile &amp; Account</strong> (subject to explicit pre-pairing confirmation and administrator-only unpairing) pulls Ed25519-signed compliance policies and emits 15-minute closed-schema metadata health checks while keeping accessibility controls unlocked and transmitting zero browsing history, URLs, page text, or documents.</p>
               </div>
               <div id="guide-privacy" class="guide-card">
                 <h4 data-i18n="guide-privacy">Privacy &amp; Zero-Egress Guarantee</h4>
@@ -1892,7 +1897,7 @@
               </div>
               <div id="guide-contributions" class="guide-card">
                 <h4 data-i18n="guide-contributions">Contributions</h4>
-                <p class="footnote">Community rule packs are <strong>not active in this release</strong>. Sharing a rule is separate and opt-in: from Logic, Share Rule sends only that rule's pattern, category, and context cues to the GovernWorld gateway — after the extension screens the submission on your device for sensitive values, and only if your workspace is connected with the logic_submission capability. Nothing is shared unless you choose Share Rule and confirm it. Your local logic stays local and works exactly as it does now. Voluntary project sponsorship is available via <a href="https://github.com/sponsors/ACR-LOGIC" target="_blank" rel="noopener noreferrer">GitHub Sponsors</a> and <a href="https://buymeacoffee.com/governworld" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a>.</p>
+                <p class="footnote">Community rule packs are <strong data-i18n="residue_210">not active in this release</strong>. Sharing a rule is separate and opt-in: from Logic, Share Rule sends only that rule's pattern, category, and context cues to the GovernWorld gateway — after the extension screens the submission on your device for sensitive values, and only if your workspace is connected with the logic_submission capability. Nothing is shared unless you choose Share Rule and confirm it. Your local logic stays local and works exactly as it does now. Voluntary project sponsorship is available via <a href="https://github.com/sponsors/ACR-LOGIC" target="_blank" rel="noopener noreferrer">GitHub Sponsors</a> and <a href="https://buymeacoffee.com/governworld" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a>.</p>
               </div>
             </div>
           </details>
@@ -1947,19 +1952,19 @@
 
 
   <dialog id="confirm-action-dialog" class="dialog" aria-modal="true" aria-labelledby="confirm-action-title">
-    <h3 id="confirm-action-title">Are you sure?</h3>
+    <h3 id="confirm-action-title" data-i18n="residue_211">Are you sure?</h3>
     <p id="confirm-action-desc" class="footnote"></p>
     <div class="dialog-actions">
-      <button id="confirm-action-cancel" class="btn btn--ghost btn--sm" type="button">Cancel</button>
-      <button id="confirm-action-confirm" class="btn btn--primary btn--sm" type="button">Confirm</button>
+      <button id="confirm-action-cancel" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_055">Cancel</button>
+      <button id="confirm-action-confirm" class="btn btn--primary btn--sm" type="button" data-i18n="residue_212">Confirm</button>
     </div>
   </dialog>
 
   <dialog id="verify-dialog" class="dialog" aria-modal="true" aria-labelledby="verify-dialog-title">
     <h3 id="verify-dialog-title" data-i18n="dialog_verify_title">Please Verify Your Work</h3>
-    <p id="verify-dialog-desc" class="footnote" data-i18n="dialog_verify_desc">Review the document and verify sensitive information is sealed. Deterministic detection can miss information; GovernWorld does not use AI to read or interpret documents. You remain responsible for final verification and can manually add black-box redactions.</p>
+    <p id="verify-dialog-desc" class="footnote" data-i18n="verify_desc_document">Review the redacted document before it is exported. Deterministic detection can miss sensitive information, and GovernWorld does not use AI to read documents. You remain responsible for the final check. To cover anything missed, cancel, add a manual black box in the document studio, then export again.</p>
     <div class="dialog-actions">
-      <button id="verify-dismiss" class="btn btn--ghost btn--sm" type="button" data-i18n="dialog_verify_dismiss">Dismiss</button>
+      <button id="verify-dismiss" class="btn btn--ghost btn--sm" type="button" data-i18n="verify_cancel_export">Cancel export</button>
       <button id="verify-understood" class="btn btn--primary btn--sm" type="button" data-i18n="dialog_verify_understood">I understand.</button>
     </div>
   </dialog>
@@ -2006,50 +2011,50 @@
   <dialog id="wizard-dialog" class="dialog dialog--large" aria-modal="true" aria-labelledby="wizard-step-1-title">
     <div id="rule-builder-panel" class="rule-builder">
       <div class="section-header">
-        <h3 id="wizard-step-1-title">Build a Plain-Language Rule</h3>
+        <h3 id="wizard-step-1-title" data-i18n="residue_213">Build a Plain-Language Rule</h3>
         <button id="rb-close-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="dialog_cancel">Cancel</button>
       </div>
-      <p class="footnote">Pick what to match in plain language — no regular expressions required. New rules start as drafts until you review the live preview.</p>
+      <p class="footnote" data-i18n="residue_214">Pick what to match in plain language — no regular expressions required. New rules start as drafts until you review the live preview.</p>
       <button id="rb-open-wizard-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="open_wizard_examples_btn">Logic Wizard — learn from examples</button>
 
       <div id="rb-templates" class="rb-templates" role="group" aria-label="One-step exact value templates">
-        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="exact-email">Block exact email</button>
-        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="exact-name">Redact exact name</button>
-        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="email-domain">Emails at @domain</button>
-        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="id-prefix">IDs with prefix</button>
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="exact-email" data-i18n="residue_215">Block exact email</button>
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="exact-name" data-i18n="residue_216">Redact exact name</button>
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="email-domain" data-i18n="residue_217">Emails at @domain</button>
+        <button type="button" class="btn btn--ghost btn--sm rb-template-btn" data-rb-template="id-prefix" data-i18n="residue_218">IDs with prefix</button>
       </div>
 
       <div class="form-row">
-        <label for="rb-rule-name">Rule name</label>
+        <label for="rb-rule-name" data-i18n="residue_219">Rule name</label>
         <input id="rb-rule-name" type="text" placeholder="e.g. Internal Case IDs" />
       </div>
 
       <div class="rb-top-controls">
         <div class="form-row">
-          <label for="rb-action-select">Action</label>
+          <label for="rb-action-select" data-i18n="residue_085">Action</label>
           <select id="rb-action-select" class="preset-select">
-            <option value="redact">Redact / Mask</option>
-            <option value="warn">Warn only</option>
-            <option value="block">Block paste</option>
+            <option value="redact" data-i18n="residue_220">Redact / Mask</option>
+            <option value="warn" data-i18n="residue_221">Warn only</option>
+            <option value="block" data-i18n="residue_222">Block paste</option>
           </select>
         </div>
         <div class="form-row">
-          <label for="rb-join-select">When multiple rows</label>
+          <label for="rb-join-select" data-i18n="residue_223">When multiple rows</label>
           <select id="rb-join-select" class="preset-select">
-            <option value="OR">Match ANY row (OR)</option>
-            <option value="AND">Match ALL rows (AND)</option>
+            <option value="OR" data-i18n="residue_224">Match ANY row (OR)</option>
+            <option value="AND" data-i18n="residue_225">Match ALL rows (AND)</option>
           </select>
         </div>
       </div>
 
       <div id="rb-clauses-list" class="rb-clauses-list" aria-label="Rule condition rows"></div>
       <div class="action-row">
-        <button id="rb-add-clause-btn" class="btn btn--ghost btn--sm" type="button">+ Add condition</button>
+        <button id="rb-add-clause-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_226">+ Add condition</button>
       </div>
 
       <div class="rb-sentence-box" role="status" aria-live="polite">
-        <span class="footnote">Plain-language rule:</span>
-        <strong id="rb-sentence-preview" class="rb-sentence-text">Redact …</strong>
+        <span class="footnote" data-i18n="residue_227">Plain-language rule:</span>
+        <strong id="rb-sentence-preview" class="rb-sentence-text" data-i18n="residue_228">Redact …</strong>
       </div>
 
       <p id="rb-missing-msg" class="summary__note status--error" role="alert" hidden></p>
@@ -2057,21 +2062,21 @@
 
       <div class="rb-preview-panel">
         <div class="section-header">
-          <strong>Live preview</strong>
-          <span id="rb-live-count" class="count-badge">0 matches</span>
+          <strong data-i18n="residue_163">Live preview</strong>
+          <span id="rb-live-count" class="count-badge" data-i18n="residue_229">0 matches</span>
         </div>
         <div class="rb-preview-columns">
           <div class="rb-preview-col">
-            <span class="footnote">Will catch</span>
+            <span class="footnote" data-i18n="residue_230">Will catch</span>
             <ul id="rb-will-catch-list" class="rb-preview-list"></ul>
           </div>
           <div class="rb-preview-col">
-            <span class="footnote">Will NOT catch</span>
+            <span class="footnote" data-i18n="residue_231">Will NOT catch</span>
             <ul id="rb-will-not-catch-list" class="rb-preview-list"></ul>
           </div>
         </div>
         <div class="form-row">
-          <label for="rb-custom-test-input">Test with your own text</label>
+          <label for="rb-custom-test-input" data-i18n="residue_232">Test with your own text</label>
           <input id="rb-custom-test-input" type="text" placeholder="Type or paste a sample line to verify…" />
           <p id="rb-custom-test-result" class="footnote" role="status" aria-live="polite"></p>
         </div>
@@ -2079,7 +2084,7 @@
 
       <details id="rb-advanced-pattern" class="howto-card">
         <summary class="howto-card__summary">
-          <span>Advanced — view as pattern (read-only)</span>
+          <span data-i18n="residue_233">Advanced — view as pattern (read-only)</span>
         </summary>
         <div class="howto-card__body">
           <code id="rb-advanced-regex-output" class="rb-readonly-code"></code>
@@ -2087,8 +2092,8 @@
       </details>
 
       <div class="dialog-actions">
-        <button id="rb-save-draft-btn" class="btn btn--ghost btn--sm" type="button">Save as Draft</button>
-        <button id="rb-save-enable-btn" class="btn btn--primary btn--sm" type="button" disabled>Save &amp; Enable</button>
+        <button id="rb-save-draft-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_164">Save as Draft</button>
+        <button id="rb-save-enable-btn" class="btn btn--primary btn--sm" type="button" disabled data-i18n="residue_165">Save &amp; Enable</button>
       </div>
     </div>
 
@@ -2119,7 +2124,9 @@
       <div id="wizard-step-2" class="wizard-step" hidden>
         <h3 data-i18n="wizard_step2_title">Generated Logic</h3>
         <p class="footnote" data-i18n="wizard_step2_desc">Review the proposed detection logic.</p>
+        <p id="wizard-proposals-heading" class="footnote" role="status"></p>
         <div id="wizard-proposals-container" class="proposals-container"></div>
+        <p id="wizard-step2-error" class="summary__note status--error" hidden role="alert"></p>
         <div class="dialog-actions">
           <button id="wizard-back-2" class="btn btn--ghost btn--sm" type="button" data-i18n="wizard_back_btn">Back</button>
           <button id="wizard-next-2" class="btn btn--primary btn--sm" type="button" data-i18n="wizard_next_btn">Next</button>
@@ -2136,6 +2143,7 @@
           <textarea id="wizard-test-sample" rows="3"></textarea>
         </div>
         <div id="wizard-test-results-box" class="test-results"></div>
+        <p id="wizard-step3-error" class="summary__note status--error" hidden role="alert"></p>
         <div class="dialog-actions">
           <button id="wizard-back-3" class="btn btn--ghost btn--sm" type="button" data-i18n="wizard_back_btn">Back</button>
           <button id="wizard-next-3" class="btn btn--primary btn--sm" type="button" data-i18n="wizard_next_btn">Next</button>
@@ -2150,14 +2158,14 @@
         <div class="form-row">
           <label for="wizard-rule-category" data-i18n="wizard_rule_category_label">Category</label>
           <select id="wizard-rule-category" class="preset-select">
-            <option value="custom">Custom</option>
-            <option value="email">Email</option>
-            <option value="phone">Phone</option>
-            <option value="ssn">SSN</option>
-            <option value="payment_card">Payment Card</option>
-            <option value="secrets">Secrets</option>
-            <option value="address">Address</option>
-            <option value="dob">Date of Birth</option>
+            <option value="custom" data-i18n="residue_101">Custom</option>
+            <option value="email" data-i18n="residue_108">Email</option>
+            <option value="phone" data-i18n="residue_234">Phone</option>
+            <option value="ssn" data-i18n="residue_235">SSN</option>
+            <option value="payment_card" data-i18n="residue_236">Payment Card</option>
+            <option value="secrets" data-i18n="residue_237">Secrets</option>
+            <option value="address" data-i18n="residue_238">Address</option>
+            <option value="dob" data-i18n="residue_239">Date of Birth</option>
           </select>
         </div>
         <div class="form-row">

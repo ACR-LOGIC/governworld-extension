@@ -570,6 +570,7 @@ export function normalizeRedactionOptions(value: unknown): RedactionOptions | un
     ...(stampText !== undefined ? { stampText } : {}),
     ...(padding !== undefined ? { padding } : {}),
     ...(fillColor ? { fillColor } : {}),
+    ...(value.deferDownload === true ? { deferDownload: true } : {}),
   };
 }
 
@@ -959,7 +960,7 @@ export function validateMessage(raw: unknown): ValidationResult {
       const printFileKey = raw.printFileKey;
       if (printFileKey !== undefined && !isFileKey(printFileKey)) return { ok: false, error: "Invalid printFileKey" };
       if (raw.pendingCopyId !== undefined && (typeof raw.pendingCopyId !== "string" || raw.pendingCopyId.length === 0 || raw.pendingCopyId.length > 128)) return { ok: false, error: "Invalid pendingCopyId" };
-      return { ok: true, message: { type, requestId, outputName: raw.outputName, ...(raw.outputBytesBase64 ? { outputBytesBase64: raw.outputBytesBase64 as string } : {}), ...(raw.outputMimeType ? { outputMimeType: raw.outputMimeType as string } : {}), ...(printFileKey ? { printFileKey } : {}), ...(typeof raw.pendingCopyId === "string" ? { pendingCopyId: raw.pendingCopyId } : {}) } };
+      return { ok: true, message: { type, requestId, outputName: raw.outputName, ...(raw.outputBytesBase64 ? { outputBytesBase64: raw.outputBytesBase64 as string } : {}), ...(raw.outputMimeType ? { outputMimeType: raw.outputMimeType as string } : {}), ...(printFileKey ? { printFileKey } : {}), ...(typeof raw.pendingCopyId === "string" ? { pendingCopyId: raw.pendingCopyId } : {}), ...(raw.downloadDeferred === true ? { downloadDeferred: true } : {}) } };
     }
     case "POPUP_DOC_ERROR": {
       if (typeof raw.code !== "string" || !raw.code) return { ok: false, error: "Invalid error code" };
