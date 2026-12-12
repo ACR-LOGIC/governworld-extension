@@ -15,6 +15,7 @@ import {
   detectTieredBareNames,
   runFocusedNameScanPass,
 } from "./detectors/nameScanner.js";
+import { detectSpanishLabelledFields } from "../document-pipeline/spanishLabels.js";
 import {
   detectCustomProfileEntries,
   evaluateProfilesForScan,
@@ -416,15 +417,26 @@ if (g.__gwRedactionContentLoaded !== true) {
     activeProfiles: CustomNameProfile[]
   ): Promise<RawMatch[]> {
     let matches: RawMatch[] = [...baseMatches];
+    // Spanish label-bound fields on pages too ("Nombre del paciente:",
+    // "Fecha de nacimiento:", …), reusing the document-pipeline detector:
+    // the base detectors key on English labels, so a Spanish page kept
+    // those values visible. Labelled spans land before bare-name
+    // detection so the full labelled value wins over a shorter bare span.
+    for (const hit of detectSpanishLabelledFields(
+      text,
+      settings.enabledCategories as FindingCategory[]
+    )) {
+      if (matches.some((m) => hit.start < m.end && hit.end > m.start)) continue;
+      matches.push(hit);
+    }
     if (settings.enabledCategories.includes("possible_name")) {
       // Tier 1 & Tier 2 bare-name detection (dictionary awaited at the gate).
       const bareMatches = detectTieredBareNames(text, {
         strictMode: false,
-        // Dictionary first name + unknown Title-Case surname surfaces as a
-        // review-only candidate on pages too, not just documents: invented
-        // or rare surnames must not be silently missed.
+        // Unknown-side names (invented/rare first or surname) surface as
+        // review-only candidates on pages too, not just documents.
         unknownSurnameReview: true,
-        existingSpans: baseMatches,
+        existingSpans: matches,
       });
       matches.push(...bareMatches);
       matches = enrichAndBoostNames(matches);
@@ -1663,6 +1675,9 @@ if (g.__gwRedactionContentLoaded !== true) {
         const pass = runFocusedNameScanPass(combined, existingSpans, {
           root: document,
           activeProfiles: activeCustomProfiles,
+          // Parity with documents: page Scan for Names must surface
+          // unknown-side names review-only, not silently miss them.
+          unknownSurnameReview: true,
         });
 
         const candidates: Array<{

@@ -13,10 +13,10 @@ import type { FindingCategory } from "../shared/types.js";
  * "Diagnóstico:", and "Dirección:" values stayed visible. The English
  * version of the same page produced 8 of 8.
  *
- * This lives in the document pipeline, not content/detect.ts: it serves the
- * OCR path, and content.js sits within ~200 bytes of its 350,000-byte gate.
- * Spanish labels on web pages are therefore still a gap (flagged, not
- * silently claimed). Labels are accent-optional (n[uú]mero, direcci[oó]n)
+ * This lives in the document pipeline folder but is shared: the OCR path
+ * and the page scan (content.ts layerNameAndUserMatches) both run it, so
+ * Spanish labels are covered on documents and web pages. Labels are
+ * accent-optional (n[uú]mero, direcci[oó]n)
  * because OCR frequently drops diacritics even when it reads the value
  * exactly. Every rule stays label-bound like its English counterpart, so
  * ordinary Spanish prose produces nothing.
