@@ -8,7 +8,7 @@ import {
 import type { ClinicMode } from "../shared/types.js";
 import { showToast } from "./toast.js";
 import type { RawMatch } from "./detect.js";
-import { DEFAULT_SETTINGS, normalizeSettings, PAIRING_STATE_KEY } from "../shared/settings.js";
+import { ALL_CATEGORIES, DEFAULT_SETTINGS, normalizeSettings, PAIRING_STATE_KEY } from "../shared/settings.js";
 import type { FindingCategory, ProtectionMode, Settings } from "../shared/settings.js";
 import {
   FAIL_CLOSED_ENTERPRISE_POLICY,
@@ -81,6 +81,8 @@ export {
 
 export { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.js";
 import { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.js";
+import { categoryOffDisclosureStrings } from "./paste-guard/categoryOffStrings.js";
+export { CATEGORY_OFF_DISCLOSURE_STRINGS, categoryOffDisclosureStrings } from "./paste-guard/categoryOffStrings.js";
 
 /** Pure detector helper for paste inspection */
 export interface PasteFindingOptions {
@@ -398,6 +400,8 @@ export interface PasteGuardDialogCallbacks {
   subtitle?: string;
   sanitizeLabel?: string;
   rawLabel?: string;
+  cancelLabel?: string;
+  badgeLabel?: string;
   policyBlocked?: boolean;
   complianceScore?: number;
   complianceBand?: string;
@@ -793,7 +797,8 @@ export function showPasteGuardDialog(
   }
   const badgeSpan = doc.createElement("span");
   badgeSpan.className = "gw-badge";
-  badgeSpan.textContent = `${matches.length} Sensitive ${matches.length === 1 ? "Item" : "Items"}`;
+  badgeSpan.textContent =
+    callbacks.badgeLabel ?? `${matches.length} Sensitive ${matches.length === 1 ? "Item" : "Items"}`;
   titleDiv.appendChild(badgeSpan);
 
   const subtitleDiv = doc.createElement("div");
@@ -1109,7 +1114,7 @@ export function showPasteGuardDialog(
   const kbdCancel = doc.createElement("span");
   kbdCancel.className = "gw-kbd";
   kbdCancel.textContent = "Esc";
-  btnCancel.append(doc.createTextNode("Cancel "), kbdCancel);
+  btnCancel.append(doc.createTextNode(`${callbacks.cancelLabel ?? "Cancel"} `), kbdCancel);
 
   if (callbacks.policyBlocked) {
     btnCancel.textContent = "Dismiss";
@@ -1984,6 +1989,84 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
+  /**
+   * Category-off disclosure: a value in a category the user turned off was
+   * not checked or protected, so paste/send/submit of such a value must not
+   * pass silently (an SSN pasted raw, or typed into a GET form and leaked
+   * into the URL). Detection scans the disabled categories solely to warn —
+   * no masking or blocking beyond disclosure plus an explicit
+   * proceed-anyway / cancel choice, because the user turned the category
+   * off deliberately. Never block rules still except, disclosed by toast.
+   * "custom" is excluded: it is the user's own patterns, off by default,
+   * and its absence is not reduced checking.
+   */
+  const detectDisabledCategoryFindings = (
+    text: string,
+    enabledMatches: RawMatch[] = []
+  ): RawMatch[] => {
+    const disabled = ALL_CATEGORIES.filter(
+      (c) => c !== "custom" && !cachedEnabledCategories.includes(c)
+    );
+    if (disabled.length === 0 || !text || text.trim().length === 0) return [];
+    const result = detectPasteFindingsWithExceptions(text, disabled, [], {
+      exceptionRules: cachedExceptionRules,
+      pageUrl: pageUrl(),
+      protectedCategories: cachedPolicy.managed
+        ? new Set<string>(cachedPolicy.enforcedCategories)
+        : undefined,
+    });
+    pendingExceptedCount += result.exceptedCount;
+    // A span already intercepted as an enabled-category finding needs no
+    // second disclosure for the same characters.
+    return result.matches.filter(
+      (m) => !enabledMatches.some((e) => m.start < e.end && m.end > e.start)
+    );
+  };
+
+  const categoryOffLabels = (matches: RawMatch[]): string =>
+    [...new Set(matches.map((m) => CATEGORY_LABELS[m.category] ?? m.category))].join(", ");
+
+  /** Note appended to a mixed enabled+disabled dialog so the disabled part is disclosed, never silent. */
+  const categoryOffMixedNote = (disabledMatches: RawMatch[]): string =>
+    disabledMatches.length === 0
+      ? ""
+      : ` ${categoryOffDisclosureStrings(cachedSettings.language).mixedNote.replace(
+          "{categories}",
+          categoryOffLabels(disabledMatches)
+        )}`;
+
+  const showCategoryOffDialog = (
+    target: HTMLElement,
+    disabledMatches: RawMatch[],
+    onProceed: () => void,
+    opts?: { fieldsCleared?: boolean; onCancel?: () => void }
+  ): void => {
+    const strings = categoryOffDisclosureStrings(cachedSettings.language);
+    try {
+      openDialog(target, disabledMatches, {
+        title: strings.title,
+        subtitle:
+          strings.subtitle.replace("{categories}", categoryOffLabels(disabledMatches)) +
+          (opts?.fieldsCleared ? ` ${strings.fieldsCleared}` : ""),
+        sanitizeLabel: strings.openSettings,
+        rawLabel: strings.proceed,
+        cancelLabel: strings.cancel,
+        badgeLabel: strings.badge.replace("{count}", String(disabledMatches.length)),
+        onSanitize: () => {
+          try {
+            window.open(chrome.runtime.getURL("popup.html"));
+          } catch {
+            // best effort
+          }
+        },
+        onRaw: onProceed,
+        onCancel: opts?.onCancel ?? (() => {}),
+      });
+    } catch {
+      // Fail closed: dialog fault leaves the operation blocked.
+    }
+  };
+
   const handlePastedContent = (
     text: string,
     target: HTMLElement,
@@ -1994,11 +2077,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (!text || text.trim().length === 0) return;
 
     const matches = detectGuardFindings(text);
+    const disabledMatches = detectDisabledCategoryFindings(text, matches);
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a paste must not pass silently: intercept and
-    // disclose, offering an explicit proceed-anyway or unlock path.
+    // disclose, offering an explicit proceed-anyway or unlock path. The same
+    // holds for a value in a turned-off category: it was not checked.
     const priorityLocked = priorityUnchecked();
-    if (matches.length === 0 && !priorityLocked) {
+    if (matches.length === 0 && disabledMatches.length === 0 && !priorityLocked) {
       // Everything was excepted by the user's own Never block rules: the
       // paste proceeds, and the exception is disclosed, never silent.
       if (pendingExceptedCount > 0) {
@@ -2013,12 +2098,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
       return;
     }
-    if (matches.length === 0 && priorityLocked) {
+    if (matches.length === 0 && (priorityLocked || disabledMatches.length > 0)) {
       originalEvent.preventDefault();
       if (typeof originalEvent.stopImmediatePropagation === "function") {
         originalEvent.stopImmediatePropagation();
       }
-      showLockedVaultDialog(target, () => {
+      const proceedPaste = () => {
+        autofillTracker.markInspected(target, text);
         insertTextIntoElement(target, text);
         if (
           effectiveSettings.notificationPrefs?.toastEnabled &&
@@ -2031,7 +2117,14 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
             durationMs: 3500,
           });
         }
-      });
+      };
+      if (disabledMatches.length > 0) {
+        // Category-off disclosure (the locked-vault note, if any, is
+        // appended by openDialog). Proceed inserts the text unchanged.
+        showCategoryOffDialog(target, disabledMatches, proceedPaste);
+      } else {
+        showLockedVaultDialog(target, proceedPaste);
+      }
       return;
     }
 
@@ -2047,14 +2140,16 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         combinedResultValue = existingVal.slice(0, s) + text + existingVal.slice(e);
       }
     }
-    const loginAllowance = evaluateLoneLoginEmailAllowance(
-      target,
-      matches,
-      doc,
-      (otherVal) =>
-        detectGuardFindings(otherVal),
-      combinedResultValue
-    );
+    const loginAllowance =
+      disabledMatches.length > 0
+        ? { allowed: false as const }
+        : evaluateLoneLoginEmailAllowance(
+            target,
+            matches,
+            doc,
+            (otherVal) => detectGuardFindings(otherVal),
+            combinedResultValue
+          );
     if (loginAllowance.allowed) {
       if (loginAllowance.form && isInputElement(target)) {
         trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
@@ -2084,6 +2179,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
     const isComplianceBlocked = complianceEval.decision === "BLOCK";
+    // Mixed paste: enabled findings drive policy/compliance, but a
+    // disabled-category value in the same paste is listed and disclosed,
+    // and Sanitize redacts it too — never left raw in "sanitized" text.
+    const allMatches = [...matches, ...disabledMatches];
+    const mixedNote = categoryOffMixedNote(disabledMatches);
 
     if (isPolicyBlocked || isComplianceBlocked) {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
@@ -2102,14 +2202,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         }).catch(() => {});
       }
       try {
-        openDialog(target, matches, {
+        openDialog(target, allMatches, {
           title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-          subtitle: isPolicyBlocked
-            ? `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits pasting ${policyEval.matchedCategories.join(", ")} on this site.`
-            : complianceEval.reason,
+          subtitle:
+            (isPolicyBlocked
+              ? `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits pasting ${policyEval.matchedCategories.join(", ")} on this site.`
+              : complianceEval.reason) + mixedNote,
           complianceScore: complianceEval.riskScore,
           complianceBand: complianceEval.riskBand,
-          complianceReason: complianceEval.reason,
+          complianceReason: complianceEval.reason + mixedNote,
           policyBlocked: true,
           onSanitize: () => {},
           onCancel: () => {},
@@ -2147,17 +2248,18 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     try {
-      openDialog(target, matches, {
-        subtitle: isRedactOnly
-          ? `Policy "${policyEval.matchedPolicy?.name}" enforces redaction of ${policyEval.matchedCategories.join(", ")}.`
-          : isWarnOnly
-          ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data`
-          : complianceEval.reason,
+      openDialog(target, allMatches, {
+        subtitle:
+          (isRedactOnly
+            ? `Policy "${policyEval.matchedPolicy?.name}" enforces redaction of ${policyEval.matchedCategories.join(", ")}.`
+            : isWarnOnly
+              ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data`
+              : complianceEval.reason) + mixedNote,
         complianceScore: complianceEval.riskScore,
         complianceBand: complianceEval.riskBand,
-        complianceReason: complianceEval.reason,
+        complianceReason: complianceEval.reason + mixedNote,
         onSanitize: () => {
-          const sanitized = sanitizePastedText(text, matches, effectiveSettings.defaultStampText);
+          const sanitized = sanitizePastedText(text, allMatches, effectiveSettings.defaultStampText);
           // Tag as user-approved so the autofill tracker does not re-intercept
           // the inserted text as a non-user fill.
           autofillTracker.markInspected(target, sanitized);
@@ -2182,7 +2284,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       if (effectiveSettings.notificationPrefs?.toastEnabled && effectiveSettings.notificationPrefs?.notifyPasteInterception) {
         showToast({
           title: "GovernWorld — Paste Shield",
-          message: `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} intercepted from clipboard.`,
+          message: `${allMatches.length} sensitive item${allMatches.length === 1 ? "" : "s"} intercepted from clipboard.`,
           level: "warning",
           durationMs: 4000,
         });
@@ -2306,21 +2408,27 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       if (!diff) return;
 
       const diffMatches = detectGuardFindings(diff);
-      const candidateText = diffMatches.length > 0 ? diff : postText;
+      const diffDisabled = detectDisabledCategoryFindings(diff, diffMatches);
+      const candidateText =
+        diffMatches.length > 0 || diffDisabled.length > 0 ? diff : postText;
       const matches =
-        diffMatches.length > 0
-          ? diffMatches
-          : detectGuardFindings(postText);
-      if (matches.length === 0) return;
+        diffMatches.length > 0 ? diffMatches : detectGuardFindings(postText);
+      const disabledMatches =
+        diffDisabled.length > 0
+          ? diffDisabled
+          : detectDisabledCategoryFindings(postText, matches);
+      if (matches.length === 0 && disabledMatches.length === 0) return;
 
-      const loginAllowance = evaluateLoneLoginEmailAllowance(
-        target,
-        matches,
-        doc,
-        (otherVal) =>
-          detectGuardFindings(otherVal),
-        postText
-      );
+      const loginAllowance =
+        disabledMatches.length > 0
+          ? { allowed: false as const }
+          : evaluateLoneLoginEmailAllowance(
+              target,
+              matches,
+              doc,
+              (otherVal) => detectGuardFindings(otherVal),
+              postText
+            );
       if (loginAllowance.allowed) {
         if (loginAllowance.form && isInputElement(target)) {
           trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
@@ -2332,7 +2440,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         return;
       }
 
-      const revertValue = diffMatches.length > 0 ? preText : "";
+      const revertValue = diffMatches.length > 0 || diffDisabled.length > 0 ? preText : "";
       replaceElementText(target, revertValue);
       autofillTracker.markInspected(target, revertValue);
 
@@ -2689,14 +2797,22 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (!text || text.trim().length === 0) return;
 
     const matches = detectGuardFindings(text);
+    const disabledMatches = detectDisabledCategoryFindings(text, matches);
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a prompt submission must not pass silently:
     // intercept and disclose, offering an explicit proceed-anyway or unlock.
+    // Same for a typed value in a turned-off category: not checked.
     const priorityLocked = priorityUnchecked();
-    if (matches.length === 0 && !priorityLocked) return;
-    if (matches.length === 0 && priorityLocked) {
+    if (matches.length === 0 && disabledMatches.length === 0 && !priorityLocked) return;
+    if (matches.length === 0 && (priorityLocked || disabledMatches.length > 0)) {
       originalEvent.preventDefault();
       stopEventPropagation(originalEvent);
+      if (disabledMatches.length > 0) {
+        showCategoryOffDialog(target, disabledMatches, () => {
+          dispatchApprovedSend(target, explicitBtn);
+        });
+        return;
+      }
       showLockedVaultDialog(target, () => {
         // Explicit proceed-anyway: release this one submission so the page's
         // native send handler runs; this guard will not re-intercept it.
@@ -2712,13 +2828,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
     // field of an active login-classified form (text is already the full field value on Enter/Send).
-    const loginAllowance = evaluateLoneLoginEmailAllowance(
-      target,
-      matches,
-      doc,
-      (otherVal) =>
-        detectGuardFindings(otherVal)
-    );
+    const loginAllowance =
+      disabledMatches.length > 0
+        ? { allowed: false as const }
+        : evaluateLoneLoginEmailAllowance(target, matches, doc, (otherVal) =>
+            detectGuardFindings(otherVal)
+          );
     if (loginAllowance.allowed) {
       if (loginAllowance.form && isInputElement(target)) {
         trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
@@ -2741,6 +2856,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
     const isComplianceBlocked = complianceEval.decision === "BLOCK";
+    const allMatches = [...matches, ...disabledMatches];
+    const mixedNote = categoryOffMixedNote(disabledMatches);
 
     if (isPolicyBlocked || isComplianceBlocked) {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
@@ -2759,9 +2876,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         }).catch(() => {});
       }
       try {
-        openDialog(target, matches, {
+        openDialog(target, allMatches, {
           title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-          subtitle: `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits prompts containing ${policyEval.matchedCategories.join(", ")} on this site.`,
+          subtitle:
+            `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits prompts containing ${policyEval.matchedCategories.join(", ")} on this site.` +
+            mixedNote,
           policyBlocked: true,
           onSanitize: () => {},
           onCancel: () => {},
@@ -2797,17 +2916,19 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     try {
-      openDialog(target, matches, {
+      openDialog(target, allMatches, {
         title: "GovernWorld Prompt Shield",
-        subtitle: isRedactOnly
-          ? `Policy "${policyEval.matchedPolicy?.name}" enforces sanitization of ${policyEval.matchedCategories.join(", ")}.`
-          : isWarnOnly
-          ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data in prompt`
-          : `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} intercepted before prompt submission`,
+        subtitle:
+          (isRedactOnly
+            ? `Policy "${policyEval.matchedPolicy?.name}" enforces sanitization of ${policyEval.matchedCategories.join(", ")}.`
+            : isWarnOnly
+              ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data in prompt`
+              : `${allMatches.length} sensitive item${allMatches.length === 1 ? "" : "s"} intercepted before prompt submission`) +
+          mixedNote,
         sanitizeLabel: "Sanitize & Send",
         rawLabel: "Send Unchanged",
         onSanitize: () => {
-          const sanitized = sanitizePastedText(text, matches, effectiveSettings.defaultStampText);
+          const sanitized = sanitizePastedText(text, allMatches, effectiveSettings.defaultStampText);
           replaceElementText(target, sanitized);
           if (effectiveSettings.notificationPrefs?.toastEnabled) {
             showToast({
@@ -2889,6 +3010,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     const foundMatches: RawMatch[] = [];
+    const disabledFound: RawMatch[] = [];
     const sensitiveFields: Array<{
       input: HTMLInputElement | HTMLTextAreaElement;
       value: string;
@@ -2902,11 +3024,16 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       const val = input.value || "";
       if (!val || val.length < 3) continue;
       const matches = detectGuardFindings(val);
-      if (matches.length > 0) {
+      const disabledMatches = detectDisabledCategoryFindings(val, matches);
+      if (matches.length > 0 || disabledMatches.length > 0) {
         // Item 3 + Item 7: allow lone login email (including autofilled) without blocking login submit.
-        const loginAllowance = evaluateLoneLoginEmailAllowance(input, matches, doc, (otherVal) =>
-          detectGuardFindings(otherVal)
-        );
+        // Never when a turned-off-category value is present: it was not checked.
+        const loginAllowance =
+          disabledMatches.length > 0
+            ? { allowed: false as const }
+            : evaluateLoneLoginEmailAllowance(input, matches, doc, (otherVal) =>
+                detectGuardFindings(otherVal)
+              );
         if (loginAllowance.allowed) {
           showLoginModeIndicator(doc);
           notifyLoginModeBadge(true);
@@ -2915,16 +3042,64 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           continue;
         }
         foundMatches.push(...matches);
-        sensitiveFields.push({ input, value: val, matches });
+        disabledFound.push(...disabledMatches);
+        // field.matches is the merged list Sanitize redacts / Unchanged restores.
+        sensitiveFields.push({ input, value: val, matches: [...matches, ...disabledMatches] });
         if (!culpritElement) culpritElement = input;
       }
     }
 
+    // Quarantine + approved-resubmit helpers, shared by the category-off
+    // disclosure and the main shield below.
+    const quarantineSensitiveFields = (): void => {
+      for (const field of sensitiveFields) {
+        autofillTracker.markInspected(field.input, "");
+        replaceElementText(field.input, "", { focus: false });
+      }
+    };
+    const resubmitApproved = (): void => {
+      // The user's explicit choice approves THIS resubmission; without the
+      // bypass, requestSubmit() would re-enter onSubmit, re-detect the
+      // restored raw value, and loop the dialog forever.
+      approvedSendForms.add(form);
+      try {
+        if (typeof form.requestSubmit === "function") {
+          form.requestSubmit();
+        } else {
+          form.submit();
+        }
+      } catch {
+        // ignore
+      } finally {
+        queueMicrotask(() => approvedSendForms.delete(form));
+      }
+    };
+
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a form submission must not pass silently:
     // intercept and disclose, offering an explicit proceed-anyway or unlock.
+    // Same for a typed value in a turned-off category — unchecked, and a GET
+    // form would leak it into the URL, so disclosure fires before navigation.
     const priorityLocked = priorityUnchecked();
-    if (foundMatches.length === 0 && !priorityLocked) return;
+    if (foundMatches.length === 0 && disabledFound.length === 0 && !priorityLocked) return;
+    if (foundMatches.length === 0 && disabledFound.length > 0) {
+      e.preventDefault();
+      stopEventPropagation(e);
+      quarantineSensitiveFields();
+      showCategoryOffDialog(
+        culpritElement ?? form,
+        disabledFound,
+        () => {
+          for (const field of sensitiveFields) {
+            autofillTracker.markInspected(field.input, field.value);
+            replaceElementText(field.input, field.value, { focus: false });
+          }
+          resubmitApproved();
+        },
+        { fieldsCleared: true }
+      );
+      return;
+    }
     if (foundMatches.length === 0 && priorityLocked) {
       e.preventDefault();
       if (typeof e.stopImmediatePropagation === "function") {
@@ -2972,27 +3147,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // the fields now (held only in this closure), so a programmatic
     // form.submit() or page read during the dialog cannot leak them. The
     // lone-login-email field is not in sensitiveFields and stays intact.
-    for (const field of sensitiveFields) {
-      autofillTracker.markInspected(field.input, "");
-      replaceElementText(field.input, "", { focus: false });
-    }
-    const resubmitApproved = (): void => {
-      // The user's explicit choice approves THIS resubmission; without the
-      // bypass, requestSubmit() would re-enter onSubmit, re-detect the
-      // restored raw value, and loop the dialog forever.
-      approvedSendForms.add(form);
-      try {
-        if (typeof form.requestSubmit === "function") {
-          form.requestSubmit();
-        } else {
-          form.submit();
-        }
-      } catch {
-        // ignore
-      } finally {
-        queueMicrotask(() => approvedSendForms.delete(form));
-      }
-    };
+    quarantineSensitiveFields();
+    const allFoundMatches = [...foundMatches, ...disabledFound];
+    const mixedNote = categoryOffMixedNote(disabledFound);
 
     if (isPolicyBlocked || isComplianceBlocked) {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
@@ -3011,9 +3168,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         }).catch(() => {});
       }
       try {
-        openDialog(culpritElement ?? form, foundMatches, {
+        openDialog(culpritElement ?? form, allFoundMatches, {
           title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-          subtitle: `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits form submission containing ${policyEval.matchedCategories.join(", ")} on this site. Sensitive fields were cleared.`,
+          subtitle:
+            `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits form submission containing ${policyEval.matchedCategories.join(", ")} on this site. Sensitive fields were cleared.` +
+            mixedNote,
           policyBlocked: true,
           onSanitize: () => {},
           onCancel: () => {},
@@ -3049,14 +3208,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     try {
-      openDialog(culpritElement ?? form, foundMatches, {
+      openDialog(culpritElement ?? form, allFoundMatches, {
         title: "GovernWorld Form Shield",
         subtitle:
           (isRedactOnly
             ? `Policy "${policyEval.matchedPolicy?.name}" enforces sanitization of ${policyEval.matchedCategories.join(", ")}.`
             : isWarnOnly
-            ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data in form.`
-            : `${foundMatches.length} sensitive item${foundMatches.length === 1 ? "" : "s"} detected before form submission.`) +
+              ? `Policy notice: "${policyEval.matchedPolicy?.name}" flagged sensitive data in form.`
+              : `${allFoundMatches.length} sensitive item${allFoundMatches.length === 1 ? "" : "s"} detected before form submission.`) +
+          mixedNote +
           " Sensitive fields were cleared until you choose.",
         sanitizeLabel: "Sanitize & Submit",
         rawLabel: "Submit Unchanged",

@@ -29,6 +29,7 @@ import {
   type FontSizeScale,
   type SessionTimeoutOption,
   DEFAULT_NOTIFICATION_PREFS,
+  downgradeCoverageForReducedChecking,
   isNotificationPrivacyMode,
   type NotificationPreferences,
 } from "../shared/settings.js";
@@ -876,6 +877,32 @@ export function applyAccessibilitySettings(settings: Settings): void {
   }
 }
 
+/**
+ * After a category/threshold change, immediately re-judge the displayed scan
+ * verdict against the new settings: a stored Full/Clean must downgrade to
+ * Partial with the unchecked categories named, without a rescan. The worker
+ * does the same in buildPopupState and pushes fresh state; this keeps the
+ * open popup honest in the same tick as the toggle.
+ */
+export function refreshCoverageAfterSettingsChange(settings: {
+  enabledCategories: FindingCategory[];
+  confidenceThresholds?: Record<FindingCategory, number>;
+}): void {
+  if (!lastState || !lastState.scanned) return;
+  const coverage = downgradeCoverageForReducedChecking(
+    lastState.coverageStatus,
+    lastState.coverageWarnings,
+    settings
+  );
+  lastState = {
+    ...lastState,
+    coverageStatus: coverage.coverageStatus,
+    coverageWarnings: coverage.coverageWarnings,
+  };
+  renderCoverage(lastState);
+  void refreshReviewTelemetry(lastState);
+}
+
 export async function renderCategories(settings: {
   enabledCategories: FindingCategory[];
   lockedCategories?: FindingCategory[];
@@ -923,6 +950,7 @@ export async function renderCategories(settings: {
       for (const mandated of (await loadEnterprisePolicy()).enforcedCategories) set.add(mandated);
       const next = ALL_CATEGORIES.filter((c) => set.has(c));
       await saveSettings({ ...current, enabledCategories: next });
+      refreshCoverageAfterSettingsChange({ ...current, enabledCategories: next });
       await renderCategories({ enabledCategories: next, language: current.language });
       if (priorPreset !== "custom") {
         await recordAudit({
@@ -989,6 +1017,7 @@ export async function applyPreset(presetId: PresetId): Promise<void> {
   const enforced = (await loadEnterprisePolicy()).enforcedCategories;
   const merged = ALL_CATEGORIES.filter((c) => categories.includes(c) || enforced.includes(c));
   await saveSettings({ ...current, enabledCategories: merged });
+  refreshCoverageAfterSettingsChange({ ...current, enabledCategories: merged });
   await renderCategories({ enabledCategories: merged, language: current.language });
   if (previousPreset !== presetId) {
     await recordAudit({
@@ -1007,6 +1036,7 @@ export async function applyCategoryFilter(categories: FindingCategory[]): Promis
   const enforced = (await loadEnterprisePolicy()).enforcedCategories;
   const merged = ALL_CATEGORIES.filter((c) => valid.includes(c) || enforced.includes(c));
   await saveSettings({ ...current, enabledCategories: merged });
+  refreshCoverageAfterSettingsChange({ ...current, enabledCategories: merged });
   await renderCategories({ enabledCategories: merged, language: current.language });
 }
 
@@ -1822,7 +1852,11 @@ async function renderTabScanStatus(state: PopupState): Promise<void> {
   }
 }
 
-function renderState(state: PopupState): void {
+export function renderState(state: PopupState): void {
+  // Keep the displayed verdict reachable for refreshCoverageAfterSettingsChange
+  // (a category toggle re-judges it without a rescan). Unscanned placeholder
+  // states do not replace a real session.
+  if (state.scanned) lastState = state;
   const status = document.getElementById("status") as HTMLParagraphElement | null;
   const scanBtn = document.getElementById("scan-btn") as HTMLButtonElement | null;
   const resultsSection = document.getElementById("results-section") as HTMLElement | null;
@@ -2054,7 +2088,13 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   }
   const compactCovEl = document.getElementById("protection-compact-coverage");
   if (compactCovEl && stateToUse) {
-    if (stateToUse.frameCoverage && !stateToUse.frameCoverage.complete) {
+    // Reduced checking (category off / threshold raised) outranks the frame
+    // summary: "All frames scanned" must never read as a full-coverage
+    // verdict while a class of data was not checked.
+    const categoryOff = stateToUse.coverageWarnings?.some((w) => w.cause === "category_off");
+    if (categoryOff || stateToUse.coverageStatus === "PARTIALLY_SCANNED") {
+      compactCovEl.textContent = "Coverage: Partial — see Details";
+    } else if (stateToUse.frameCoverage && !stateToUse.frameCoverage.complete) {
       compactCovEl.textContent = stateToUse.frameCoverage.summaryLine;
     } else if (stateToUse.frameCoverage && stateToUse.frameCoverage.framesFound > 0) {
       compactCovEl.textContent = stateToUse.frameCoverage.summaryLine;
@@ -2063,13 +2103,11 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
       compactCovEl.textContent =
         covStatus === "FULLY_SCANNED"
           ? "Coverage: Full"
-          : covStatus === "PARTIALLY_SCANNED"
-            ? "Coverage: Partial — see Details"
-            : covStatus === "NO_SENSITIVE_DATA_DETECTED"
-              ? "Coverage: Clean"
-              : stateToUse.scanned
-                ? "Coverage: Scanned"
-                : "Coverage: Ready";
+          : covStatus === "NO_SENSITIVE_DATA_DETECTED"
+            ? "Coverage: Clean"
+            : stateToUse.scanned
+              ? "Coverage: Scanned"
+              : "Coverage: Ready";
     }
   }
   const exceptedNoteEl = document.getElementById("excepted-count-note");
@@ -2302,6 +2340,11 @@ function coverageVerdict(state: PopupState): { text: string; tone: CoverageTone 
   // any status: findings past the character cap were never looked for, so no
   // worker verdict can make a truncated scan read as clean.
   if (state.truncated) {
+    return { text: t(currentLang, "coverage_status_partial"), tone: "warn" };
+  }
+  // Defense in depth: a category_off warning means checking was reduced, so
+  // the verdict is Partial even if a stale Full/Clean status slipped through.
+  if (state.coverageWarnings?.some((w) => w.cause === "category_off")) {
     return { text: t(currentLang, "coverage_status_partial"), tone: "warn" };
   }
 
@@ -5229,6 +5272,7 @@ export async function initPopup(): Promise<void> {
     const current = await loadSettings();
     const updatedThresholds = { ...(current.confidenceThresholds ?? {}), [cat]: val } as Record<FindingCategory, number>;
     await saveSettings({ ...current, confidenceThresholds: updatedThresholds });
+    refreshCoverageAfterSettingsChange({ ...current, confidenceThresholds: updatedThresholds });
   });
 
   thresholdApplyAllBtn?.addEventListener("click", async () => {
@@ -5241,6 +5285,7 @@ export async function initPopup(): Promise<void> {
       updatedThresholds[cat] = val;
     }
     await saveSettings({ ...current, confidenceThresholds: updatedThresholds });
+    refreshCoverageAfterSettingsChange({ ...current, confidenceThresholds: updatedThresholds });
   });
 
   const maxVisibleCharsInput = document.getElementById("max-visible-chars-input") as HTMLInputElement | null;
