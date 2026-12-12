@@ -31,8 +31,9 @@ import { createManualRedaction } from "./manualRedaction.js";
 import type { OverlayController } from "./overlay.js";
 import { initPasteGuard } from "./pasteGuard.js";
 import { showToast } from "./toast.js";
-import { validateMessage, DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudget } from "../shared/messages.js";
-import { isMedicalEntityType, type Finding, type FindingCategory, type IncompleteWindowInfo, type Rect, type WorkerMessage } from "../shared/types.js";
+import { validateContentMessage } from "./messageValidation.js";
+import { DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudget } from "../shared/messageValidationCore.js";
+import { isMedicalEntityType, type Finding, type FindingCategory, type IncompleteWindowInfo, type Rect } from "../shared/types.js";
 import { ALL_CATEGORIES, coverageIsReduced, normalizeSettings, SETTINGS_KEY } from "../shared/settings.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
 import { createScanId, mergeFindings } from "../shared/scanOrchestrator.js";
@@ -1893,12 +1894,12 @@ if (g.__gwRedactionContentLoaded !== true) {
       return true;
     }
 
-    const validation = validateMessage(raw);
+    const validation = validateContentMessage(raw);
     if (!validation.ok) {
       sendResponse({ ok: false, error: validation.error });
       return;
     }
-    const msg = validation.message as WorkerMessage;
+    const msg = validation.message;
 
     void (async () => {
       try {
