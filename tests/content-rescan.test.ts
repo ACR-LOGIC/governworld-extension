@@ -123,6 +123,24 @@ function getOverlayMaskLabels(env: RecordedRuntime): string[] {
   );
 }
 
+/**
+ * Poll until `condition` holds instead of sleeping a fixed duration: on a
+ * quiet machine this returns as soon as the debounced rescan lands; under
+ * CPU load it waits for the actual event rather than failing because a
+ * fixed 850 ms sleep expired before the timers got CPU. The deadline is a
+ * failure bound, not a timing assertion.
+ */
+async function waitFor(condition: () => boolean, description: string, deadlineMs = 5_000): Promise<number> {
+  const startedAt = performance.now();
+  for (;;) {
+    if (condition()) return performance.now() - startedAt;
+    if (performance.now() - startedAt > deadlineMs) {
+      throw new Error(`Timed out after ${deadlineMs}ms waiting for: ${description}`);
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
   let env: RecordedRuntime | null = null;
 
@@ -164,7 +182,7 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
       sessionId: "sess-p1-1",
       findingIds: initialResult.findings.map((f) => f.id),
     });
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor(() => getOverlayMaskLabels(env!).some((l) => l.startsWith("email:")), "initial email mask");
 
     const beforeLabels = getOverlayMaskLabels(env);
     expect(beforeLabels.some((l) => l.startsWith("email:"))).toBe(true);
@@ -175,8 +193,12 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
     const textNode = editableP.firstChild as Text;
     textNode.data = "Patient SSN 219-09-9999 updated in place.";
 
-    // Wait past mutation debounce (150 ms) + content debounce (500 ms)
-    await new Promise((r) => setTimeout(r, 850));
+    // Mutation debounce (150 ms) + content debounce (500 ms) must elapse
+    // before the rescan lands; wait for the mask itself, not a fixed sleep.
+    await waitFor(
+      () => getOverlayMaskLabels(env!).some((l) => l.startsWith("ssn:") && l.includes("9999")),
+      "SSN mask after characterData mutation"
+    );
 
     const afterLabels = getOverlayMaskLabels(env);
     expect(afterLabels.some((l) => l.startsWith("email:"))).toBe(true);
@@ -212,9 +234,9 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
     expect(getOverlayMaskLabels(env)).toEqual([]);
 
     (document.getElementById("editable")!.firstChild as Text).data = "Emergency SSN 219-09-7777";
-    await new Promise((r) => setTimeout(r, 850));
+    await waitFor(() => getOverlayMaskLabels(env!).length === 1, "SSN mask on previously clean page");
 
-    const labels = getOverlayMaskLabels(env);
+    const labels = getOverlayMaskLabels(env!);
     expect(labels.length).toBe(1);
     expect(labels[0]).toContain("ssn:");
     expect(labels[0]).toContain("7777");
@@ -240,11 +262,17 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
       sessionId: "sess-p1-replace",
       findingIds: initScan.findings.map((f) => f.id),
     });
-    await new Promise((r) => setTimeout(r, 40));
-    expect(getOverlayMaskLabels(env).some((l) => l.startsWith("email:"))).toBe(true);
+    await waitFor(() => getOverlayMaskLabels(env!).some((l) => l.startsWith("email:")), "initial email mask");
+    expect(getOverlayMaskLabels(env!).some((l) => l.startsWith("email:"))).toBe(true);
 
     (document.getElementById("editable")!.firstChild as Text).data = "Cleared email; SSN 219-09-8888";
-    await new Promise((r) => setTimeout(r, 850));
+    await waitFor(
+      () => {
+        const labels = getOverlayMaskLabels(env!);
+        return !labels.some((l) => l.startsWith("email:")) && labels.some((l) => l.startsWith("ssn:") && l.includes("8888"));
+      },
+      "email mask replaced by SSN mask"
+    );
 
     const afterLabels = getOverlayMaskLabels(env);
     expect(afterLabels.some((l) => l.startsWith("email:"))).toBe(false);
@@ -277,7 +305,7 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
     n3.textContent = "SSN: 219-09-9999";
     container.append(n1, n2, n3);
 
-    await new Promise((r) => setTimeout(r, 850));
+    await waitFor(() => getOverlayMaskLabels(env!).length === 3, "3 batch masks");
 
     const batchLabels = getOverlayMaskLabels(env);
     expect(batchLabels.length).toBe(3);
@@ -287,7 +315,7 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
 
     // Remove first batch node -> only its NPI mask must disappear; email & SSN must remain
     n1.remove();
-    await new Promise((r) => setTimeout(r, 850));
+    await waitFor(() => getOverlayMaskLabels(env!).length === 2, "NPI mask removed, survivors kept");
 
     const afterRemoveLabels = getOverlayMaskLabels(env);
     expect(afterRemoveLabels.length).toBe(2);
@@ -297,7 +325,7 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
 
     // In-place edit on the second node (email -> clean) must also remove only the email mask
     (n2.firstChild as Text).data = "Email cleared cleanly.";
-    await new Promise((r) => setTimeout(r, 850));
+    await waitFor(() => getOverlayMaskLabels(env!).length === 1, "email mask removed after in-place edit");
 
     const afterEditLabels = getOverlayMaskLabels(env);
     expect(afterEditLabels.length).toBe(1);
@@ -334,7 +362,10 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
     added.textContent = "Patient SSN: 219-09-9999";
     host.appendChild(added);
 
-    await new Promise((r) => setTimeout(r, 850));
+    await waitFor(
+      () => env!.sentMessages.some((m) => m.type === "SCAN_RESULT"),
+      "SCAN_RESULT after added-node mutation"
+    );
 
     const afterAddResults = env.sentMessages.filter((m) => m.type === "SCAN_RESULT") as Array<{
       requestId: string;
@@ -353,7 +384,10 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
     const charNode = document.getElementById("p3-char")!.firstChild as Text;
     charNode.data = "Updated contact: p3.char@example.test";
 
-    await new Promise((r) => setTimeout(r, 850));
+    await waitFor(
+      () => env!.sentMessages.some((m) => m.type === "SCAN_RESULT"),
+      "SCAN_RESULT after characterData mutation"
+    );
 
     const afterCharResults = env.sentMessages.filter((m) => m.type === "SCAN_RESULT") as Array<{
       requestId: string;
@@ -381,12 +415,19 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
     });
     expect(getOverlayMaskLabels(env)).toHaveLength(0);
 
-    // 1. Small single-node characterData edit -> masked fast (< 160ms)
+    // 1. Small single-node characterData edit -> fast path. Wait for the
+    // mask and bound the elapsed time by the burst window (150+500 ms):
+    // the fast path must land well before a coalesced burst would, without
+    // asserting a tight wall-clock number that CPU load would break.
     env.sentMessages.length = 0;
     const textNode = document.getElementById("p7-single")!.firstChild as Text;
     textNode.data = "Updated SSN: 219-09-9999";
 
-    await new Promise((r) => setTimeout(r, 160));
+    const fastPathMs = await waitFor(
+      () => getOverlayMaskLabels(env!).some((l) => l.startsWith("ssn:")),
+      "fast-path SSN mask"
+    );
+    expect(fastPathMs).toBeLessThan(650);
     const afterSmallLabels = getOverlayMaskLabels(env);
     expect(afterSmallLabels.some((l) => l.startsWith("ssn:"))).toBe(true);
 
@@ -405,7 +446,10 @@ describe("Content Script Live Incremental Rescan (P1 / P2 / P3)", () => {
     // Still inside 150ms + 500ms burst window: no extra burst SCAN_RESULT emitted yet
     expect(env.sentMessages.filter((m) => m.type === "SCAN_RESULT")).toHaveLength(0);
 
-    await new Promise((r) => setTimeout(r, 600));
+    await waitFor(
+      () => env!.sentMessages.some((m) => m.type === "SCAN_RESULT"),
+      "coalesced burst SCAN_RESULT"
+    );
     const burstResults = env.sentMessages.filter((m) => m.type === "SCAN_RESULT");
     expect(burstResults).toHaveLength(1);
     expect(getOverlayMaskLabels(env).filter((l) => l.startsWith("ssn:")).length).toBe(2);

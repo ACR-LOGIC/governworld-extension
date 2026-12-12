@@ -7,6 +7,10 @@
  * this module is test-only fixture/logic, not part of the extension bundle.
  */
 
+/** Default Resend fetch timeout. Injectable per call for tests only;
+ * production callers omit it and get exactly this value. */
+export const EMAIL_FETCH_TIMEOUT_MS = 10_000;
+
 export function isEmailDeliveryConfigured(): boolean {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.GW_GRANT_EMAIL_FROM?.trim();
@@ -19,6 +23,7 @@ export async function sendAdminGrantEmail(params: {
   username: string;
   tempPassword: string;
   expiresAt: string;
+  timeoutMs?: number;
 }): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.GW_GRANT_EMAIL_FROM?.trim();
@@ -44,7 +49,7 @@ export async function sendAdminGrantEmail(params: {
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(params.timeoutMs ?? EMAIL_FETCH_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -80,6 +85,7 @@ export async function sendPairingTokenEmail(params: {
   organisationName: string;
   code: string;
   expiresAt: string;
+  timeoutMs?: number;
 }): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.GW_GRANT_EMAIL_FROM?.trim();
@@ -105,7 +111,7 @@ export async function sendPairingTokenEmail(params: {
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(params.timeoutMs ?? EMAIL_FETCH_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
