@@ -1,6 +1,13 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { isRecord, type OwningBackend, type SupabasePairingState } from "./types.js";
-import type { FindingCategory, ScanMode, RedactionStyle, ClinicMode } from "./types.js";
+import type {
+  CoverageWarning,
+  FindingCategory,
+  ScanCoverageStatus,
+  ScanMode,
+  RedactionStyle,
+  ClinicMode,
+} from "./types.js";
 import type { LanguageCode } from "./i18n.js";
 import { normalizeOcrLanguageSelection } from "./ocrLanguages.js";
 export type { FindingCategory, ScanMode, RedactionStyle, ClinicMode, LanguageCode, OwningBackend };
@@ -856,4 +863,45 @@ export function coverageIsReduced(settings: CoverageReductionSettings): Coverage
     disabledCategories,
     raisedThresholds,
   };
+}
+
+/**
+ * Re-judge a stored scan verdict against the CURRENT settings.
+ *
+ * A scan run while every category was on stores FULLY_SCANNED /
+ * NO_SENSITIVE_DATA_DETECTED. If the user then disables a category or raises
+ * a threshold, replaying that stored verdict verbatim claims Full coverage
+ * while a whole class of data is no longer checked. Downgrade to
+ * PARTIALLY_SCANNED and name the unchecked categories in a category_off
+ * warning, without needing a rescan. A verdict that is already partial (or
+ * worse) keeps its status; the warning is refreshed so it names the
+ * categories unchecked under the current settings. When checking is not
+ * reduced the stored verdict and warnings pass through unchanged — a scan
+ * that ran with a category off stays Partial even after re-enabling, because
+ * that scan really did not check it.
+ */
+export function downgradeCoverageForReducedChecking(
+  coverageStatus: ScanCoverageStatus | undefined,
+  coverageWarnings: CoverageWarning[] | undefined,
+  settings: CoverageReductionSettings
+): { coverageStatus: ScanCoverageStatus | undefined; coverageWarnings: CoverageWarning[] | undefined } {
+  const reduction = coverageIsReduced(settings);
+  if (!reduction.reduced || coverageStatus === undefined) {
+    return { coverageStatus, coverageWarnings };
+  }
+  const detail = [...reduction.disabledCategories, ...reduction.raisedThresholds].join(", ");
+  const others = (coverageWarnings ?? []).filter((w) => w.cause !== "category_off");
+  const warnings: CoverageWarning[] = [
+    ...others,
+    {
+      cause: "category_off",
+      count: reduction.disabledCategories.length + reduction.raisedThresholds.length,
+      detail: detail.slice(0, 512),
+    },
+  ];
+  const downgraded =
+    coverageStatus === "FULLY_SCANNED" || coverageStatus === "NO_SENSITIVE_DATA_DETECTED"
+      ? "PARTIALLY_SCANNED"
+      : coverageStatus;
+  return { coverageStatus: downgraded, coverageWarnings: warnings };
 }

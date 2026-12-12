@@ -205,12 +205,17 @@ function normalizeIncompleteWindows(value: unknown): IncompleteWindowInfo[] | un
   return out.length > 0 ? out : undefined;
 }
 
+// Must list every CoverageWarningCause (src/shared/types.ts). Omitting
+// "category_off" here silently stripped the named reduced-checking warning
+// at SCAN_RESULT and POPUP_STATE, so the popup could show Partial (or worse,
+// a replayed Full) with no explanation of which categories were not checked.
 const COVERAGE_WARNING_CAUSES = new Set<string>([
   "incomplete_window",
   "truncated",
   "cross_origin_iframe",
   "closed_shadow_root",
   "canvas_only",
+  "category_off",
 ]);
 
 function normalizeCoverageWarnings(value: unknown): import("./types.js").CoverageWarning[] | undefined {
@@ -221,11 +226,15 @@ function normalizeCoverageWarnings(value: unknown): import("./types.js").Coverag
     if (!isRecord(entry)) continue;
     if (typeof entry.cause !== "string" || !COVERAGE_WARNING_CAUSES.has(entry.cause)) continue;
     if (typeof entry.count !== "number" || !Number.isSafeInteger(entry.count) || entry.count < 1) continue;
-    if (entry.detail !== undefined && (typeof entry.detail !== "string" || entry.detail.length > 512)) continue;
+    if (entry.detail !== undefined && typeof entry.detail !== "string") continue;
     out.push({
       cause: entry.cause as import("./types.js").CoverageWarningCause,
       count: entry.count,
-      ...(typeof entry.detail === "string" && entry.detail.length > 0 ? { detail: entry.detail } : {}),
+      // Truncate an over-long detail instead of dropping the whole warning:
+      // losing the warning entirely would hide reduced coverage.
+      ...(typeof entry.detail === "string" && entry.detail.length > 0
+        ? { detail: entry.detail.slice(0, 512) }
+        : {}),
     });
   }
   return out.length > 0 ? out : undefined;

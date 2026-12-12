@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { validateMessage, chunkFindingsByByteBudget, DEFAULT_FINDINGS_CHUNK_BYTES, type ImageCandidate } from "../shared/messages.js";
-import { loadSettings, saveSettings, isCloudAllowed, isAllowedGatewayOrigin, meetsThreshold } from "../shared/settings.js";
+import { loadSettings, saveSettings, isCloudAllowed, isAllowedGatewayOrigin, meetsThreshold, downgradeCoverageForReducedChecking } from "../shared/settings.js";
 import { recordAudit, exportSignedAuditLog, handlePopupRecordAudit } from "./auditService.js";
 import type { Settings } from "../shared/settings.js";
 import { MAX_MESSAGE_BYTES, type DocKind, type PopupState, type ScanMode, type WorkerMessage, type ExtensionMessage, type Finding, type FindingCategory, type PopupFromWorker, type Rect, type RedactionOptions, type ScanSettingsMessage, type ScanCoverageStatus, type IncompleteWindowInfo } from "../shared/types.js";
@@ -1221,6 +1221,15 @@ function buildPopupState(
 ): PopupState {
   const incompleteWindows = session?.stats.incompleteWindows;
   const hasIncompleteWindows = Boolean(incompleteWindows && incompleteWindows.length > 0);
+  // Never replay a stored Full/Clean verdict after the user disables a
+  // category or raises a threshold: re-judge it against current settings so
+  // the popup shows Partial with the unchecked categories named, no rescan
+  // required.
+  const coverage = downgradeCoverageForReducedChecking(
+    hasIncompleteWindows ? "PARTIALLY_SCANNED" : session?.stats.coverageStatus,
+    session?.stats.coverageWarnings,
+    settings
+  );
   return {
     mode: settings.mode,
     operatingMode: currentOperatingMode,
@@ -1240,13 +1249,13 @@ function buildPopupState(
     // Carried so the coverage panel reports the real outcome. Without these the
     // panel's five tick marks are static markup asserting a clean bill of
     // health the scan never gave.
-    coverageStatus: hasIncompleteWindows ? "PARTIALLY_SCANNED" : session?.stats.coverageStatus,
+    coverageStatus: coverage.coverageStatus,
     deferredMediaCount: session?.stats.deferredMediaCount,
     ...(session?.stats.windowsScanned !== undefined ? { windowsScanned: session.stats.windowsScanned } : {}),
     ...(session?.stats.windowsTotal !== undefined ? { windowsTotal: session.stats.windowsTotal } : {}),
     ...(hasIncompleteWindows ? { incompleteWindows } : {}),
-    ...(session?.stats.coverageWarnings && session.stats.coverageWarnings.length > 0
-      ? { coverageWarnings: session.stats.coverageWarnings }
+    ...(coverage.coverageWarnings && coverage.coverageWarnings.length > 0
+      ? { coverageWarnings: coverage.coverageWarnings }
       : {}),
     ...(session?.stats.frameCoverage ? { frameCoverage: session.stats.frameCoverage } : {}),
     ...(session?.stats.skippedProfiles && session.stats.skippedProfiles.length > 0
@@ -3685,6 +3694,24 @@ if (chrome.storage?.onChanged) {
     if (area === "local" && changes.settings) {
       void syncContextMenus();
       void syncSiteProtection();
+      // A category/threshold change re-judges the stored coverage verdict
+      // (buildPopupState downgrades Full/Clean to Partial + category_off).
+      // Push the fresh state so an open popup/sidepanel stops claiming Full
+      // immediately, without waiting for a rescan or reopen.
+      const before = changes.settings.oldValue as Partial<Settings> | undefined;
+      const after = changes.settings.newValue as Partial<Settings> | undefined;
+      if (
+        JSON.stringify(before?.enabledCategories) !== JSON.stringify(after?.enabledCategories) ||
+        JSON.stringify(before?.confidenceThresholds) !== JSON.stringify(after?.confidenceThresholds)
+      ) {
+        void (async () => {
+          notifyPopup({
+            type: "POPUP_STATE",
+            requestId: "settings-coverage-updated",
+            state: await stateForActiveTab(),
+          });
+        })().catch(() => undefined);
+      }
     } else if (area === "managed") {
       void syncSiteProtection();
     }
