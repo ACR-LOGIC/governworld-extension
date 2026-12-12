@@ -28,7 +28,8 @@ import {
 } from "./detectors/medicalDictionary.js";
 import { createOverlay } from "./overlay.js";
 import { createManualRedaction } from "./manualRedaction.js";
-import type { OverlayController } from "./overlay.js";
+import type { OverlayController, OverlayRect } from "./overlay.js";
+import { coalesceMaskRects, maskUnitBounds } from "../shared/maskUnits.js";
 import { initPasteGuard } from "./pasteGuard.js";
 import { showToast } from "./toast.js";
 import { validateContentMessage } from "./messageValidation.js";
@@ -355,6 +356,44 @@ if (g.__gwRedactionContentLoaded !== true) {
   }
 
   /**
+   * Locate a table-cell value in the combined scan text, whitespace-
+   * flexibly: a roster name split across inline elements
+   * (`<span>Maria</span> <span>Garcia</span>`) is "Maria Garcia" in the
+   * cell but "Maria / Garcia" across canonical segments, so an exact
+   * indexOf missed it and the header-table name went unmasked. Words
+   * must match in order with only whitespace between them, inside this
+   * cell's own segment span — "Maria X Garcia" or a match reaching into
+   * a neighbouring cell never counts.
+   */
+  function findCellValueSpan(
+    cell: HTMLTableCellElement,
+    value: string
+  ): { start: number; end: number } | null {
+    let spanStart = Infinity;
+    let spanEnd = -Infinity;
+    for (let i = 0; i < segments.length; i++) {
+      // eslint-disable-next-line security/detect-object-injection
+      const node = nodeIds.get(segments[i].nodeId);
+      if (!node || !cell.contains(node)) continue;
+      // eslint-disable-next-line security/detect-object-injection
+      spanStart = Math.min(spanStart, segmentStarts[i]);
+      // eslint-disable-next-line security/detect-object-injection
+      spanEnd = Math.max(spanEnd, segmentStarts[i] + segments[i].text.length);
+    }
+    if (!Number.isFinite(spanStart) || spanEnd <= spanStart) return null;
+    const words = value.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return null;
+    const pattern = words
+      .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("\\s+");
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    const re = new RegExp(`(?<![\\p{L}\\p{M}\\d])${pattern}(?![\\p{L}\\p{M}\\d])`, "iu");
+    const m = re.exec(combined.slice(spanStart, spanEnd));
+    if (!m) return null;
+    return { start: spanStart + m.index, end: spanStart + m.index + m[0].length };
+  }
+
+  /**
    * Layer bare names, custom profiles/watchlists, Priority Items and medical
    * terms over the base detector matches for one text slice (page window,
    * same-origin frame text, or a mutation-rescan delta), in slice-local
@@ -504,6 +543,39 @@ if (g.__gwRedactionContentLoaded !== true) {
     });
   }
 
+  /**
+   * One overlay item per selected finding (Item 3 parity): same-line
+   * segment rects coalesce to their union box, a wrapped occurrence
+   * keeps one sub-rect per line inside the single grouped unit, so the
+   * black boxes on the page count the same as protected findings and
+   * deselecting a finding removes exactly its unit — no orphan rects.
+   */
+  function maskUnitItem(
+    rects: Rect[],
+    padding: number,
+    label: string,
+    placeholder: string | undefined,
+    findingId?: string
+  ): OverlayRect | null {
+    const padded = rects.map((r) => ({
+      x: r.x - padding,
+      y: r.y - padding,
+      width: r.width + padding * 2,
+      height: r.height + padding * 2,
+    }));
+    const coalesced = coalesceMaskRects(padded);
+    const bounds = maskUnitBounds(coalesced);
+    if (!bounds) return null;
+    return {
+      kind: "mask",
+      label,
+      ...(placeholder ? { placeholder } : {}),
+      ...(findingId ? { findingId } : {}),
+      ...bounds,
+      ...(coalesced.length > 1 ? { subRects: coalesced } : {}),
+    };
+  }
+
   function getOverlayItems(
     padding: number,
     // Scan completion only: buildFindings computed every finding's rects in
@@ -515,8 +587,8 @@ if (g.__gwRedactionContentLoaded !== true) {
     // was the other ~10.7s). Scroll/resize/selection recalculations keep
     // the default fresh-rect behaviour.
     reuseCurrentRects = false
-  ): Array<{ kind: "highlight" | "mask"; label: string; placeholder?: string; x: number; y: number; width: number; height: number }> {
-    const items: Array<{ kind: "highlight" | "mask"; label: string; placeholder?: string; x: number; y: number; width: number; height: number }> = [];
+  ): OverlayRect[] {
+    const items: OverlayRect[] = [];
     for (const finding of findings) {
       if (!finding.selected) continue;
       if (finding.source !== "attr" && finding.nodeId && finding.nodeId !== "svg" && !finding.nodeId.startsWith("media")) {
@@ -535,27 +607,14 @@ if (g.__gwRedactionContentLoaded !== true) {
           finding.rects = r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [];
         }
       }
-      for (const r of finding.rects) {
-        if (
-          !Number.isFinite(r.x) ||
-          !Number.isFinite(r.y) ||
-          !Number.isFinite(r.width) ||
-          !Number.isFinite(r.height) ||
-          r.width <= 0 ||
-          r.height <= 0
-        ) {
-          continue;
-        }
-        items.push({
-          kind: "mask",
-          label: `${finding.entityType ?? finding.category}: ${finding.preview}`,
-          ...(placeholdersEnabled ? { placeholder: placeholderLabelFor(finding.category) } : {}),
-          x: r.x - padding,
-          y: r.y - padding,
-          width: r.width + padding * 2,
-          height: r.height + padding * 2,
-        });
-      }
+      const unit = maskUnitItem(
+        finding.rects,
+        padding,
+        `${finding.entityType ?? finding.category}: ${finding.preview}`,
+        placeholdersEnabled ? placeholderLabelFor(finding.category) : undefined,
+        finding.id
+      );
+      if (unit) items.push(unit);
     }
     // Manual covers: labelled as manual, appended after scan masks, and
     // deliberately absent from findings/counts/truth states.
@@ -569,18 +628,13 @@ if (g.__gwRedactionContentLoaded !== true) {
       } catch {
         continue;
       }
-      for (const r of Array.from(fresh)) {
-        if (r.width <= 0 || r.height <= 0) continue;
-        items.push({
-          kind: "mask",
-          label: msr.label,
-          ...(msr.placeholder ? { placeholder: msr.placeholder } : {}),
-          x: r.x - padding,
-          y: r.y - padding,
-          width: r.width + padding * 2,
-          height: r.height + padding * 2,
-        });
-      }
+      const unit = maskUnitItem(
+        Array.from(fresh).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })),
+        padding,
+        msr.label,
+        msr.placeholder
+      );
+      if (unit) items.push(unit);
     }
     return items;
   }
@@ -868,17 +922,10 @@ if (g.__gwRedactionContentLoaded !== true) {
       // next cell in the same row OR the cell directly below a header/label cell.
       const tableHits = detectTableLabeledNames(document);
       for (const hit of tableHits) {
-        // Find the canonical segment belonging to this table cell
-        for (let sIdx = 0; sIdx < segments.length; sIdx++) {
-          // eslint-disable-next-line security/detect-object-injection
-          const seg = segments[sIdx];
-          const node = nodeIds.get(seg.nodeId);
-          if (!node || !hit.cell.contains(node)) continue;
-          const idxInSeg = seg.text.indexOf(hit.value);
-          if (idxInSeg < 0) continue;
-          // eslint-disable-next-line security/detect-object-injection
-          const absStart = segmentStarts[sIdx] + idxInSeg;
-          const absEnd = absStart + hit.value.length;
+        const cellSpan = findCellValueSpan(hit.cell, hit.value);
+        if (cellSpan) {
+          const absStart = cellSpan.start;
+          const absEnd = cellSpan.end;
           const overlapping = rawMatches.filter((m) => absStart < m.end && absEnd > m.start);
           // A labelled multi-token table value ("Carlos Torres") replaces a
           // contained single-name match ("Carlos") instead of being rejected
@@ -900,14 +947,13 @@ if (g.__gwRedactionContentLoaded !== true) {
             rawMatches.push({
               category: "possible_name",
               confidence: hit.confidence,
-              value: hit.value,
+              value: combined.slice(absStart, absEnd),
               start: absStart,
               end: absEnd,
               entityType: "patient_name",
               reviewOnly: hit.reviewOnly,
             });
           }
-          break;
         }
       }
     }
@@ -1090,7 +1136,31 @@ if (g.__gwRedactionContentLoaded !== true) {
           leftVisibleReason: "report-only-attribute" as const,
         } satisfies Finding;
       });
-      findings = [...findings, ...attrFindings];
+      // Attr/DOM dedup (Item 3 parity): title="Patient: Elena Torres" on
+      // an element whose visible text already produced a selected,
+      // painted finding for the same value is the same occurrence, not a
+      // second unprotected one — counting it made a fully masked roster
+      // read "unprotected 1". An attr value with no selected DOM finding
+      // is a real exposure (hover text, screen-reader label) and stays.
+      const normalizeValueKey = (v: string): string =>
+        v
+          .normalize("NFKC")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLocaleLowerCase()
+          .replace(/\s+/g, " ")
+          .trim();
+      const coveredValues = new Set<string>();
+      for (const f of findings) {
+        if (!f.selected || f.rects.length === 0) continue;
+        const raw = findingValues.get(f.id);
+        if (raw) coveredValues.add(normalizeValueKey(raw));
+      }
+      const dedupedAttrFindings = attrFindings.filter((f) => {
+        const raw = findingValues.get(f.id);
+        return !raw || !coveredValues.has(normalizeValueKey(raw));
+      });
+      findings = [...findings, ...dedupedAttrFindings];
     } catch {
       // Attribute collection is best-effort reporting; never fail the scan.
       attrScan = null;
@@ -1579,30 +1649,7 @@ if (g.__gwRedactionContentLoaded !== true) {
           end: c.end,
         }));
 
-        const findCellCombinedSpan = (cell: HTMLTableCellElement, value: string): { start: number; end: number } | null => {
-          const cellSegs = segments.filter((seg) => {
-            const node = nodeIds.get(seg.nodeId);
-            return Boolean(node && cell.contains(node));
-          });
-          if (cellSegs.length === 0) return null;
-          for (const seg of cellSegs) {
-            const segSlice = combined.slice(seg.combinedStartOffset, seg.combinedEndOffset);
-            const idx = segSlice.indexOf(value);
-            if (idx >= 0) {
-              const s = seg.combinedStartOffset + idx;
-              return { start: s, end: s + value.length };
-            }
-          }
-          const spanStart = cellSegs[0].combinedStartOffset;
-          const spanEnd = cellSegs[cellSegs.length - 1].combinedEndOffset;
-          const blockSlice = combined.slice(spanStart, spanEnd);
-          const idx = blockSlice.indexOf(value);
-          if (idx >= 0) {
-            const s = spanStart + idx;
-            return { start: s, end: s + value.length };
-          }
-          return null;
-        };
+        const findCellCombinedSpan = findCellValueSpan;
 
         for (const tc of pass.tableCandidates) {
           const span = findCellCombinedSpan(tc.cell, tc.value);

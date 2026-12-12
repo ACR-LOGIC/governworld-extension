@@ -18,6 +18,16 @@ export interface OverlayRect extends Rect {
   label: string;
   /** When set, the mask block renders this label in white on top (e.g. [SSN]). */
   placeholder?: string;
+  /**
+   * Grouped mask unit (Item 3 parity): a wrapped occurrence paints one
+   * sub-rect per line inside ONE overlay element, so visible mask units
+   * equal selected findings instead of counting line fragments. The
+   * item's own x/y/width/height is the union bounds of the sub-rects;
+   * only the sub-rects are painted black, never the gap between lines.
+   */
+  subRects?: Rect[];
+  /** Finding this mask unit belongs to, when it paints a scan finding. */
+  findingId?: string;
 }
 
 export interface OverlayController {
@@ -69,7 +79,23 @@ const OVERLAY_STYLES = `
 .gw-ov-layer[data-blocking="true"] > .gw-ov-rect[data-kind="mask"] {
   pointer-events: auto;
 }
-.gw-ov-rect[data-has-placeholder="true"] {
+.gw-ov-rect.gw-ov-unit {
+  background-color: transparent;
+  border: none;
+  pointer-events: none;
+}
+.gw-ov-sub {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  background-color: ${MASK_COLOR};
+  border: ${MASK_BORDER};
+}
+.gw-ov-layer[data-blocking="true"] .gw-ov-sub {
+  pointer-events: auto;
+}
+.gw-ov-rect[data-has-placeholder="true"],
+.gw-ov-sub[data-has-placeholder="true"] {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -127,6 +153,27 @@ export function createOverlay(
     el.style.height = `${rect.height}px`;
     el.setAttribute("data-kind", rect.kind);
     el.setAttribute("data-label", rect.label);
+    if (rect.findingId) el.setAttribute("data-finding-id", rect.findingId);
+    if (rect.subRects && rect.subRects.length > 1) {
+      // One element per mask unit; sub-rects positioned relative to the
+      // unit bounds so the group moves/removes as a single mask.
+      el.classList.add("gw-ov-unit");
+      rect.subRects.forEach((sub, i) => {
+        const subEl = root.createElement("div");
+        subEl.className = "gw-ov-sub";
+        subEl.style.left = `${sub.x - rect.x}px`;
+        subEl.style.top = `${sub.y - rect.y}px`;
+        subEl.style.width = `${sub.width}px`;
+        subEl.style.height = `${sub.height}px`;
+        if (i === 0 && rect.kind === "mask" && rect.placeholder) {
+          subEl.setAttribute("data-has-placeholder", "true");
+          subEl.style.maxWidth = `${Math.max(sub.width, MAX_PLACEHOLDER_WIDTH)}px`;
+          subEl.textContent = rect.placeholder;
+        }
+        el.appendChild(subEl);
+      });
+      return;
+    }
     if (rect.kind === "mask" && rect.placeholder) {
       el.setAttribute("data-has-placeholder", "true");
       el.style.maxWidth = `${Math.max(rect.width, MAX_PLACEHOLDER_WIDTH)}px`;

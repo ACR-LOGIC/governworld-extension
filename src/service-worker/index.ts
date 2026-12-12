@@ -319,6 +319,31 @@ function pushMaskHistory(state: SessionState, previousIds: string[]): SessionSta
   return { ...state, maskHistory: history.slice(-MAX_MASK_HISTORY) };
 }
 
+/** Finding IDs a scan result says are painted (selected) right now. */
+function selectedFindingIds(findings: readonly Finding[]): string[] {
+  return findings.filter((f) => f.selected).map((f) => f.id);
+}
+
+/**
+ * Mask state to stamp on a scan-result session write (Item 3 undo):
+ * activeMaskIds is seeded from the result's selected findings — masks
+ * paint on scan, so that IS the painted set — and maskHistory carries
+ * over from the same session. Scan-result writes used to set neither,
+ * so the first uncheck-all / single uncheck / Remove All pushed an
+ * empty previous set and Undo restored nothing, and a mutation-rescan
+ * emit wiped the history the user had built. A genuinely new session
+ * (fresh scan, navigation) passes no prior and starts with no history.
+ */
+function seededMaskState(
+  findings: readonly Finding[],
+  prior?: SessionState | null
+): { activeMaskIds: string[]; maskHistory: string[][] } {
+  return {
+    activeMaskIds: selectedFindingIds(findings),
+    maskHistory: prior ? [...(prior.maskHistory ?? [])] : [],
+  };
+}
+
 interface PendingScanEntry {
   requestId: string;
   sessionId: string;
@@ -1461,6 +1486,8 @@ export async function handlePopupScan(
     },
     scannedAt: Date.now(),
     scanning: true,
+    activeMaskIds: [],
+    maskHistory: [],
     ...(selectedProfileIds && selectedProfileIds.length > 0
       ? { selectedProfileIds: [...selectedProfileIds] }
       : {}),
@@ -1553,7 +1580,9 @@ async function handlePopupApplyMasks(findingIds: string[], requestId: string, ex
     }
   }
   const idSet = new Set(findingIds);
-  const previousIds = session.activeMaskIds ?? [];
+  // Legacy sessions written before scan-result seeding have no
+  // activeMaskIds; the selected findings are the painted set.
+  const previousIds = session.activeMaskIds ?? selectedFindingIds(session.findings);
   const withHistory = sameIdSet(previousIds, findingIds)
     ? session
     : pushMaskHistory(session, previousIds);
@@ -1583,7 +1612,10 @@ async function handlePopupUndoMasks(requestId: string, explicitTabId?: number): 
     return;
   }
   const history = [...session.maskHistory];
-  const previousIds = history.pop() as string[];
+  // Drop ids a mutation rescan has since removed: undo restores the
+  // surviving findings, never a phantom active set.
+  const knownIds = new Set(session.findings.map((f) => f.id));
+  const previousIds = (history.pop() as string[]).filter((id) => knownIds.has(id));
   const partitioned = partitionFindingIdsByFrame(previousIds, session.findings);
   const undoResponse = await sendToTab(tab.id, { type: "APPLY_MASKS", requestId, sessionId: session.sessionId, findingIds: partitioned.get(0) ?? [] });
   if (!maskCommandOk(undoResponse)) {
@@ -1634,7 +1666,7 @@ async function handlePopupRemoveMasks(requestId: string, explicitTabId?: number)
       // Child frame navigated away
     }
   }
-  const previousIds = session.activeMaskIds ?? [];
+  const previousIds = session.activeMaskIds ?? selectedFindingIds(session.findings);
   const withHistory = previousIds.length > 0 ? pushMaskHistory(session, previousIds) : session;
   const updated: SessionState = {
     ...withHistory,
@@ -2523,6 +2555,7 @@ async function handleContentScanResultSerialized(
       stats: nextStats,
       scannedAt: Date.now(),
       scanning: !allExpectedArrived,
+      ...seededMaskState(mergedFindings, existing),
     });
     const session = await readSession(tabId);
     if (allExpectedArrived) {
@@ -2580,6 +2613,7 @@ async function handleContentScanResultSerialized(
         stats: navStats,
         scannedAt: Date.now(),
         scanning: false,
+        ...seededMaskState(navFindings),
       });
       await refreshPinnedTargetInfo();
       const pinNav = await readPinnedTarget();
@@ -2621,6 +2655,7 @@ async function handleContentScanResultSerialized(
       stats: nextStats,
       scannedAt: Date.now(),
       scanning: false,
+      ...seededMaskState(mergedFindings, existing),
     });
     const session = await readSession(tabId);
     await refreshPinnedTargetInfo();
@@ -2701,6 +2736,10 @@ async function handleContentScanResultSerialized(
         stats: preliminaryStats,
         scannedAt: Date.now(),
         scanning: true,
+        ...seededMaskState(
+          findings,
+          priorSession && priorSession.sessionId === message.sessionId ? priorSession : null
+        ),
       });
       const storedPin = await readPinnedTarget();
       if (!storedPin?.pinnedTabId || storedPin.pinnedTabId === tabId) {
@@ -2831,6 +2870,10 @@ async function handleContentScanResultSerialized(
     stats: nextStats,
     scannedAt: Date.now(),
     scanning: !finalizedExpected,
+    ...seededMaskState(
+      findings,
+      priorSession && priorSession.sessionId === message.sessionId ? priorSession : null
+    ),
   });
   const tab = await chrome.tabs.get(tabId).catch(() => undefined);
   if (finalizedExpected) {
@@ -3497,6 +3540,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
         scannedAt: Date.now(),
         scanning: true,
         navigationRescan: true,
+        activeMaskIds: [],
+        maskHistory: [],
         ...(stale.selectedProfileIds && stale.selectedProfileIds.length > 0
           ? { selectedProfileIds: [...stale.selectedProfileIds] }
           : {}),

@@ -20,6 +20,7 @@ import {
 import type { OcrPageResult, OcrToken } from "./ocr.js";
 import { tokenSpans as computeTokenSpans, type TokenSpan } from "./offsets.js";
 import { mergeOverlappingRects, sortReadingOrder } from "./spatial.js";
+import { coalesceMaskRects } from "../shared/maskUnits.js";
 import {
   documentScopeKeyForName,
   partitionByExceptions,
@@ -33,7 +34,6 @@ import {
  * value, only masked previews and rectangles are surfaced.
  */
 
-const TOKEN_GAP_PX = 10;
 const CONTEXT_WINDOW = 40;
 
 export type { TokenSpan };
@@ -50,27 +50,8 @@ export function tokenSpans(tokens: OcrToken[]): TokenSpan<OcrToken>[] {
   return computeTokenSpans(tokens);
 }
 
-function rectsIntersect(a: Rect, b: Rect): boolean {
-  const pad = TOKEN_GAP_PX;
-  return a.x < b.x + b.width + pad && b.x < a.x + a.width + pad;
-}
-
 function bboxToRect(b: OcrToken["bbox"]): Rect {
   return { x: b.x, y: b.y, width: b.width, height: b.height };
-}
-
-function unionRect(rects: Rect[]): Rect {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const r of rects) {
-    minX = Math.min(minX, r.x);
-    minY = Math.min(minY, r.y);
-    maxX = Math.max(maxX, r.x + r.width);
-    maxY = Math.max(maxY, r.y + r.height);
-  }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
 /**
@@ -94,21 +75,13 @@ function rectsForSpans(spans: TokenSpan<OcrToken>[]): Rect[] {
   }
   const out: Rect[] = [];
   for (const group of groups) {
-    const boxes = group.map((s) => bboxToRect(s.token.bbox));
-    const merged: Rect[] = [];
-    for (const box of boxes) {
-      const idx = merged.findIndex((m) => rectsIntersect(m, box));
-      if (idx >= 0) {
-        // eslint-disable-next-line security/detect-object-injection
-        const target = merged[idx];
-        const combined = unionRect([target, box]);
-        // eslint-disable-next-line security/detect-object-injection
-        merged[idx] = combined;
-      } else {
-        merged.push(box);
-      }
-    }
-    out.push(...merged);
+    // Same mask-unit model as the page overlay (Item 3 parity): tokens
+    // of one occurrence on one line coalesce to a single union rect
+    // however wide the token gap (justified/table layout), so painted
+    // rects count like findings. A wrapped occurrence keeps one rect
+    // per line — sub-rects of the one finding, removed together on
+    // deselect, never a second counted mask.
+    out.push(...coalesceMaskRects(group.map((s) => bboxToRect(s.token.bbox))));
   }
   // Prune pathological rects (e.g. zero-area) and merge anything that still
   // overlaps across line groups into one block.
