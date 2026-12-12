@@ -83,6 +83,8 @@ export { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.
 import { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.js";
 import { categoryOffDisclosureStrings } from "./paste-guard/categoryOffStrings.js";
 export { CATEGORY_OFF_DISCLOSURE_STRINGS, categoryOffDisclosureStrings } from "./paste-guard/categoryOffStrings.js";
+import { proceedStrings } from "./paste-guard/proceedStrings.js";
+export { PROCEED_STRINGS, proceedStrings } from "./paste-guard/proceedStrings.js";
 
 /** Pure detector helper for paste inspection */
 export interface PasteFindingOptions {
@@ -209,73 +211,250 @@ function isTextAreaElement(node: unknown): node is HTMLTextAreaElement {
 const CE_SELECTOR =
   "[contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']";
 
-/** Insert text safely into input, textarea, or contenteditable targets */
-export function insertTextIntoElement(target: HTMLElement, text: string): boolean {
-  target.focus?.();
+/**
+ * A text selection captured before a dialog steals focus, so a later
+ * Proceed/Sanitize inserts where the user actually pasted — not wherever
+ * the caret ended up after the dialog. Input/textarea selections are
+ * offsets; contenteditable selections are a cloned Range.
+ */
+export interface SavedTextSelection {
+  start?: number;
+  end?: number;
+  range?: Range;
+}
+
+function resolveEditable(target: HTMLElement): HTMLElement | null {
+  if (target.isContentEditable) return target;
+  try {
+    return (target.closest?.(CE_SELECTOR) as HTMLElement | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Capture the target's current selection/caret, if it has one. */
+export function captureTextSelection(target: HTMLElement): SavedTextSelection | null {
+  try {
+    if (isInputElement(target) || isTextAreaElement(target)) {
+      const el = target as HTMLInputElement | HTMLTextAreaElement;
+      if (typeof el.selectionStart === "number" && typeof el.selectionEnd === "number") {
+        return { start: el.selectionStart, end: el.selectionEnd };
+      }
+      return null;
+    }
+    const editable = resolveEditable(target);
+    const sel = editable?.ownerDocument?.defaultView?.getSelection?.();
+    if (editable && sel && sel.rangeCount > 0) {
+      const range = sel.getRangeAt(0);
+      if (editable.contains(range.commonAncestorContainer)) {
+        return { range: range.cloneRange() };
+      }
+    }
+  } catch {
+    // Minimal DOM shims: insert falls back to the field end.
+  }
+  return null;
+}
+
+/** Plain-text offset of a (node, offset) position inside a root element. */
+function textOffsetWithin(root: Node, node: Node, offset: number): number {
+  let total = 0;
+  const doc = root.ownerDocument;
+  if (!doc || typeof doc.createTreeWalker !== "function") return -1;
+  // NodeFilter.SHOW_TEXT === 4; numeric so minimal shims need no global.
+  const walker = doc.createTreeWalker(root, 4);
+  let current: Node | null;
+  while ((current = walker.nextNode())) {
+    if (current === node) return total + offset;
+    total += current.textContent?.length ?? 0;
+  }
+  if (node === root) {
+    // Element offset: text length of the children before it.
+    let sum = 0;
+    for (const child of Array.from(root.childNodes).slice(0, offset)) {
+      sum += child.textContent?.length ?? 0;
+    }
+    return sum;
+  }
+  return -1;
+}
+
+/**
+ * The full field value an insert of `text` at `saved` would produce.
+ * The autofill tracker is marked with this BEFORE inserting: marking only
+ * the inserted text made the insert's own input event look like a fresh
+ * non-user fill whenever pre-existing text was present, so the guard
+ * quarantined (cleared) the whole field and re-showed the dialog.
+ */
+export function resultingFieldValue(
+  target: HTMLElement,
+  text: string,
+  saved?: SavedTextSelection | null
+): string {
+  if (isInputElement(target) || isTextAreaElement(target)) {
+    const el = target as HTMLInputElement | HTMLTextAreaElement;
+    const value = el.value ?? "";
+    const start = Math.min(saved?.start ?? el.selectionStart ?? value.length, value.length);
+    const end = Math.min(saved?.end ?? el.selectionEnd ?? value.length, value.length);
+    return value.slice(0, Math.min(start, end)) + text + value.slice(Math.max(start, end));
+  }
+  const editable = resolveEditable(target);
+  if (editable && saved?.range) {
+    const before = editable.textContent ?? "";
+    const start = textOffsetWithin(editable, saved.range.startContainer, saved.range.startOffset);
+    const end = textOffsetWithin(editable, saved.range.endContainer, saved.range.endOffset);
+    if (start >= 0 && end >= start) {
+      return before.slice(0, start) + text + before.slice(end);
+    }
+  }
+  return getElementText(target) + text;
+}
+
+/**
+ * Insert text into an input, textarea, or contenteditable target.
+ *
+ * Returns an HONEST result: true only when the insertion is verified in
+ * the field afterwards. The old contenteditable branch returned true
+ * unconditionally — when execCommand failed or the dialog had stolen the
+ * selection, nothing was inserted and the caller still toasted success.
+ * A saved selection (captured before the dialog) is restored first; with
+ * no usable selection the caret goes to the end rather than nowhere.
+ */
+export function insertTextIntoElement(
+  target: HTMLElement,
+  text: string,
+  saved?: SavedTextSelection | null
+): boolean {
+  // A detached field cannot receive a paste the user can see or submit.
+  if ((target as { isConnected?: boolean }).isConnected === false) return false;
 
   // 1. Text input or textarea
   if (isInputElement(target) || isTextAreaElement(target)) {
-    const inputOrTextarea = target as HTMLInputElement | HTMLTextAreaElement;
-    const start = inputOrTextarea.selectionStart ?? inputOrTextarea.value.length;
-    const end = inputOrTextarea.selectionEnd ?? inputOrTextarea.value.length;
+    const el = target as HTMLInputElement | HTMLTextAreaElement;
+    if (el.disabled || el.readOnly) return false;
+    const before = el.value ?? "";
+    const rawStart = saved?.start ?? el.selectionStart ?? before.length;
+    const rawEnd = saved?.end ?? el.selectionEnd ?? before.length;
+    const start = Math.max(0, Math.min(Math.min(rawStart, rawEnd), before.length));
+    const end = Math.max(0, Math.min(Math.max(rawStart, rawEnd), before.length));
+    const expected = before.slice(0, start) + text + before.slice(end);
+    try {
+      el.focus?.();
+      if (typeof el.setSelectionRange === "function") el.setSelectionRange(start, end);
+    } catch {
+      // Some input types reject selection APIs; the value write below
+      // still lands at the saved offsets.
+    }
 
     let inserted = false;
     try {
-      if (typeof document !== "undefined" && typeof document.execCommand === "function") {
-        inserted = document.execCommand("insertText", false, text);
-      }
-    } catch (err) {
-      inserted = false;
-    }
-
-    if (!inserted) {
-      if (typeof inputOrTextarea.setRangeText === "function") {
-        inputOrTextarea.setRangeText(text, start, end, "end");
-      } else {
-        inputOrTextarea.value = inputOrTextarea.value.slice(0, start) + text + inputOrTextarea.value.slice(end);
-      }
-      if (typeof Event !== "undefined") {
-        inputOrTextarea.dispatchEvent(new Event("input", { bubbles: true }));
-        inputOrTextarea.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    }
-    return true;
-  }
-
-  // 2. Contenteditable element or child of contenteditable
-  const editable = target.isContentEditable
-    ? target
-    : (target.closest?.(CE_SELECTOR) as HTMLElement | null);
-
-  if (editable) {
-    editable.focus();
-    let inserted = false;
-    try {
-      if (typeof document.execCommand === "function") {
-        inserted = document.execCommand("insertText", false, text);
+      const doc = el.ownerDocument;
+      if (doc && typeof doc.execCommand === "function") {
+        inserted = doc.execCommand("insertText", false, text);
       }
     } catch {
       inserted = false;
     }
+    if (inserted && el.value === expected) return true;
+    // execCommand claimed success but the value is not the expected one
+    // (truncation, page handler rewrite): do not insert a second copy.
+    if (el.value !== before) return el.value === expected;
 
-    if (!inserted && typeof window.getSelection === "function") {
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0) {
-        const range = sel.getRangeAt(0);
-        range.deleteContents();
-        const textNode = (target.ownerDocument || document).createTextNode(text);
-        range.insertNode(textNode);
-        range.setStartAfter(textNode);
-        range.setEndAfter(textNode);
-        sel.removeAllRanges();
-        sel.addRange(range);
-        editable.dispatchEvent(new Event("input", { bubbles: true }));
+    try {
+      if (typeof el.setRangeText === "function") {
+        el.setRangeText(text, start, end, "end");
+      } else {
+        el.value = expected;
+      }
+    } catch {
+      try {
+        el.value = expected;
+      } catch {
+        return false;
       }
     }
-    return true;
+    if (typeof Event !== "undefined") {
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return el.value === expected;
   }
 
-  return false;
+  // 2. Contenteditable element or child of contenteditable
+  const editable = resolveEditable(target);
+  if (!editable || editable.isContentEditable === false) return false;
+  if ((editable as { isConnected?: boolean }).isConnected === false) return false;
+  const doc = editable.ownerDocument;
+  const win = doc?.defaultView;
+  const before = editable.textContent ?? "";
+  // Decide the range BEFORE focusing: focus() itself plants a caret at
+  // the start in some engines, which would masquerade as a user
+  // selection and land the text at the wrong end.
+  let range: Range | null = null;
+  try {
+    const sel = win?.getSelection?.();
+    if (saved?.range && editable.contains(saved.range.commonAncestorContainer)) {
+      range = saved.range.cloneRange();
+    } else if (sel && sel.rangeCount > 0 && editable.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      range = sel.getRangeAt(0).cloneRange();
+    } else if (doc && typeof doc.createRange === "function") {
+      // Selection lost (dialog focus steal): caret at the end, so the
+      // approved text still lands in the field instead of vanishing.
+      range = doc.createRange();
+      range.setStart(editable, editable.childNodes.length);
+      range.collapse(true);
+    }
+    try {
+      editable.focus?.();
+    } catch {
+      // Focus is best-effort; the range restore below is what matters.
+    }
+    if (sel && range) {
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  } catch {
+    range = null;
+  }
+  if (!range) return false;
+  const selectedText = range.toString();
+
+  let inserted = false;
+  try {
+    if (doc && typeof doc.execCommand === "function") {
+      inserted = doc.execCommand("insertText", false, text);
+    }
+  } catch {
+    inserted = false;
+  }
+  const afterExec = editable.textContent ?? "";
+  if (inserted && (afterExec !== before || selectedText === text) && afterExec.includes(text)) {
+    return true;
+  }
+  if (afterExec !== before) {
+    // Something changed but not verifiably our text; never double-insert.
+    return afterExec.includes(text) && afterExec.length >= before.length - selectedText.length + text.length;
+  }
+
+  try {
+    range.deleteContents();
+    const textNode = (doc ?? document).createTextNode(text);
+    range.insertNode(textNode);
+    range.setStartAfter(textNode);
+    range.setEndAfter(textNode);
+    const sel = win?.getSelection?.();
+    if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  } catch {
+    return false;
+  }
+  if (typeof Event !== "undefined") {
+    editable.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  const after = editable.textContent ?? "";
+  return after.includes(text) && after.length === before.length - selectedText.length + text.length;
 }
 
 
@@ -1635,9 +1814,87 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     target: HTMLElement;
     trigger: "animationstart" | "input" | "change" | "focus" | "blur";
     value: string;
+    /** Pre-existing text kept in the field while this value is held. */
+    baseline: string;
   }> = [];
   let drainPendingAutofill: () => void = () => {};
   const autofillTracker = new AutofillValueTracker();
+  // Targets whose input/change events right now come from OUR approved
+  // insert (Proceed/Sanitize/raw). The autofill handler must not treat
+  // that synchronous event as a fresh non-user fill and quarantine the
+  // value the user just approved.
+  const approvedInsertTargets = new WeakSet<HTMLElement>();
+  // Editor-mediated pastes (beforeinput with no dataTransfer) whose
+  // post-insert diff is about to be inspected on a microtask. The input
+  // event the editor fires in between must not quarantine first — the
+  // microtask disclosure is the authority for that paste.
+  const pendingEditorPastes = new WeakMap<HTMLElement, { preText: string }>();
+
+  /**
+   * Insert text the user explicitly approved (Proceed anyway / Sanitize /
+   * Paste Unchanged) at the selection captured before the dialog.
+   * The tracker is marked with the FULL resulting field value before the
+   * insert — marking only the inserted text made the insert's own input
+   * event look like a non-user fill whenever pre-existing text was
+   * present, quarantining the whole field and re-showing the dialog
+   * after a toast already claimed success. Returns verified success.
+   */
+  const insertApproved = (
+    target: HTMLElement,
+    text: string,
+    saved?: SavedTextSelection | null
+  ): boolean => {
+    // The autofill handler resolves events to the contenteditable
+    // ancestor, so tracker/approved marks key on that element too —
+    // a paste target can be a child node inside the editor.
+    const key = resolveEditable(target) ?? target;
+    autofillTracker.markInspected(key, resultingFieldValue(target, text, saved));
+    approvedInsertTargets.add(target);
+    approvedInsertTargets.add(key);
+    let ok = false;
+    try {
+      ok = insertTextIntoElement(target, text, saved);
+    } catch {
+      ok = false;
+    } finally {
+      approvedInsertTargets.delete(target);
+      approvedInsertTargets.delete(key);
+    }
+    // Re-mark with the actual field text (contenteditable innerText
+    // normalization, editor rewrites) so focus/blur do not re-dialog
+    // the value the user just approved.
+    autofillTracker.markInspected(key, getElementText(key));
+    return ok;
+  };
+
+  /** Plain failure toast: never claim a paste landed when it did not. */
+  const toastInsertFailure = (sanitized: boolean): void => {
+    if (!effectiveSettings.notificationPrefs?.toastEnabled) return;
+    const strings = proceedStrings(cachedSettings.language);
+    showToast({
+      title: "GovernWorld — Paste Shield",
+      message: sanitized ? strings.insertFailedSanitized : strings.insertFailed,
+      level: "danger",
+      durationMs: 5000,
+    });
+  };
+
+  /**
+   * Pre-existing text a quarantine must keep: the longest previously
+   * seen/inspected value that is a proper prefix of the new field value
+   * (a fill appended to existing text). Unknown split means no prefix
+   * is claimed — the intercepted value alone is quarantined.
+   */
+  const prefixBaseline = (
+    seen: { lastValue: string; lastInspectedValue: string } | undefined,
+    val: string
+  ): string => {
+    if (!seen) return "";
+    const candidates = [seen.lastInspectedValue, seen.lastValue].filter(
+      (c) => c.length > 0 && c.length < val.length && val.startsWith(c)
+    );
+    return candidates.sort((a, b) => b.length - a.length)[0] ?? "";
+  };
   const attachedRoots = new WeakSet<Document | ShadowRoot>();
   const attachedList: Array<Document | ShadowRoot> = [];
   let observer: MutationObserver | null = null;
@@ -1965,13 +2222,21 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
    * anyway (it is never silent). Returns void; the caller decides whether to
    * continue with its own flow after the dialog is shown.
    */
-  const showLockedVaultDialog = (target: HTMLElement, onProceed: () => void): void => {
+  const showLockedVaultDialog = (
+    target: HTMLElement,
+    onProceed: () => void,
+    opts?: { onCancel?: () => void; existingTextKept?: boolean }
+  ): void => {
     const priorityLocked = priorityUnchecked();
     if (!priorityLocked) return;
     try {
       openDialog(target, [], {
         title: "GovernWorld — Priority Items locked",
-        subtitle: `${priorityUncheckedNote() ?? "Priority Items were not checked."} Unlock the vault in Settings → Protection, or proceed anyway.`,
+        subtitle:
+          `${priorityUncheckedNote() ?? "Priority Items were not checked."} Unlock the vault in Settings → Protection, or proceed anyway.` +
+          (opts?.existingTextKept
+            ? ` ${proceedStrings(cachedSettings.language).existingTextKept}`
+            : ""),
         sanitizeLabel: "Open Settings",
         rawLabel: "Proceed anyway",
         onSanitize: () => {
@@ -1982,7 +2247,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           }
         },
         onRaw: onProceed,
-        onCancel: () => {},
+        onCancel: opts?.onCancel ?? (() => {}),
       });
     } catch {
       // Fail closed: dialog fault leaves the operation blocked.
@@ -2070,11 +2335,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   const handlePastedContent = (
     text: string,
     target: HTMLElement,
-    originalEvent: Event
+    originalEvent: Event,
+    savedSelection?: SavedTextSelection | null
   ) => {
     // OFF means off: no interception, normal paste proceeds untouched.
     if (cachedMode === "off") return;
     if (!text || text.trim().length === 0) return;
+    // Capture where the paste belongs BEFORE any dialog steals focus;
+    // Proceed/Sanitize restore this selection when they insert.
+    const saved = savedSelection ?? captureTextSelection(target);
 
     const matches = detectGuardFindings(text);
     const disabledMatches = detectDisabledCategoryFindings(text, matches);
@@ -2104,15 +2373,26 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         originalEvent.stopImmediatePropagation();
       }
       const proceedPaste = () => {
-        autofillTracker.markInspected(target, text);
-        insertTextIntoElement(target, text);
+        // Insert exactly once, at the saved selection, marked with the
+        // full resulting value so our own input event is not mistaken
+        // for a fresh fill. Success is toasted only when verified.
+        if (!insertApproved(target, text, saved)) {
+          toastInsertFailure(false);
+          return;
+        }
         if (
           effectiveSettings.notificationPrefs?.toastEnabled &&
           effectiveSettings.notificationPrefs?.notifyPasteInterception
         ) {
+          const strings = proceedStrings(cachedSettings.language);
           showToast({
             title: "GovernWorld — Paste Shield",
-            message: "Pasted as-is (Priority Items locked).",
+            message:
+              priorityLocked && disabledMatches.length > 0
+                ? strings.pastedAsIsLockedCategoryOff
+                : priorityLocked
+                  ? strings.pastedAsIsLocked
+                  : strings.pastedAsIsCategoryOff,
             level: "warning",
             durationMs: 3500,
           });
@@ -2135,8 +2415,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       const el = target as HTMLInputElement | HTMLTextAreaElement;
       const existingVal = el.value || "";
       if (existingVal.length > 0) {
-        const s = typeof el.selectionStart === "number" ? el.selectionStart : existingVal.length;
-        const e = typeof el.selectionEnd === "number" ? el.selectionEnd : existingVal.length;
+        const s = saved?.start ?? (typeof el.selectionStart === "number" ? el.selectionStart : existingVal.length);
+        const e = saved?.end ?? (typeof el.selectionEnd === "number" ? el.selectionEnd : existingVal.length);
         combinedResultValue = existingVal.slice(0, s) + text + existingVal.slice(e);
       }
     }
@@ -2260,10 +2540,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         complianceReason: complianceEval.reason + mixedNote,
         onSanitize: () => {
           const sanitized = sanitizePastedText(text, allMatches, effectiveSettings.defaultStampText);
-          // Tag as user-approved so the autofill tracker does not re-intercept
-          // the inserted text as a non-user fill.
-          autofillTracker.markInspected(target, sanitized);
-          insertTextIntoElement(target, sanitized);
+          // Approved insert at the saved selection, marked with the full
+          // resulting value; success is claimed only when verified.
+          if (!insertApproved(target, sanitized, saved)) {
+            toastInsertFailure(true);
+            return;
+          }
           if (effectiveSettings.notificationPrefs?.toastEnabled && effectiveSettings.notificationPrefs?.notifyPasteInterception) {
             showToast({
               title: "GovernWorld — Paste Shield",
@@ -2274,10 +2556,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           }
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
-          // Tag as user-approved ("Paste Unchanged") so the autofill tracker
-          // does not re-intercept the raw text the user explicitly chose to paste.
-          autofillTracker.markInspected(target, text);
-          insertTextIntoElement(target, text);
+          // "Paste Unchanged": approved insert at the saved selection.
+          if (!insertApproved(target, text, saved)) {
+            toastInsertFailure(false);
+          }
         },
         onCancel: () => {},
       });
@@ -2395,11 +2677,18 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     // Chromium and editor-mediated pastes often expose null dataTransfer on beforeinput.
-    // Capture pre-input text and inspect post-input diff on a microtask.
+    // Capture pre-input text and selection, then inspect the post-input
+    // diff on a microtask. The editor's own input event in between is
+    // held off (pendingEditorPastes) so it cannot quarantine the whole
+    // field before this disclosure runs.
     const preText = getElementText(target);
+    const saved = captureTextSelection(target);
     const scheduledAt = Date.now();
+    const key = resolveEditable(target) ?? target;
+    pendingEditorPastes.set(key, { preText });
     queueMicrotask(() => {
-      if (cachedMode === "off" || isDialogActive()) return;
+      pendingEditorPastes.delete(key);
+      if (cachedMode === "off") return;
       if ((recentlyInterceptedTargets.get(target) ?? 0) >= scheduledAt) return;
       const postText = getElementText(target);
       if (postText === preText || !postText.trim()) return;
@@ -2417,10 +2706,17 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         diffDisabled.length > 0
           ? diffDisabled
           : detectDisabledCategoryFindings(postText, matches);
-      if (matches.length === 0 && disabledMatches.length === 0) return;
+      // A locked vault means Priority Items were not checked in this
+      // paste either: a benign diff must disclose, never pass silently
+      // just because the editor hid the clipboard payload.
+      const priorityLocked = priorityUnchecked();
+      if (matches.length === 0 && disabledMatches.length === 0 && !priorityLocked) {
+        autofillTracker.markInspected(key, postText);
+        return;
+      }
 
       const loginAllowance =
-        disabledMatches.length > 0
+        disabledMatches.length > 0 || matches.length === 0
           ? { allowed: false as const }
           : evaluateLoneLoginEmailAllowance(
               target,
@@ -2430,6 +2726,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
               postText
             );
       if (loginAllowance.allowed) {
+        autofillTracker.markInspected(key, postText);
         if (loginAllowance.form && isInputElement(target)) {
           trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
         }
@@ -2440,16 +2737,44 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         return;
       }
 
-      const revertValue = diffMatches.length > 0 || diffDisabled.length > 0 ? preText : "";
-      replaceElementText(target, revertValue);
-      autofillTracker.markInspected(target, revertValue);
+      if (isDialogActive()) {
+        // Another dialog is pending: take the pasted value back out
+        // (pre-existing text stays) and queue the disclosure.
+        autofillTracker.markInspected(key, preText);
+        replaceElementText(target, preText, { focus: false });
+        pendingAutofillQueue.push({
+          target: key,
+          trigger: "input",
+          value: postText,
+          baseline: preText,
+        });
+        return;
+      }
+
+      // Revert to the pre-paste text while the user decides: the
+      // intercepted diff leaves, pre-existing text is never cleared.
+      // When the finding only exists in the combined value, the whole
+      // post-paste value is the candidate and Proceed replaces the
+      // pre-existing text with it (input/textarea offsets); cancel
+      // simply leaves the pre-existing text in place.
+      // Locked-benign: the diff alone is the candidate (Proceed inserts
+      // it into the restored pre-existing text exactly once).
+      const effectiveCandidate =
+        matches.length === 0 && disabledMatches.length === 0 ? diff : candidateText;
+      const combinedCandidate = effectiveCandidate === postText && diff !== postText;
+      const isField = isInputElement(target) || isTextAreaElement(target);
+      const revertValue = combinedCandidate && !isField ? "" : preText;
+      const candidateSaved: SavedTextSelection | null =
+        combinedCandidate && isField ? { start: 0, end: preText.length } : saved;
+      autofillTracker.markInspected(key, revertValue);
+      replaceElementText(target, revertValue, { focus: false });
 
       const syntheticEvent = {
         preventDefault: () => {},
         stopPropagation: () => {},
         stopImmediatePropagation: () => {},
       } as unknown as Event;
-      handlePastedContent(candidateText, target, syntheticEvent);
+      handlePastedContent(effectiveCandidate, target, syntheticEvent, candidateSaved);
     });
   };
 
@@ -3108,18 +3433,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         e.stopPropagation();
       }
       showLockedVaultDialog(culpritElement ?? form, () => {
-        // Explicit proceed-anyway: release this one submission. The onSubmit
-        // listener skips re-interception once the form is marked approved.
-        approvedSendForms.add(form);
-        try {
-          if (typeof form.requestSubmit === "function") {
-            form.requestSubmit();
-          } else {
-            form.submit();
-          }
-        } catch {
-          // best effort
-        }
+        // Explicit proceed-anyway: release this ONE submission.
+        // resubmitApproved clears the approval afterwards, so a later
+        // submit is disclosed again instead of passing silently.
+        resubmitApproved();
       });
       return;
     }
@@ -3471,7 +3788,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   const inspectPotentialAutofill = (
     target: HTMLElement,
     trigger: "animationstart" | "input" | "change" | "focus" | "blur",
-    held?: { value: string; cancelValue: string }
+    held?: { value: string; cancelValue: string },
+    baseline?: string
   ): void => {
     if (cachedMode === "off") return;
     // If a dialog host was removed by the page, its close callback never
@@ -3488,23 +3806,60 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (val.length < 3) return;
     if (!held && !autofillTracker.hasChangedSinceInspection(target, val)) return;
 
+    // Quarantine keeps pre-existing text: only the intercepted value
+    // leaves the field. `baseline` is what the field held before this
+    // fill (for focus, the whole pre-existing value — focusing a
+    // pre-filled field discloses without destroying its value).
+    const quarantineValue =
+      held?.cancelValue ?? baseline ?? prefixBaseline(autofillTracker.peekValues(target), val);
+    const keptInPlace = quarantineValue === val;
+    const quarantine = (): void => {
+      autofillTracker.markInspected(target, quarantineValue);
+      if (getElementText(target) !== quarantineValue) {
+        replaceElementText(target, quarantineValue, { focus: false });
+      }
+    };
+    const restore = (value: string, focus = false): void => {
+      autofillTracker.markInspected(target, value);
+      if (getElementText(target) !== value) {
+        approvedInsertTargets.add(target);
+        try {
+          replaceElementText(target, value, { focus });
+        } finally {
+          approvedInsertTargets.delete(target);
+        }
+      }
+    };
+
     const matches = detectGuardFindings(val);
     if (matches.length === 0) {
       // Locked vault: Priority Items could not be checked, so even a fill
-      // with no detector match must not pass silently. Quarantine it and
-      // disclose; it returns only on the explicit proceed-anyway choice.
+      // with no detector match must not pass silently. Quarantine the
+      // intercepted value (pre-existing text stays) and disclose; the
+      // value returns only on the explicit proceed-anyway choice. On
+      // focus the pre-existing value is disclosed in place, not cleared.
       if (priorityUnchecked()) {
-        autofillTracker.markInspected(target, "");
-        replaceElementText(target, "", { focus: false });
-        showLockedVaultDialog(target, () => {
-          autofillTracker.markInspected(target, val);
-          replaceElementText(target, val, { focus: false });
-        });
+        quarantine();
+        if (!held && isDialogActive()) {
+          pendingAutofillQueue.push({ target, trigger, value: val, baseline: quarantineValue });
+          return;
+        }
+        showLockedVaultDialog(
+          target,
+          () => restore(val),
+          {
+            // Cancel leaves the field at the quarantine value (for
+            // focus, the untouched pre-existing text). Marking it
+            // inspected stops a focus/blur dialog loop; submit/send
+            // still disclose again before anything leaves.
+            onCancel: () => autofillTracker.markInspected(target, quarantineValue),
+            existingTextKept: keptInPlace,
+          }
+        );
         return;
       }
       // A queued value that no longer matches (settings changed) goes back.
-      autofillTracker.markInspected(target, val);
-      if (held) replaceElementText(target, val, { focus: false });
+      restore(val);
       return;
     }
 
@@ -3513,8 +3868,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       detectGuardFindings(otherVal)
     );
     if (loginAllowance.allowed) {
-      autofillTracker.markInspected(target, val);
-      if (held) replaceElementText(target, val, { focus: false });
+      restore(val);
       if (loginAllowance.form && isInputElement(target)) {
         trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
       }
@@ -3526,22 +3880,23 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     // Non-login form (or non-email sensitive PII): treat autofill
-    // identically to a paste. Quarantine FIRST: the raw value leaves the
-    // field now (native-setter write + input/change, so framework state
-    // syncs to empty), before any dialog. Marking inspected before the
-    // write keeps our own dispatched events from re-triggering inspection.
-    autofillTracker.markInspected(target, "");
-    replaceElementText(target, "", { focus: false });
+    // identically to a paste. Quarantine FIRST: the intercepted raw
+    // value leaves the field now (native-setter write + input/change,
+    // so framework state syncs), before any dialog — but pre-existing
+    // text beyond the intercepted value is kept, never cleared. On
+    // focus the whole value is pre-existing, so it is disclosed in
+    // place instead of being destroyed by merely focusing the field.
+    quarantine();
 
     if (!held && isDialogActive()) {
       // Another dialog is pending: keep the value quarantined and queue
       // this choice for when that dialog closes. Never leave it raw and
       // never silently drop the decision.
-      pendingAutofillQueue.push({ target, trigger, value: val });
+      pendingAutofillQueue.push({ target, trigger, value: val, baseline: quarantineValue });
       return;
     }
 
-    const cancelValue = held?.cancelValue ?? "";
+    const cancelValue = quarantineValue;
     const currentUrl = pageUrl();
     const destination = classifyDestination(currentUrl);
     const complianceFindings = extractComplianceFindings(val, matches);
@@ -3550,30 +3905,29 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
     const isComplianceBlocked = complianceEval.decision === "BLOCK";
     const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
+    const strings = proceedStrings(cachedSettings.language);
+    const keptSubtitle = (keptInPlace ? strings.autofillExistingKept : strings.autofillNewValueRemoved)
+      .replace("{count}", String(matches.length))
+      .replace("{trigger}", trigger);
 
     if (isPolicyBlocked || isComplianceBlocked) {
       // Already quarantined above; dismissing restores only what the field
-      // held before this fill (empty, or a queued entry's prior content).
+      // held before this fill (the baseline, kept throughout).
       try {
         openDialog(target, matches, {
           title: isPolicyBlocked ? "GovernWorld — Autofill Blocked" : "GovernWorld — Compliance Blocked",
           subtitle: isPolicyBlocked
-            ? `Policy "${policyEval.matchedPolicy?.name}" blocked autofilled ${policyEval.matchedCategories.join(", ")} (${trigger}). The field was cleared.`
+            ? `Policy "${policyEval.matchedPolicy?.name}" blocked autofilled ${policyEval.matchedCategories.join(", ")} (${trigger}). ${keptSubtitle}`
             : complianceEval.reason,
           complianceScore: complianceEval.riskScore,
           complianceBand: complianceEval.riskBand,
-          complianceReason: complianceEval.reason,
+          complianceReason: `${complianceEval.reason} ${keptSubtitle}`,
           policyBlocked: true,
           onSanitize: () => {},
-          onCancel: () => {
-            if (cancelValue) {
-              autofillTracker.markInspected(target, cancelValue);
-              replaceElementText(target, cancelValue, { focus: false });
-            }
-          },
+          onCancel: () => restore(cancelValue),
         });
       } catch {
-        // fail closed: field stays cleared
+        // fail closed: field stays at the quarantine value
       }
       return;
     }
@@ -3581,32 +3935,33 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     try {
       openDialog(target, matches, {
         title: "GovernWorld — Autofill Shield",
-        subtitle: `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} detected in autofilled field (${trigger}). The field was cleared until you choose.`,
+        subtitle:
+          quarantineValue.length > 0 || keptInPlace
+            ? keptSubtitle
+            : `${matches.length} sensitive item${matches.length === 1 ? "" : "s"} detected in autofilled field (${trigger}). The field was cleared until you choose.`,
         sanitizeLabel: "Sanitize Field",
         rawLabel: isRedactOnly || complianceEval.decision === "MASK" ? undefined : "Keep Unchanged",
         complianceScore: complianceEval.riskScore,
         complianceBand: complianceEval.riskBand,
-        complianceReason: complianceEval.reason,
+        complianceReason:
+          quarantineValue.length > 0 || keptInPlace
+            ? `${complianceEval.reason} ${keptSubtitle}`
+            : complianceEval.reason,
         onSanitize: () => {
           const sanitized = sanitizePastedText(val, matches, effectiveSettings.defaultStampText);
-          autofillTracker.markInspected(target, sanitized);
-          replaceElementText(target, sanitized);
+          restore(sanitized, true);
         },
         onRaw: isRedactOnly || complianceEval.decision === "MASK"
           ? undefined
           : () => {
               // The ONLY path that puts the raw value back: explicit choice.
-              autofillTracker.markInspected(target, val);
-              replaceElementText(target, val);
+              restore(val, true);
             },
-        onCancel: () => {
-          autofillTracker.markInspected(target, cancelValue);
-          replaceElementText(target, cancelValue, { focus: false });
-        },
+        onCancel: () => restore(cancelValue),
       });
     } catch {
-      // fail closed: field stays cleared
-      autofillTracker.markInspected(target, "");
+      // fail closed: field stays at the quarantine value
+      autofillTracker.markInspected(target, quarantineValue);
     }
   };
 
@@ -3620,7 +3975,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
     inspectPotentialAutofill(next.target, next.trigger, {
       value: next.value,
-      cancelValue: getElementText(next.target),
+      // The baseline kept in the field while held — not whatever the
+      // page may have written into the field in the meantime.
+      cancelValue: next.baseline,
     });
   };
 
@@ -3655,9 +4012,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const target = resolveEditableTarget(e.target);
     if (!target) return;
     if (((target as HTMLInputElement).type || "").toLowerCase() === "file") return;
+    // Our own approved insert, or an editor paste whose diff disclosure
+    // is already scheduled: neither is a fresh non-user fill.
+    if (approvedInsertTargets.has(target) || pendingEditorPastes.has(target)) return;
     const val = getElementText(target);
+    // Capture pre-existing text BEFORE detection absorbs the new value,
+    // so quarantine keeps it instead of clearing the whole field.
+    const baseline = prefixBaseline(autofillTracker.peekValues(target), val);
     if (autofillTracker.detectNonUserFill(target, val)) {
-      inspectPotentialAutofill(target, e.type === "change" ? "change" : "input");
+      inspectPotentialAutofill(target, e.type === "change" ? "change" : "input", undefined, baseline);
     }
   };
 
@@ -3676,12 +4039,29 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
     }
     const editable = resolveEditableTarget(e.target);
-    if (editable) {
+    if (editable && !approvedInsertTargets.has(editable)) {
       const val = getElementText(editable);
       if (val.length >= 3 && autofillTracker.hasChangedSinceInspection(editable, val)) {
-        // Catches Chrome pre-fill on load becoming readable on first focus/blur interaction
-        if (autofillTracker.detectNonUserFill(editable, val)) {
-          inspectPotentialAutofill(editable, e.type === "focus" ? "focus" : "blur");
+        if (e.type === "focus") {
+          // Focusing is not a fill: a pre-filled value is disclosed in
+          // place (baseline = the whole value), never cleared for
+          // merely receiving focus. While a dialog is open, leave the
+          // field untouched; submit/send still gate the value. A value
+          // the tracker has already seen arrive (typing, our own
+          // sanitize/restore write) is not re-disclosed on refocus.
+          const seen = autofillTracker.peekValues(editable);
+          const alreadySeen =
+            seen !== undefined && (seen.lastValue === val || seen.lastInspectedValue === val);
+          if (!isDialogActive() && !alreadySeen) {
+            inspectPotentialAutofill(editable, "focus", undefined, val);
+          }
+        } else {
+          // Blur backstop: catches a silent fill that fired no input
+          // event. Quarantine keeps any known pre-existing prefix.
+          const baseline = prefixBaseline(autofillTracker.peekValues(editable), val);
+          if (autofillTracker.detectNonUserFill(editable, val)) {
+            inspectPotentialAutofill(editable, "blur", undefined, baseline);
+          }
         }
       }
     }

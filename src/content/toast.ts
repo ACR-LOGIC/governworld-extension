@@ -196,10 +196,23 @@ class ToastManager {
 
     const doc = document;
     let existingHost = doc.querySelector(`div[${TOAST_HOST_ATTR}]`) as HTMLElement | null;
+    if (!existingHost && this.host && this.shadow) {
+      // Our host was removed (page cleanup, SPA remount): re-attach the
+      // same host so its shadow/container — and pending toasts — live
+      // again instead of rendering into a detached tree.
+      (doc.body || doc.documentElement).appendChild(this.host);
+      existingHost = this.host;
+    }
     if (!existingHost) {
       existingHost = doc.createElement("div");
       existingHost.setAttribute(TOAST_HOST_ATTR, "");
       (doc.body || doc.documentElement).appendChild(existingHost);
+    }
+    if (existingHost !== this.host) {
+      // A different host is live: the old shadow/container belong to
+      // the detached host, so start fresh on the live one.
+      this.shadow = null;
+      this.container = null;
     }
     this.host = existingHost;
 
