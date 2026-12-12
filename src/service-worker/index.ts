@@ -2658,10 +2658,20 @@ async function handleContentScanResultSerialized(
     // boundaries (sandboxed frames can never be injected, so waiting for
     // them would only delay an honestly-partial result), or the raw
     // unread-frame count when no boundary detail was reported.
+    // frame-scan-timeout boundaries are excluded too: the top frame already
+    // judged that same-origin frame not finished loading, and a child scan
+    // of the same unfinished document cannot cover it — waiting would only
+    // stall the honest Partial verdict (and rescan text the top frame
+    // already extracted). Cross-origin hangs still wait out the barrier.
     const boundaries = reassembled.stats.frameBoundaries ?? [];
+    const barrierBoundaries = boundaries.filter(
+      (b) =>
+        b.skipReason !== "sandboxed-no-same-origin" &&
+        b.skipReason !== "frame-scan-timeout"
+    );
     const neededChildResults =
       boundaries.length > 0
-        ? boundaries.filter((b) => b.skipReason !== "sandboxed-no-same-origin").length
+        ? barrierBoundaries.length
         : Math.max(
             0,
             (reassembled.stats.domFramesSeen ?? 0) -
@@ -2670,7 +2680,7 @@ async function handleContentScanResultSerialized(
     if (neededChildResults > 0) {
       pending.neededChildResults = neededChildResults;
       const boundaryOrigins = new Set(
-        boundaries.map((b) => b.origin).filter((o): o is string => typeof o === "string")
+        barrierBoundaries.map((b) => b.origin).filter((o): o is string => typeof o === "string")
       );
 
       // Persist the top frame's findings and show scanning BEFORE any frame

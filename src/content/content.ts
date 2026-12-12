@@ -714,7 +714,10 @@ if (g.__gwRedactionContentLoaded !== true) {
         // framesSeen is authoritative: it counts frames the inventory may have
         // missed, and it includes cross-origin ones that can never be read.
         present: iframeResult.framesSeen,
-        read: iframeResult.frameDocuments.length,
+        // Fully-loaded reads only: a hanging frame's partial text is in
+        // frameDocuments, but counting it as read would resurrect the
+        // "All frames scanned" lie over a frame that never finished.
+        read: iframeResult.framesFullyRead,
       },
       canonical.truncated
     );
@@ -1206,13 +1209,23 @@ if (g.__gwRedactionContentLoaded !== true) {
 
     const imageCandidates = (combined.length === 0 || (combined.length < 300 && findings.length === 0)) ? collectImageCandidates() : undefined;
     const inaccessibleFrameBoundaries = iframeResult.boundaries
-      .filter((b) => b.kind === "cross-origin-frame" && b.status === "inaccessible")
+      .filter(
+        (b) =>
+          (b.kind === "cross-origin-frame" && b.status === "inaccessible") ||
+          // Same-origin frame that never finished loading: partial boundary,
+          // reported so the SW names it skipped instead of complete.
+          (b.kind === "iframe" && b.status === "partial" && b.skipReason !== undefined)
+      )
       .map((b) => ({
         ...(b.skipReason ? { skipReason: b.skipReason } : {}),
         ...(b.origin ? { origin: b.origin } : {}),
         ...(b.fixable !== undefined ? { fixable: b.fixable } : {}),
       }));
-    const domFramesSeen = iframeResult.frameDocuments.length + inaccessibleFrameBoundaries.length;
+    // Denominator is observed, never derived: framesSeen counts every frame
+    // element reached, so a duplicate-document frame or any other
+    // unaccounted frame stays in the denominator and forces Partial in the
+    // SW reconciliation instead of shrinking it to a false n/n.
+    const domFramesSeen = iframeResult.framesSeen;
 
     // A2/B7 UX-truth: paint masks for selected findings as part of scan
     // completion — manual scan, navigation rescan and mutation rescan alike.
@@ -1230,7 +1243,7 @@ if (g.__gwRedactionContentLoaded !== true) {
       ...(imageCandidates ? { imageCandidates } : {}),
       ...(visualQueue ? { visualQueue } : {}),
       ...(pdfQueue ? { pdfQueue } : {}),
-      ...(domFramesSeen > 0 ? { domFramesSeen, sameOriginFramesRead: iframeResult.frameDocuments.length } : {}),
+      ...(domFramesSeen > 0 ? { domFramesSeen, sameOriginFramesRead: iframeResult.framesFullyRead } : {}),
       ...(inaccessibleFrameBoundaries.length > 0 ? { frameBoundaries: inaccessibleFrameBoundaries } : {}),
       ...(lastSkippedProfiles.length > 0 ? { skippedProfiles: lastSkippedProfiles } : {}),
     }, runSessionId);

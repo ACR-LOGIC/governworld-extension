@@ -12,6 +12,14 @@ export interface IframeTraversalResult {
    * framesPresent exceeds the readable count must not report complete.
    */
   framesSeen: number;
+  /**
+   * Frames whose document had finished loading when read. A hanging frame's
+   * partial text is still extracted into `frameDocuments` (findings in it
+   * must not be lost), but it is NOT counted here: coverage denominators
+   * use this, so a frame that never finished loading can never be reported
+   * as scanned.
+   */
+  framesFullyRead: number;
 }
 
 /**
@@ -68,7 +76,15 @@ export function traverseIframes(
   // hosted under two elements). Extracting it twice would duplicate its text
   // and double every finding inside it.
   const visited = new Set<Document>();
+  // The same ELEMENT can also be reached twice: the inventory pass
+  // pre-collects nested same-origin frames, and walking the parent frame's
+  // document collects them again. That is one frame, not two — counting it
+  // twice would inflate the coverage denominator and force a false Partial
+  // on every nested-frame page. Two DIFFERENT elements hosting one document
+  // still count as two seen frames (one read, one unaccounted → Partial).
+  const visitedElements = new Set<HTMLIFrameElement>();
   let framesSeen = 0;
+  let framesFullyRead = 0;
 
   const walk = (container: Document | Element | ShadowRoot, depth: number, idPrefix: string): void => {
     if (depth > MAX_FRAME_DEPTH) return;
@@ -81,6 +97,8 @@ export function traverseIframes(
     }
 
     for (const el of frames) {
+      if (visitedElements.has(el)) continue;
+      visitedElements.add(el);
       framesSeen++;
       let frameDoc: Document | null = null;
       try {
@@ -132,12 +150,33 @@ export function traverseIframes(
         nodeId: `${segmentPrefix}${seg.nodeId}`,
       }));
 
-      boundaries.push({
-        kind: "iframe",
-        status: "complete",
-        nodeId: `iframe_boundary_${boundaries.length}`,
-        frameId,
-      });
+      // A readable document is not a finished one. A same-origin frame
+      // hanging before commit exposes its initial about:blank document, and
+      // one hanging after commit exposes a partial body — both used to be
+      // counted "complete", reporting "All frames scanned (1/1)" over a
+      // frame nobody read. The partial text above is still extracted (its
+      // findings count), but the boundary is partial/timeout so coverage
+      // forces Partial with this frame in the denominator.
+      if (isFrameDocumentFullyLoaded(el, frameDoc)) {
+        framesFullyRead++;
+        boundaries.push({
+          kind: "iframe",
+          status: "complete",
+          nodeId: `iframe_boundary_${boundaries.length}`,
+          frameId,
+        });
+      } else {
+        const origin = frameSrcOrigin(el);
+        boundaries.push({
+          kind: "iframe",
+          status: "partial",
+          nodeId: `iframe_boundary_${boundaries.length}`,
+          frameId,
+          skipReason: "frame-scan-timeout",
+          ...(origin ? { origin } : {}),
+          fixable: true,
+        });
+      }
 
       frameDocuments.push({
         ...canonical,
@@ -154,7 +193,56 @@ export function traverseIframes(
 
   walk(root instanceof Document ? root : root.ownerDocument ?? root, 0, "");
 
-  return { frameDocuments, boundaries, framesSeen };
+  return { frameDocuments, boundaries, framesSeen, framesFullyRead };
+}
+
+/**
+ * True only when the frame's document is the finished document the frame was
+ * meant to show:
+ * - `readyState` must be "complete" (a partial body still parsing is a hang
+ *   or a slow load, never a finished read);
+ * - a frame with a real `src` whose document is still the initial
+ *   about:blank/about:srcdoc placeholder has not committed its navigation
+ *   (hanging before commit, or lazy-loaded and not started) — the empty
+ *   placeholder must not pass as the frame's content.
+ * Legitimate placeholders stay complete: srcdoc frames, no-src/about:/
+ * javascript: frames whose readable document IS the intended content.
+ * A committed navigation that landed on a different real URL (redirect,
+ * script navigation) is complete — only the placeholder mismatch is a lie.
+ */
+export function isFrameDocumentFullyLoaded(
+  iframe: HTMLIFrameElement,
+  frameDoc: Document
+): boolean {
+  if (frameDoc.readyState !== "complete") return false;
+  if (iframe.hasAttribute("srcdoc")) return true;
+  const rawSrc = (iframe.getAttribute("src") || "").trim().toLowerCase();
+  if (
+    rawSrc === "" ||
+    rawSrc.startsWith("about:") ||
+    rawSrc.startsWith("javascript:")
+  ) {
+    return true;
+  }
+  let docHref = "";
+  try {
+    docHref = frameDoc.location?.href || frameDoc.URL || "";
+  } catch {
+    docHref = "";
+  }
+  const normalized = docHref.trim().toLowerCase();
+  return normalized !== "" && normalized !== "about:blank" && normalized !== "about:srcdoc";
+}
+
+function frameSrcOrigin(iframe: HTMLIFrameElement): string | undefined {
+  const rawSrc = (iframe.getAttribute("src") || "").trim();
+  if (!rawSrc) return undefined;
+  try {
+    const parsed = new URL(rawSrc, iframe.ownerDocument?.location?.href || "https://localhost");
+    return parsed.origin && parsed.origin !== "null" ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function isFrameAccessible(iframe: HTMLIFrameElement): boolean {

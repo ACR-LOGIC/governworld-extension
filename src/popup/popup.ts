@@ -2092,7 +2092,14 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
     // summary: "All frames scanned" must never read as a full-coverage
     // verdict while a class of data was not checked.
     const categoryOff = stateToUse.coverageWarnings?.some((w) => w.cause === "category_off");
-    if (categoryOff || stateToUse.coverageStatus === "PARTIALLY_SCANNED") {
+    if (stateToUse.scanning) {
+      // Mid-scan there is no verdict: the stored frameCoverage is the
+      // previous scan's (or a preliminary partial reconciliation), and
+      // showing its summaryLine here claimed "All frames scanned" while
+      // frames were still hanging. Same rule renderCoverage applies.
+      // This controller backs both the popup and the side panel.
+      compactCovEl.textContent = `Coverage: ${t(currentLang, "status_val_scanning")}`;
+    } else if (categoryOff || stateToUse.coverageStatus === "PARTIALLY_SCANNED") {
       compactCovEl.textContent = "Coverage: Partial — see Details";
     } else if (stateToUse.frameCoverage && !stateToUse.frameCoverage.complete) {
       compactCovEl.textContent = stateToUse.frameCoverage.summaryLine;
