@@ -281,6 +281,12 @@ export interface ScanStats {
   };
   /** Custom name profiles that were skipped during this scan with human-readable reasons (Item 2). */
   skippedProfiles?: string[];
+  /**
+   * Findings the user's Never block rules excepted in this scan. Disclosed
+   * wherever counts/coverage are shown; excepted findings are never counted
+   * as protected.
+   */
+  exceptedCount?: number;
 }
 
 
@@ -463,6 +469,8 @@ export interface ScanSettingsMessage {
   alwaysScanNames?: boolean;
   alwaysScanMedicalTerms?: boolean;
   rescanOnNavigation?: boolean;
+  /** Administrator-enforced categories: user Never block rules never except these. */
+  protectedCategories?: FindingCategory[];
   windowChars?: number;
   windowOverlapChars?: number;
   maxTotalWindows?: number;
@@ -592,6 +600,8 @@ export interface PopupState {
   };
   /** Custom name profiles that were skipped during this scan with human-readable reasons (Item 2). */
   skippedProfiles?: string[];
+  /** Findings excepted by the user's Never block rules; disclosed, not protected. */
+  exceptedCount?: number;
   /** Explicit pinned scan target state and available scannable tabs (Task A2 / Decision D2). */
   pinnedTarget?: PinnedTargetInfo;
 }
@@ -680,6 +690,8 @@ export type PopupFromWorker =
       truncated?: boolean;
       /** Priority Items enabled but vault locked during this pass: not checked. */
       priorityItemsLocked?: boolean;
+      /** Findings excepted by the user's Never block rules in this pass. */
+      exceptedCount?: number;
       addedNameCandidates?: number;
       addedMedicalTerms?: number;
       error?: { code: string; userMessage: string };

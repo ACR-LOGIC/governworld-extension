@@ -137,6 +137,8 @@ export interface RedactedDocumentResult {
 
 export interface PreviewResult {
   pages: DocumentPage[];
+  /** Findings excepted by the user's Never block rules in this pass. */
+  exceptedCount?: number;
   /**
    * True when the document was cut short by a limit the user must be told
    * about - currently the Word character cap. A partial read that is reported

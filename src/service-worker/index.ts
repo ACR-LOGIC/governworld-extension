@@ -151,7 +151,8 @@ async function buildEffectiveScanSettingsMessage(settings: Settings): Promise<Sc
     const policy = await loadEnterprisePolicy();
     return buildScanSettingsMessage(
       settings,
-      resolveEffectiveProtection(settings, policy).enabledCategories
+      resolveEffectiveProtection(settings, policy).enabledCategories,
+      policy.managed ? policy.enforcedCategories : []
     );
   } catch {
     return buildScanSettingsMessage(settings);
@@ -207,10 +208,12 @@ async function notifyPriorityItemsSessionChanged(): Promise<void> {
 
 function buildScanSettingsMessage(
   settings: Settings,
-  enabledCategories: ScanSettingsMessage["enabledCategories"] = settings.enabledCategories
+  enabledCategories: ScanSettingsMessage["enabledCategories"] = settings.enabledCategories,
+  protectedCategories: ScanSettingsMessage["enabledCategories"] = []
 ): ScanSettingsMessage {
   return {
     enabledCategories,
+    ...(protectedCategories.length > 0 ? { protectedCategories } : {}),
     maxVisibleChars: settings.maxVisibleChars,
     maxNodeChars: settings.maxNodeChars,
     maskPlaceholders: settings.maskPlaceholders,
@@ -284,6 +287,7 @@ interface SessionState {
       }
     >;
     skippedProfiles?: string[];
+    exceptedCount?: number;
   };
   scannedAt: number;
   scanning: boolean;
@@ -1247,6 +1251,9 @@ function buildPopupState(
     ...(session?.stats.skippedProfiles && session.stats.skippedProfiles.length > 0
       ? { skippedProfiles: session.stats.skippedProfiles }
       : {}),
+    ...(session?.stats.exceptedCount && session.stats.exceptedCount > 0
+      ? { exceptedCount: session.stats.exceptedCount }
+      : {}),
     ...(lastPinnedTargetInfo ? { pinnedTarget: lastPinnedTargetInfo } : {}),
   };
 }
@@ -1729,7 +1736,7 @@ async function handlePopupDocPreview(
   // able to block the feature indefinitely.
   await Promise.race([startupPurge, new Promise((r) => setTimeout(r, PURGE_WAIT_MS))]);
   try {
-    const { docId, pages, pageOffset: offset, totalPages: total, truncated } = await previewDocument(
+    const { docId, pages, pageOffset: offset, totalPages: total, truncated, exceptedCount } = await previewDocument(
       fileKey,
       name,
       mimeType,
@@ -1742,7 +1749,7 @@ async function handlePopupDocPreview(
     );
     const docSettings = await loadSettings().catch(() => null);
     const priorityItemsLocked = docSettings?.priorityItemsEnabled === true && !priorityItemsSessionUnlocked;
-    notifyPopup({ type: "POPUP_DOC_STATE", requestId, docId, name, fileKey, mimeType, kind, pages, pageOffset: offset, totalPages: total, ...(truncated ? { truncated: true } : {}), ...(priorityItemsLocked ? { priorityItemsLocked: true } : {}) });
+    notifyPopup({ type: "POPUP_DOC_STATE", requestId, docId, name, fileKey, mimeType, kind, pages, pageOffset: offset, totalPages: total, ...(truncated ? { truncated: true } : {}), ...(exceptedCount > 0 ? { exceptedCount } : {}), ...(priorityItemsLocked ? { priorityItemsLocked: true } : {}) });
     void recordAudit({
       ts: new Date().toISOString(),
       action: "doc_previewed",
@@ -4447,6 +4454,14 @@ function isAuthorizedMessageSender(type: ExtensionMessage["type"], sender: chrom
 }
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    typeof (raw as { type?: unknown }).type === "string" &&
+    ((raw as { type: string }).type.startsWith("OFFSCREEN_"))
+  ) {
+    return;
+  }
   const validation = validateMessage(raw);
   if (!validation.ok) {
     sendResponse({ ok: false, error: validation.error });
@@ -4596,7 +4611,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         if (docSession) {
           const restoreSettings = await loadSettings().catch(() => null);
           const restoreLocked = restoreSettings?.priorityItemsEnabled === true && !priorityItemsSessionUnlocked;
-          notifyPopup({ type: "POPUP_DOC_STATE", requestId: msg.requestId, docId: docSession.docId, name: docSession.name, fileKey: docSession.fileKey, mimeType: docSession.mimeType, kind: docSession.kind, pages: docSession.pages, pageOffset: docSession.pageOffset, totalPages: docSession.totalPages, ...(docSession.truncated ? { truncated: true } : {}), ...(restoreLocked ? { priorityItemsLocked: true } : {}) });
+          notifyPopup({ type: "POPUP_DOC_STATE", requestId: msg.requestId, docId: docSession.docId, name: docSession.name, fileKey: docSession.fileKey, mimeType: docSession.mimeType, kind: docSession.kind, pages: docSession.pages, pageOffset: docSession.pageOffset, totalPages: docSession.totalPages, ...(docSession.truncated ? { truncated: true } : {}), ...(docSession.exceptedCount && docSession.exceptedCount > 0 ? { exceptedCount: docSession.exceptedCount } : {}), ...(restoreLocked ? { priorityItemsLocked: true } : {}) });
         }
         void notifyAccountState(msg.requestId);
         void handleApiGetStatus(msg.requestId);

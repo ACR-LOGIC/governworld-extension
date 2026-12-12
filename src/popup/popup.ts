@@ -114,6 +114,13 @@ import {
 } from "../service-worker/communityPackService.js";
 import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
 import { loginModeSessionKey } from "../shared/loginMode.js";
+import { createFindingMenu } from "./findingMenu.js";
+import {
+  documentScopeKeyForName,
+  loadFindingExceptions,
+  pageScopeKeyForUrl,
+  removeFindingException,
+} from "../shared/findingExceptions.js";
 import { MAX_DOC_PAGES, MAX_DOC_BYTES, MAX_DOC_BYTES_LABEL, MAX_DOCX_CHARS, resolvePageWindow, pageWindowLabel } from "../shared/docLimits.js";
 import type { AccountView } from "../shared/account.js";
 import type {
@@ -1077,6 +1084,96 @@ export function applyFindingsFilter(query: string): void {
   }
 }
 
+/**
+ * Settings → Protection: every Never block rule, with its justification,
+ * scope and match, removable. No invisible permanent exceptions.
+ */
+export async function renderExceptionRules(): Promise<void> {
+  const list = document.getElementById("exceptions-list");
+  const empty = document.getElementById("exceptions-empty");
+  if (!list) return;
+  const rules = await loadFindingExceptions();
+  list.replaceChildren();
+  if (empty) empty.hidden = rules.length > 0;
+  for (const rule of rules) {
+    const li = el("li", "finding exception-rule");
+    const meta = el("div", "exception-rule__meta");
+    const categoryLabel = getDisplayCategoryLabel(currentLang, rule.category);
+    const title = el(
+      "strong",
+      undefined,
+      rule.match === "value"
+        ? t(currentLang, "exception_match_value", { preview: rule.valuePreview ?? categoryLabel })
+        : t(currentLang, "exception_match_category", { category: categoryLabel })
+    );
+    const scopeText =
+      rule.scope === "page"
+        ? t(currentLang, "exception_scope_page", { place: rule.scopeKey ?? "" })
+        : t(currentLang, "exception_scope_general");
+    const justificationText = t(currentLang, `just_${rule.justification.replace(/-/g, "_")}`);
+    const detail = el(
+      "span",
+      "footnote",
+      `${categoryLabel} · ${scopeText} · ${justificationText}${rule.note ? ` · ${rule.note}` : ""}`
+    );
+    meta.append(title, detail);
+    const removeBtn = el("button", "btn btn--ghost btn--sm", t(currentLang, "settings_exceptions_remove"));
+    removeBtn.type = "button";
+    removeBtn.setAttribute("aria-label", `${t(currentLang, "settings_exceptions_remove")}: ${title.textContent}`);
+    removeBtn.addEventListener("click", () => {
+      void (async () => {
+        await removeFindingException(rule.id);
+        await renderExceptionRules();
+      })();
+    });
+    li.append(meta, removeBtn);
+    list.appendChild(li);
+  }
+}
+
+function setFindingMenuStatus(message: string): void {
+  const statusEl = document.getElementById("status");
+  if (statusEl) statusEl.textContent = message;
+  const summaryEl = document.getElementById("scan-summary");
+  if (summaryEl) summaryEl.hidden = false;
+}
+
+function openProfileCreation(): void {
+  document.querySelector<HTMLButtonElement>('[data-tab="logic"]')?.click();
+  const accordion = document.getElementById("name-profiles-accordion") as HTMLDetailsElement | null;
+  if (accordion) accordion.open = true;
+  document.getElementById("np-name-input")?.focus();
+}
+
+async function fetchPageFindingValue(findingId: string): Promise<string | null> {
+  try {
+    const pinnedId = lastState?.pinnedTarget?.pinnedTabId;
+    const tabId = typeof pinnedId === "number" ? pinnedId : (await getActiveWebTab())?.id;
+    if (typeof tabId !== "number") return null;
+    const resp = (await chrome.tabs.sendMessage(
+      tabId,
+      { type: "FINDING_ACTION_VALUE", findingId },
+      { frameId: 0 }
+    )) as { ok?: boolean; value?: string } | undefined;
+    return resp?.ok && typeof resp.value === "string" ? resp.value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchDocumentFindingValue(fileKey: string, findingId: string): Promise<string | null> {
+  try {
+    const resp = (await chrome.runtime.sendMessage({
+      type: "OFFSCREEN_FINDING_VALUE",
+      fileKey,
+      findingId,
+    })) as { ok?: boolean; value?: string } | undefined;
+    return resp?.ok && typeof resp.value === "string" ? resp.value : null;
+  } catch {
+    return null;
+  }
+}
+
 export function renderFindings(findings: Finding[]): void {
   const list = document.getElementById("findings-list") as HTMLUListElement | null;
   const count = document.getElementById("results-count") as HTMLSpanElement | null;
@@ -1181,10 +1278,30 @@ export function renderFindings(findings: Finding[]): void {
     }
     main.append(head, preview, meta);
 
-    if (check) item.append(check, main);
+    item.classList.add("finding--has-menu");
+    const menu = createFindingMenu({
+      lang: currentLang,
+      category: finding.category,
+      preview: finding.preview,
+      surface: "page",
+      scopeKey: pageScopeKeyForUrl(lastState?.pinnedTarget?.url ?? currentWebTabUrl),
+      getValue: () => fetchPageFindingValue(finding.id),
+      onStatus: setFindingMenuStatus,
+      onCreateProfile: openProfileCreation,
+      onRuleSaved: () => {
+        // The rule applies from the next scan/paste; this finding is no
+        // longer selected for masking and the exception is disclosed.
+        if (check?.checked) {
+          check.checked = false;
+          check.dispatchEvent(new Event("change"));
+        }
+        void renderExceptionRules();
+      },
+    });
+    if (check) item.append(check, main, menu);
     else {
       main.style.paddingLeft = "0";
-      item.append(main);
+      item.append(main, menu);
     }
     fragment.appendChild(item);
   }
@@ -1918,6 +2035,13 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
                 : "Coverage: Ready";
     }
   }
+  const exceptedNoteEl = document.getElementById("excepted-count-note");
+  if (exceptedNoteEl && stateToUse) {
+    const excepted = stateToUse.exceptedCount ?? 0;
+    exceptedNoteEl.textContent =
+      excepted > 0 ? t(currentLang, "excepted_count_note", { count: excepted }) : "";
+    exceptedNoteEl.hidden = excepted === 0;
+  }
   const skippedProfilesEl = document.getElementById("skipped-profiles-summary");
   if (skippedProfilesEl && stateToUse) {
     if (stateToUse.skippedProfiles && stateToUse.skippedProfiles.length > 0) {
@@ -2367,6 +2491,8 @@ interface DocUiState {
   truncated?: boolean;
   /** Priority Items enabled but vault locked for this pass: not checked. */
   priorityItemsLocked?: boolean;
+  /** Findings excepted by the user's Never block rules in this pass. */
+  exceptedCount?: number;
   /**
    * True when the bytes came from a screen capture rather than the original
    * file, so OCR quality is bounded by the on-screen size. Carried into the
@@ -2459,6 +2585,7 @@ async function openFullScreenReview(
     totalPages: doc.totalPages ?? doc.pages.length,
     pageOffset: doc.pageOffset ?? 0,
     truncated: doc.truncated === true,
+    exceptedCount: doc.exceptedCount ?? 0,
     degraded,
     source,
   };
@@ -2879,6 +3006,13 @@ function renderDocFindings(): void {
   }
   const totalFindings = lastDoc.pages.reduce((n, p) => n + p.findings.length, 0);
   if (countBadge) countBadge.textContent = `${totalFindings} detected`;
+  const docExceptedEl = document.getElementById("doc-excepted-count-note");
+  if (docExceptedEl) {
+    const excepted = lastDoc.exceptedCount ?? 0;
+    docExceptedEl.textContent =
+      excepted > 0 ? t(currentLang, "excepted_count_note", { count: excepted }) : "";
+    docExceptedEl.hidden = excepted === 0;
+  }
 
   const allDocFindings = lastDoc.pages.flatMap((p) => p.findings);
   updateComplianceScorecard(
@@ -2926,7 +3060,26 @@ function renderDocFindings(): void {
       main.append(head, preview, meta);
 
       const context = el("div", "finding__context", `Page ${page.index + 1} — ${finding.contextPreview ?? ""}`);
-      item.append(check, main, context);
+      item.classList.add("finding--has-menu");
+      const docForMenu = lastDoc;
+      const menu = createFindingMenu({
+        lang: currentLang,
+        category: finding.category,
+        preview: finding.preview,
+        surface: "document",
+        scopeKey: documentScopeKeyForName(docForMenu.name),
+        getValue: () => fetchDocumentFindingValue(docForMenu.fileKey, finding.id),
+        onStatus: (message) => setDocStatus(message, false),
+        onCreateProfile: openProfileCreation,
+        onRuleSaved: () => {
+          if (check.checked) {
+            check.checked = false;
+            check.dispatchEvent(new Event("change"));
+          }
+          void renderExceptionRules();
+        },
+      });
+      item.append(check, main, menu, context);
       list.appendChild(item);
     }
   }
@@ -5947,7 +6100,18 @@ export async function initPopup(): Promise<void> {
                   }
                 })();
               });
-              li.append(meta, promoteBtn);
+              const menu = createFindingMenu({
+                lang: currentLang,
+                category: "possible_name",
+                preview: cand.value,
+                surface: "page",
+                scopeKey: pageScopeKeyForUrl(lastState?.pinnedTarget?.url ?? currentWebTabUrl),
+                getValue: async () => cand.value,
+                onStatus: setFindingMenuStatus,
+                onCreateProfile: openProfileCreation,
+                onRuleSaved: () => void renderExceptionRules(),
+              });
+              li.append(meta, promoteBtn, menu);
               scanForNamesList.appendChild(li);
             }
           }
@@ -6056,7 +6220,29 @@ export async function initPopup(): Promise<void> {
                   }
                 })();
               });
-              li.append(meta, promoteBtn);
+              const menu = createFindingMenu({
+                lang: currentLang,
+                category: "medical_record_number",
+                preview: cand.value,
+                surface: "page",
+                scopeKey: pageScopeKeyForUrl(lastState?.pinnedTarget?.url ?? currentWebTabUrl),
+                getValue: async () => {
+                  try {
+                    const resp = (await chrome.tabs.sendMessage(
+                      targetTabId,
+                      { type: "FINDING_ACTION_SPAN_VALUE", start: cand.start, end: cand.end },
+                      { frameId: 0 }
+                    )) as { ok?: boolean; value?: string } | undefined;
+                    return resp?.ok && typeof resp.value === "string" ? resp.value : null;
+                  } catch {
+                    return null;
+                  }
+                },
+                onStatus: setFindingMenuStatus,
+                onCreateProfile: openProfileCreation,
+                onRuleSaved: () => void renderExceptionRules(),
+              });
+              li.append(meta, promoteBtn, menu);
               scanForNamesList.appendChild(li);
             }
           }
@@ -6288,6 +6474,7 @@ export async function initPopup(): Promise<void> {
     })();
   });
   void renderCustomNameProfilesUi();
+  void renderExceptionRules();
 
   // ---------- Encrypted local Priority Items ----------
   const priorityEnabledToggle = document.getElementById("priority-items-enabled-toggle") as HTMLInputElement | null;
@@ -8059,6 +8246,7 @@ export async function initPopup(): Promise<void> {
       doc.pageOffset = message.pageOffset ?? 0;
       doc.truncated = message.truncated === true;
       doc.priorityItemsLocked = message.priorityItemsLocked === true;
+      doc.exceptedCount = message.exceptedCount ?? 0;
       renderDoc(doc);
       if (previousChecked && previousKnownIds) {
         for (const page of doc.pages) {

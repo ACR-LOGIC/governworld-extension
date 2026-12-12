@@ -290,7 +290,11 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
     );
     assertOk(response, "preview");
     if (response.op !== "preview") throw new Error("Unexpected offscreen response.");
-    return { pages: response.pages, truncated: response.truncated === true };
+    return {
+      pages: response.pages,
+      truncated: response.truncated === true,
+      exceptedCount: response.exceptedCount ?? 0,
+    };
   }
 
   async redact(

@@ -93,6 +93,8 @@ export interface DocSession {
    * part of the document was never read.
    */
   truncated: boolean;
+  /** Findings excepted by the user's Never block rules in the last pass. */
+  exceptedCount?: number;
 }
 
 const sessions = new Map<string, DocSession>();
@@ -211,6 +213,7 @@ interface PersistedSession {
   pageLimit?: number;
   /** Absent in a record from a build before the character cap was disclosed. */
   truncated?: boolean;
+  exceptedCount?: number;
   /** Last activity, for the sandbox idle lock. Absent in older records. */
   lastActivityAt?: number;
 }
@@ -230,6 +233,7 @@ function persistSession(session: DocSession): void {
     totalPages: session.totalPages,
     pageLimit: session.pageLimit,
     truncated: session.truncated,
+    exceptedCount: session.exceptedCount,
     lastActivityAt: Date.now(),
   };
   void chrome.storage.session.set({ [LAST_SESSION_KEY]: record }).catch(() => undefined);
@@ -301,6 +305,7 @@ export async function restoreLastSession(): Promise<DocSession | null> {
     // field means "not disclosed", which is the safe direction for a claim
     // about what was read.
     truncated: record.truncated === true,
+    exceptedCount: typeof record.exceptedCount === "number" ? record.exceptedCount : 0,
   };
   sessions.set(session.docId, session);
   setLastDocId(session.docId);
@@ -603,7 +608,7 @@ export async function previewDocument(
   /** Maximum pages to process in this pass; full-document uses the count. */
   maxPages = MAX_DOC_PAGES,
   priorityItems?: import("../shared/priorityItems.js").PriorityItem[]
-): Promise<{ docId: string; pages: DocumentPage[]; pageOffset: number; totalPages: number; truncated: boolean }> {
+): Promise<{ docId: string; pages: DocumentPage[]; pageOffset: number; totalPages: number; truncated: boolean; exceptedCount: number }> {
   // The pipeline runs in an offscreen document (Chromium-only). On browsers
   // without it, say so plainly instead of failing deep in the job queue.
   if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
@@ -637,7 +642,7 @@ export async function previewDocument(
     : settings.enabledCategories;
   cancelledFileKeys.delete(fileKey);
   inFlightFileKeys.add(fileKey);
-  let previewed: { pages: DocumentPage[]; truncated: boolean };
+  let previewed: { pages: DocumentPage[]; truncated: boolean; exceptedCount?: number };
   try {
     await clearAllFiles();
     if (cancelledFileKeys.has(fileKey)) {
@@ -707,6 +712,7 @@ export async function previewDocument(
     totalPages: Math.max(pageWindow.total, pages.length + pageWindow.offset),
     pageLimit: effectiveMaxPages,
     truncated: previewed.truncated === true,
+    exceptedCount: previewed.exceptedCount ?? 0,
   });
   setLastDocId(docId);
   persistSession(sessions.get(docId)!);
@@ -716,6 +722,7 @@ export async function previewDocument(
     pageOffset: pageWindow.offset,
     totalPages: Math.max(pageWindow.total, pages.length + pageWindow.offset),
     truncated: previewed.truncated === true,
+    exceptedCount: previewed.exceptedCount ?? 0,
   };
 }
 

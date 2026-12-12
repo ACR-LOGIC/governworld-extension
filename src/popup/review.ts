@@ -14,7 +14,11 @@ import { previewObjectUrl } from "../shared/docStore.js";
 import { evaluateComplianceScore } from "../shared/complianceScore.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
-import type { DocKind, DocPageMeta, Finding, Rect, RedactionStyle, RedactionOptions } from "../shared/types.js";
+import type { DocKind, DocPageMeta, Finding, FindingCategory, Rect, RedactionStyle, RedactionOptions } from "../shared/types.js";
+import { createFindingMenu } from "./findingMenu.js";
+import { documentScopeKeyForName } from "../shared/findingExceptions.js";
+import { loadSettings } from "../shared/settings.js";
+import { t, type LanguageCode } from "../shared/i18n.js";
 
 ensureInvokerPolyfill();
 
@@ -41,6 +45,8 @@ interface ReviewSession {
   pageOffset: number;
   /** True when a Word document was cut at the character cap. */
   truncated: boolean;
+  /** Findings excepted by the user's Never block rules in this pass. */
+  exceptedCount?: number;
   /** True when the bytes came from a screen capture rather than the original file. */
   degraded: boolean;
   source: "original" | "capture";
@@ -97,6 +103,7 @@ const dom = {
 };
 
 let session: ReviewSession | null = null;
+let reviewLang: LanguageCode = "en";
 let findings: ReviewFinding[] = [];
 const selected = new Set<string>();
 /** Per-page redraw, so a style change repaints every sheet. */
@@ -220,7 +227,41 @@ function renderFindingsList(): void {
       check.dispatchEvent(new Event("change"));
     });
 
-    li.append(check, label);
+    const menu = createFindingMenu({
+      lang: reviewLang,
+      category: finding.category as FindingCategory,
+      preview: finding.preview,
+      surface: "document",
+      scopeKey: documentScopeKeyForName(session?.name),
+      getValue: async () => {
+        if (!session) return null;
+        try {
+          const resp = (await chrome.runtime.sendMessage({
+            type: "OFFSCREEN_FINDING_VALUE",
+            fileKey: session.fileKey,
+            findingId: finding.id,
+          })) as { ok?: boolean; value?: string } | undefined;
+          return resp?.ok && typeof resp.value === "string" ? resp.value : null;
+        } catch {
+          return null;
+        }
+      },
+      onStatus: (message, isError) => setActionStatus(message, isError),
+      onCreateProfile: () => {
+        try {
+          window.open(chrome.runtime.getURL("popup.html"));
+        } catch {
+          setActionStatus("Open the GovernWorld popup, then Logic → Custom Name Profiles to create a profile.");
+        }
+      },
+      onRuleSaved: () => {
+        if (check.checked) {
+          check.checked = false;
+          check.dispatchEvent(new Event("change"));
+        }
+      },
+    });
+    li.append(check, label, menu);
     dom.findings.append(li);
   }
   if (dom.redact) dom.redact.disabled = selected.size === 0;
@@ -423,12 +464,21 @@ function loadSessionFromStorage(value: unknown): ReviewSession | null {
         : pages.length + pageOffset,
     pageOffset,
     truncated: v.truncated === true,
+    exceptedCount:
+      typeof v.exceptedCount === "number" && Number.isSafeInteger(v.exceptedCount) && v.exceptedCount > 0
+        ? v.exceptedCount
+        : 0,
     degraded: v.degraded === true,
     source: v.source === "capture" ? "capture" : "original",
   };
 }
 
 async function hydrateFromSession(): Promise<void> {
+  try {
+    reviewLang = (await loadSettings()).language;
+  } catch {
+    reviewLang = "en";
+  }
   session = null;
   findings = [];
   selected.clear();
@@ -504,6 +554,14 @@ async function hydrateFromSession(): Promise<void> {
       dom.textLimitNotice.hidden = true;
       dom.textLimitNotice.textContent = "";
     }
+  }
+
+  const exceptedNote = document.getElementById("excepted-count-note");
+  if (exceptedNote) {
+    const excepted = session.exceptedCount ?? 0;
+    exceptedNote.textContent =
+      excepted > 0 ? t(reviewLang, "excepted_count_note", { count: excepted }) : "";
+    exceptedNote.hidden = excepted === 0;
   }
 
   for (const page of session.pages) {
