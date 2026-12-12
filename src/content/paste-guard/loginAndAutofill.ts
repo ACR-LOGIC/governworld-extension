@@ -440,6 +440,18 @@ export class AutofillValueTracker {
     return false;
   }
 
+  /**
+   * Last values seen for an element, without mutating state. Callers use
+   * this BEFORE detectNonUserFill (which absorbs the new value) to learn
+   * what pre-existing text a quarantine must keep instead of clearing the
+   * whole field.
+   */
+  peekValues(el: HTMLElement): { lastValue: string; lastInspectedValue: string } | undefined {
+    const prev = this.states.get(el);
+    if (!prev) return undefined;
+    return { lastValue: prev.lastValue, lastInspectedValue: prev.lastInspectedValue };
+  }
+
   hasChangedSinceInspection(el: HTMLElement, currentValue: string): boolean {
     const prev = this.states.get(el);
     return currentValue.length > 0 && currentValue !== (prev?.lastInspectedValue ?? "");
