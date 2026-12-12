@@ -69,6 +69,11 @@ const EQUIVALENT_PAYLOADS: Array<[string, unknown]> = [
   ["NAVIGATION_RESCAN url too long", { type: "NAVIGATION_RESCAN", requestId: "r1", mode: "local", url: `https://example.com/${"a".repeat(2048)}`, settings: SETTINGS }],
   ["NAVIGATION_RESCAN empty url", { type: "NAVIGATION_RESCAN", requestId: "r1", mode: "local", url: "", settings: SETTINGS }],
   ["NAVIGATION_RESCAN bad settings", { type: "NAVIGATION_RESCAN", requestId: "r1", mode: "local", url: "https://example.com/", settings: null }],
+  // NAVIGATION_CLEAR
+  ["NAVIGATION_CLEAR valid", { type: "NAVIGATION_CLEAR", requestId: "r1", url: "https://example.com/a" }],
+  ["NAVIGATION_CLEAR empty url", { type: "NAVIGATION_CLEAR", requestId: "r1", url: "" }],
+  ["NAVIGATION_CLEAR url too long", { type: "NAVIGATION_CLEAR", requestId: "r1", url: `https://example.com/${"a".repeat(2048)}` }],
+  ["NAVIGATION_CLEAR missing url", { type: "NAVIGATION_CLEAR", requestId: "r1" }],
   // APPLY_MASKS / COPY_REDACTED_TEXT / REMOVE_MASKS
   ["APPLY_MASKS valid", { type: "APPLY_MASKS", requestId: "r1", sessionId: "s1", findingIds: ["f1", "f2"] }],
   ["APPLY_MASKS findingIds not array", { type: "APPLY_MASKS", requestId: "r1", sessionId: "s1", findingIds: "f1" }],
@@ -167,7 +172,7 @@ describe("validateContentMessage equivalence with validateMessage", () => {
       [...subsetBlock.slice(0, subsetBlock.indexOf("]);")).matchAll(/"([A-Z_]+)"/g)].map((m) => m[1])
     );
     expect(subsetTypes).toEqual(switchCases);
-    expect(subsetTypes.size).toBe(10);
+    expect(subsetTypes.size).toBe(11);
   });
 
   it("content script no longer imports the full validator module", () => {

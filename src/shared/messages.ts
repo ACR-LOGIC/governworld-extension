@@ -784,6 +784,10 @@ export function validateMessage(raw: unknown): ValidationResult {
         },
       };
     }
+    case "NAVIGATION_CLEAR": {
+      if (typeof raw.url !== "string" || raw.url.length === 0 || raw.url.length > 2048) return { ok: false, error: "Invalid url" };
+      return { ok: true, message: { type, requestId, url: raw.url } };
+    }
     case "SCAN_PROGRESS":
     case "POPUP_SCAN_PROGRESS": {
       if (typeof raw.sessionId !== "string" || !raw.sessionId) return { ok: false, error: "Invalid sessionId" };

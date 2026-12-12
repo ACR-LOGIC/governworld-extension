@@ -218,6 +218,12 @@ describe("navigation rescan (worker)", () => {
     expect((cleared?.state as Record<string, unknown>).scanned).toBe(false);
     await wait(450);
     expect(tabSent.some((t) => t.message.type === "NAVIGATION_RESCAN")).toBe(false);
+    // But the content script is told to clear its session/masks, so the
+    // popup's honest 0/0 never stands over painted masks.
+    const clear = tabSent.find((t) => t.message.type === "NAVIGATION_CLEAR");
+    expect(clear).toBeDefined();
+    expect(clear?.tabId).toBe(7);
+    expect(clear?.message.url).toBe("https://example.test/record#second");
   });
 
   it("full navigation clears the session and sends no same-document nudge", async () => {
@@ -227,6 +233,7 @@ describe("navigation rescan (worker)", () => {
     expect(sessionStore.get("scan:7")).toBeUndefined();
     await wait(450);
     expect(tabSent.some((t) => t.message.type === "NAVIGATION_RESCAN")).toBe(false);
+    expect(tabSent.some((t) => t.message.type === "NAVIGATION_CLEAR")).toBe(false);
   });
 
   it("same-URL reload (status loading, no URL change) clears the stale session", async () => {

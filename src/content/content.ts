@@ -95,6 +95,8 @@ if (g.__gwRedactionContentLoaded !== true) {
   let activeSessionTimeoutMs = DEFAULT_SESSION_TIMEOUT_MS;
 
   let sessionId: string | null = null;
+  /** URL the live session describes; a different href means navigation. */
+  let sessionUrl = "";
   let pageTargetId: string | null = null;
   let lastScanMode: "local" | "cloud" = "local";
   let lastSelectedProfileIds: string[] | undefined;
@@ -181,6 +183,7 @@ if (g.__gwRedactionContentLoaded !== true) {
 
   function clearSession() {
     sessionId = null;
+    sessionUrl = "";
     pageTargetId = null;
     nodeIds.clear();
     tableCandidateFallbacks.clear();
@@ -695,6 +698,7 @@ if (g.__gwRedactionContentLoaded !== true) {
     const sessionTimeoutMs = settings.sessionTimeoutMs;
     activeSessionTimeoutMs = sessionTimeoutMs;
     currentSettings = settings;
+    sessionUrl = typeof location !== "undefined" ? location.href : "";
     findingValues.clear();
     lastExceptedCount = 0;
     activeExceptionRules = await loadFindingExceptions();
@@ -1467,6 +1471,35 @@ if (g.__gwRedactionContentLoaded !== true) {
   // the session clears and the page stays honestly unscanned.
   let lastNavigationUrl = "";
   let lastNavigationAt = 0;
+  /**
+   * Opt-out navigation clear: session, painted masks, and manual covers
+   * all end together, so nothing painted stands over a page the popup
+   * reports as unscanned. Used by the worker NAVIGATION_CLEAR nudge
+   * (page-world pushState the isolated-world patch cannot see), by
+   * hash/popstate opt-out, and by the mutation gate below.
+   */
+  const clearForNavigationOptOut = (url: string): void => {
+    lastNavigationUrl = url;
+    lastNavigationAt = Date.now();
+    if (navigationRescanTimer !== null) {
+      clearTimeout(navigationRescanTimer);
+      navigationRescanTimer = null;
+    }
+    manualSelectionRanges = [];
+    manualRedaction.clear();
+    clearSession();
+  };
+  /**
+   * True when the live session describes a URL we have left and the user
+   * opted out of rescan-on-navigation: the mutation layer must not
+   * re-detect, repaint, or emit for the new page until a manual scan.
+   */
+  const navigationOptOutPending = (): boolean =>
+    Boolean(sessionId) &&
+    currentSettings?.rescanOnNavigation === false &&
+    sessionUrl !== "" &&
+    typeof location !== "undefined" &&
+    location.href !== sessionUrl;
   const invalidateOnNavigation = (override?: {
     settings: ScanSettings;
     mode: "local" | "cloud";
@@ -1486,8 +1519,11 @@ if (g.__gwRedactionContentLoaded !== true) {
     const mode = override?.mode ?? lastScanMode;
     lastNavigationUrl = typeof location !== "undefined" ? location.href : "";
     lastNavigationAt = Date.now();
+    if (!shouldRescan) {
+      clearForNavigationOptOut(lastNavigationUrl);
+      return false;
+    }
     clearSession();
-    if (!shouldRescan) return false;
     navigationRescanTimer = setTimeout(() => {
       navigationRescanTimer = null;
       const nextSession = crypto.randomUUID();
@@ -1582,8 +1618,9 @@ if (g.__gwRedactionContentLoaded !== true) {
     if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "FINDING_ACTION_SPAN_VALUE") {
       // Three-dot menu on a Scan-for-Medical candidate: resolve its span in
       // the current scan text. Bounded, session-only, own pages only.
-      const req = raw as { start?: unknown; end?: unknown };
+      const req = raw as { start?: unknown; end?: unknown; sessionId?: unknown };
       const valid =
+        req.sessionId === sessionId &&
         typeof req.start === "number" &&
         typeof req.end === "number" &&
         req.start >= 0 &&
@@ -1710,6 +1747,7 @@ if (g.__gwRedactionContentLoaded !== true) {
 
         sendResponse({
           ok: true,
+          sessionId,
           dictionaryReady: gate.ok,
           degraded: gate.degraded,
           ...(gate.error ? { dictionaryError: gate.error } : {}),
@@ -1762,16 +1800,22 @@ if (g.__gwRedactionContentLoaded !== true) {
             start: hit.start,
             end: hit.end,
           }));
-        sendResponse({ ok: true, candidates });
+        sendResponse({ ok: true, sessionId, candidates });
       })();
       return true;
     }
 
     if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "PROMOTE_MEDICAL_TERM_CANDIDATE") {
       void (async () => {
-        const req = raw as { start?: unknown; end?: unknown; confidence?: unknown; entityType?: unknown };
+        const req = raw as { start?: unknown; end?: unknown; confidence?: unknown; entityType?: unknown; sessionId?: unknown };
         if (!sessionId || !currentSettings || !combined) {
           sendResponse({ ok: false, error: "Run a page scan first before promoting candidates." });
+          return;
+        }
+        // Candidates are bound to the session that produced them: a stale
+        // panel's offsets must never mask whatever text now sits there.
+        if (req.sessionId !== sessionId) {
+          sendResponse({ ok: false, error: "Stale candidate: the page was rescanned or navigated. Run the scan again." });
           return;
         }
         const hasValidSpan =
@@ -1827,9 +1871,13 @@ if (g.__gwRedactionContentLoaded !== true) {
 
     if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "PROMOTE_NAME_CANDIDATE") {
       void (async () => {
-        const req = raw as { candidateId?: unknown; start?: unknown; end?: unknown; confidence?: unknown };
+        const req = raw as { candidateId?: unknown; start?: unknown; end?: unknown; confidence?: unknown; sessionId?: unknown };
         if (!sessionId || !currentSettings || !combined) {
           sendResponse({ ok: false, error: "Run a page scan first before promoting candidates." });
+          return;
+        }
+        if (req.sessionId !== sessionId) {
+          sendResponse({ ok: false, error: "Stale candidate: the page was rescanned or navigated. Run the scan again." });
           return;
         }
         const hasValidSpan =
@@ -2008,6 +2056,20 @@ if (g.__gwRedactionContentLoaded !== true) {
               selectedProfileIds: msg.selectedProfileIds,
             });
             sendResponse({ ok: true, started });
+            break;
+          }
+          case "NAVIGATION_CLEAR": {
+            // Worker clear for an opt-out same-document navigation. A
+            // stale clear for a URL we already left must not wipe a fresh
+            // manual scan of the current page; a session that describes
+            // some other URL than the one shown is stale either way.
+            const here = typeof location !== "undefined" ? location.href : "";
+            if (here !== msg.url && sessionUrl === here && sessionId) {
+              sendResponse({ ok: true, deduped: true });
+              break;
+            }
+            clearForNavigationOptOut(here || msg.url);
+            sendResponse({ ok: true, cleared: true });
             break;
           }
           case "SCAN_PAGE": {
@@ -2365,6 +2427,10 @@ if (g.__gwRedactionContentLoaded !== true) {
 
   async function rescanAffectedRegions(batch: MutationBatch): Promise<void> {
     if (!sessionId || !currentSettings) return;
+    if (navigationOptOutPending()) {
+      clearForNavigationOptOut(location.href);
+      return;
+    }
     const settings = currentSettings;
 
     const affectedNodeIds = getAffectedNodeIds(batch, nodeIds);
@@ -2467,6 +2533,12 @@ if (g.__gwRedactionContentLoaded !== true) {
       overlay?.clear();
     }
 
+    // The URL may have changed under an opt-out while this rescan ran:
+    // never emit (or leave painted) results for a page the user left.
+    if (navigationOptOutPending()) {
+      clearForNavigationOptOut(location.href);
+      return;
+    }
     // Notify service worker and popup after every incremental rescan so badge
     // and findings count stay synchronized with on-page overlay masks (Task P3).
     void emitScanResult(`rescan_${Date.now()}`);
@@ -2506,6 +2578,12 @@ if (g.__gwRedactionContentLoaded !== true) {
     if (mutationObserver) return;
     mutationObserver = observeMutations(document, (batch) => {
       if (!sessionId) return;
+      if (navigationOptOutPending()) {
+        // SPA swap under an opt-out, seen before the worker clear lands:
+        // clear once and never repaint/emit for the new page.
+        clearForNavigationOptOut(location.href);
+        return;
+      }
 
       const filteredBatch: MutationBatch = {
         addedNodes: batch.addedNodes.filter((n) => !isInternalUiNode(n)),
@@ -2529,7 +2607,10 @@ if (g.__gwRedactionContentLoaded !== true) {
       if (mutationDebounceTimer !== null) clearTimeout(mutationDebounceTimer);
       mutationDebounceTimer = setTimeout(() => {
         mutationDebounceTimer = null;
-        if (pendingMutationBatch && sessionId) {
+        if (pendingMutationBatch && sessionId && navigationOptOutPending()) {
+          pendingMutationBatch = null;
+          clearForNavigationOptOut(location.href);
+        } else if (pendingMutationBatch && sessionId) {
           const batchToScan = pendingMutationBatch;
           pendingMutationBatch = null;
           void rescanAffectedRegions(batchToScan);

@@ -224,6 +224,7 @@ describe("V4: page-level Scan for Medical Terms button", () => {
 
     const resp = (await call({ type: "SCAN_FOR_MEDICAL_TERMS_PASS" })) as {
       ok?: boolean;
+      sessionId?: string;
       candidates?: Array<{ entityType?: string; start: number; end: number; confidence: number }>;
     };
     expect(resp.ok).toBe(true);
@@ -235,6 +236,7 @@ describe("V4: page-level Scan for Medical Terms button", () => {
 
     const promote = (await call({
       type: "PROMOTE_MEDICAL_TERM_CANDIDATE",
+      sessionId: resp.sessionId,
       start: rx?.start,
       end: rx?.end,
       confidence: rx?.confidence,

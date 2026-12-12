@@ -19,7 +19,7 @@ import {
  *
  * Why: bundling all 121 message types into dist/content.js left 88 bytes of
  * headroom under the 370,000-byte gate. The content script handles only the
- * 10 types below through validation (7 more types are intercepted before
+ * 11 types below through validation (7 more types are intercepted before
  * validation in content.ts and never reach a validator). Everything else
  * fails closed here with the same "Unknown message type" error the full
  * validator returns for unrecognized types.
@@ -38,6 +38,7 @@ export type ContentMessage = Extract<
     type:
       | "SCAN_PAGE"
       | "NAVIGATION_RESCAN"
+      | "NAVIGATION_CLEAR"
       | "APPLY_MASKS"
       | "COPY_REDACTED_TEXT"
       | "REMOVE_MASKS"
@@ -56,6 +57,7 @@ export type ContentValidationResult =
 const CONTENT_MESSAGE_TYPES = new Set<string>([
   "SCAN_PAGE",
   "NAVIGATION_RESCAN",
+  "NAVIGATION_CLEAR",
   "APPLY_MASKS",
   "COPY_REDACTED_TEXT",
   "REMOVE_MASKS",
@@ -115,6 +117,10 @@ export function validateContentMessage(raw: unknown): ContentValidationResult {
           ...(Array.isArray(raw.selectedProfileIds) ? { selectedProfileIds: raw.selectedProfileIds.slice(0, 50) } : {}),
         },
       };
+    }
+    case "NAVIGATION_CLEAR": {
+      if (typeof raw.url !== "string" || raw.url.length === 0 || raw.url.length > 2048) return { ok: false, error: "Invalid url" };
+      return { ok: true, message: { type, requestId, url: raw.url } };
     }
     case "APPLY_MASKS":
     case "COPY_REDACTED_TEXT": {
