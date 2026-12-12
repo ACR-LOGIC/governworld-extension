@@ -1,0 +1,763 @@
+// Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
+/* eslint-disable security/detect-object-injection -- Fixed-shape records read from extension storage under constant keys. */
+
+/**
+ * Document sandbox passcode lock.
+ *
+ * Staged document bytes (the uploaded original, page previews, redacted pages
+ * and waiting redacted copies) live in the extension's private IndexedDB
+ * store. Before this module they sat there as plaintext: anyone who opened
+ * the browser profile could read a staged document that still contained the
+ * very PII/PHI the user was about to redact.
+ *
+ * The first time a document is staged, the user sets a passcode (any length
+ * they choose) plus two security questions. A random sandbox key encrypts
+ * every staged record at rest (AES-256-GCM, per-record IV, record key as
+ * additional data). The sandbox key itself is never stored in the clear: it
+ * is wrapped under a key derived from the passcode and, separately, under a
+ * key derived from each normalized security answer, so either backup answer
+ * can unlock. Answers are also kept as salted PBKDF2 hashes so a wrong
+ * answer is rejected without touching the wrapped key. The passcode and the
+ * answers are never stored in plaintext anywhere.
+ *
+ * Unlock state lives only in `chrome.storage.session` (browser memory,
+ * cleared when the browser closes) and expires after
+ * DOC_SANDBOX_IDLE_LOCK_MS without document activity, so walking away from
+ * an open browser does not leave staged documents reachable. Locking never
+ * deletes anything; deletion paths (clear, purge, TTL, discard) never need
+ * the key.
+ *
+ * Failure flow (the owner's design, exactly): 5 wrong passcode attempts move
+ * to security question 1; a wrong answer gets one second try, then question
+ * 2; failing question 2 locks the sandbox for 24 hours. After the 24 hours
+ * the user may try again, for up to 3 cycles total. After the third failed
+ * cycle the only path is reset: wipe the staged sandbox copies (the user's
+ * original file outside the sandbox is never touched) and set a new
+ * passcode and questions. Attempt/cycle/lockout state is persisted in
+ * `chrome.storage.local`, so it survives browser restarts and works offline.
+ * A monotonic last-seen timestamp stops a rolled-back clock from shortening
+ * a lockout; a clock set forward can still end one early, which is a known
+ * limit of any offline lock.
+ *
+ * This is separate from the Priority Items vault password (privateVault.ts):
+ * different credential, different key, different data. Neither unlocks the
+ * other, and a forgotten vault password remains unrecoverable.
+ *
+ * This module must never be imported by the content script: content.js is
+ * within bytes of its size gate, and page code has no business holding the
+ * sandbox key.
+ */
+
+export const DOC_SANDBOX_VERSION = 1;
+export const DOC_SANDBOX_STORAGE_KEY = "docSandboxLock";
+export const DOC_SANDBOX_SESSION_KEY = "docSandboxUnlock";
+export const DOC_SANDBOX_PBKDF2_ITERATIONS = 600_000;
+export const DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS = 5;
+export const DOC_SANDBOX_LOCKOUT_MS = 24 * 60 * 60 * 1000;
+export const DOC_SANDBOX_MAX_CYCLES = 3;
+export const DOC_SANDBOX_IDLE_LOCK_MS = 5 * 60 * 1000;
+
+const KEY_BYTES = 32;
+const SALT_BYTES = 16;
+const IV_BYTES = 12;
+/** Envelope magic: "GWSB1" + NUL. Plaintext legacy records lack it. */
+const ENVELOPE_MAGIC = new Uint8Array([0x47, 0x57, 0x53, 0x42, 0x31, 0x00]);
+
+export type DocSandboxStage = "passcode" | "question1" | "question2" | "locked24h" | "reset-required";
+
+export interface DocSandboxStorage {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+interface WrappedKey {
+  saltB64: string;
+  ivB64: string;
+  ciphertextB64: string;
+  iterations: number;
+}
+
+interface SecurityQuestionRecord {
+  question: string;
+  /** Salted PBKDF2 hash of the normalized answer; never the answer itself. */
+  hashSaltB64: string;
+  hashB64: string;
+  iterations: number;
+  /** Sandbox key wrapped under a key derived from the normalized answer. */
+  wrap: WrappedKey;
+}
+
+export interface DocSandboxConfig {
+  version: number;
+  passcodeWrap: WrappedKey;
+  questions: [SecurityQuestionRecord, SecurityQuestionRecord];
+  stage: DocSandboxStage;
+  failedPasscodeAttempts: number;
+  question1Attempts: number;
+  cyclesFailed: number;
+  lockedUntil?: number;
+  lastSeenAt: number;
+  createdAt: number;
+}
+
+export interface DocSandboxState {
+  configured: boolean;
+  unlocked: boolean;
+  stage: DocSandboxStage;
+  /** Passcode attempts left in this cycle (stage "passcode" only). */
+  passcodeAttemptsRemaining: number;
+  /** The question to show now, for question stages; otherwise null. */
+  currentQuestion: string | null;
+  question1AttemptsRemaining: number;
+  cyclesFailed: number;
+  cyclesRemaining: number;
+  lockedUntil: number | null;
+  resetRequired: boolean;
+}
+
+export type DocSandboxAttemptResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "wrong" | "wrong-stage" | "locked24h" | "reset-required" | "not-configured";
+      state: DocSandboxState;
+    };
+
+export class DocSandboxLockedError extends Error {
+  readonly code = "DOC_SANDBOX_LOCKED";
+  constructor(message = "The document sandbox is locked. Unlock it with your passcode to continue.") {
+    super(message);
+    this.name = "DocSandboxLockedError";
+  }
+}
+
+export function isDocSandboxLockedError(error: unknown): boolean {
+  return (
+    error instanceof DocSandboxLockedError ||
+    (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "DOC_SANDBOX_LOCKED")
+  );
+}
+
+/**
+ * Deterministic answer normalization: case, surrounding/repeated whitespace
+ * and accents do not matter (" José  María " and "jose maria" are the same
+ * answer), everything else does.
+ */
+export function normalizeSecurityAnswer(answer: string): string {
+  return answer
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ");
+}
+
+const textEncoder = new TextEncoder();
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function randomBytes(length: number): Uint8Array {
+  const out = new Uint8Array(length);
+  crypto.getRandomValues(out);
+  return out;
+}
+
+function asBufferSource(bytes: Uint8Array): BufferSource {
+  return bytes as unknown as BufferSource;
+}
+
+async function deriveKey(secret: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    textEncoder.encode(secret.normalize("NFKC")),
+    "PBKDF2",
+    false,
+    ["deriveKey", "deriveBits"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: asBufferSource(salt), iterations, hash: "SHA-256" },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+async function deriveHash(secret: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    textEncoder.encode(secret.normalize("NFKC")),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: asBufferSource(salt), iterations, hash: "SHA-256" },
+    material,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a[i]! ^ b[i]!;
+  return diff === 0;
+}
+
+async function wrapSandboxKey(sandboxKey: Uint8Array, secret: string, aad: string): Promise<WrappedKey> {
+  const salt = randomBytes(SALT_BYTES);
+  const iterations = DOC_SANDBOX_PBKDF2_ITERATIONS;
+  const kek = await deriveKey(secret, salt, iterations);
+  const iv = randomBytes(IV_BYTES);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: asBufferSource(iv), additionalData: asBufferSource(textEncoder.encode(aad)), tagLength: 128 },
+      kek,
+      asBufferSource(sandboxKey),
+    ),
+  );
+  return { saltB64: bytesToBase64(salt), ivB64: bytesToBase64(iv), ciphertextB64: bytesToBase64(ciphertext), iterations };
+}
+
+async function unwrapSandboxKey(wrap: WrappedKey, secret: string, aad: string): Promise<Uint8Array> {
+  const kek = await deriveKey(secret, base64ToBytes(wrap.saltB64), wrap.iterations);
+  const key = new Uint8Array(
+    await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: asBufferSource(base64ToBytes(wrap.ivB64)),
+        additionalData: asBufferSource(textEncoder.encode(aad)),
+        tagLength: 128,
+      },
+      kek,
+      asBufferSource(base64ToBytes(wrap.ciphertextB64)),
+    ),
+  );
+  if (key.length !== KEY_BYTES) throw new Error("Invalid sandbox key.");
+  return key;
+}
+
+const passcodeAad = (): string => `governworld:docsandbox:passcode:${DOC_SANDBOX_VERSION}`;
+const answerAad = (index: number): string => `governworld:docsandbox:answer:${DOC_SANDBOX_VERSION}:${index}`;
+
+/** Encrypt one staged record. The record key is bound as additional data. */
+export async function encryptStagedBytes(
+  sandboxKey: Uint8Array,
+  recordKey: string,
+  plaintext: ArrayBuffer,
+): Promise<ArrayBuffer> {
+  const aesKey = await crypto.subtle.importKey("raw", asBufferSource(sandboxKey), { name: "AES-GCM" }, false, [
+    "encrypt",
+  ]);
+  const iv = randomBytes(IV_BYTES);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      {
+        name: "AES-GCM",
+        iv: asBufferSource(iv),
+        additionalData: asBufferSource(textEncoder.encode(`governworld:docsandbox:record:${recordKey}`)),
+        tagLength: 128,
+      },
+      aesKey,
+      plaintext,
+    ),
+  );
+  const out = new Uint8Array(ENVELOPE_MAGIC.length + IV_BYTES + ciphertext.length);
+  out.set(ENVELOPE_MAGIC, 0);
+  out.set(iv, ENVELOPE_MAGIC.length);
+  out.set(ciphertext, ENVELOPE_MAGIC.length + IV_BYTES);
+  return out.buffer as ArrayBuffer;
+}
+
+export function isEncryptedStagedBytes(bytes: ArrayBuffer): boolean {
+  if (bytes.byteLength < ENVELOPE_MAGIC.length + IV_BYTES + 16) return false;
+  const head = new Uint8Array(bytes, 0, ENVELOPE_MAGIC.length);
+  return ENVELOPE_MAGIC.every((b, i) => head[i] === b);
+}
+
+export async function decryptStagedBytes(
+  sandboxKey: Uint8Array,
+  recordKey: string,
+  envelope: ArrayBuffer,
+): Promise<ArrayBuffer> {
+  const bytes = new Uint8Array(envelope);
+  const iv = bytes.subarray(ENVELOPE_MAGIC.length, ENVELOPE_MAGIC.length + IV_BYTES);
+  const ciphertext = bytes.subarray(ENVELOPE_MAGIC.length + IV_BYTES);
+  const aesKey = await crypto.subtle.importKey("raw", asBufferSource(sandboxKey), { name: "AES-GCM" }, false, [
+    "decrypt",
+  ]);
+  return crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: asBufferSource(iv),
+      additionalData: asBufferSource(textEncoder.encode(`governworld:docsandbox:record:${recordKey}`)),
+      tagLength: 128,
+    },
+    aesKey,
+    asBufferSource(ciphertext),
+  );
+}
+
+interface SessionUnlock {
+  keyB64: string;
+  unlockedAt: number;
+  lastActivityAt: number;
+}
+
+function isConfig(value: unknown): value is DocSandboxConfig {
+  if (typeof value !== "object" || value === null) return false;
+  const c = value as Partial<DocSandboxConfig>;
+  return (
+    c.version === DOC_SANDBOX_VERSION &&
+    typeof c.passcodeWrap === "object" &&
+    c.passcodeWrap !== null &&
+    Array.isArray(c.questions) &&
+    c.questions.length === 2 &&
+    typeof c.stage === "string" &&
+    typeof c.failedPasscodeAttempts === "number" &&
+    typeof c.cyclesFailed === "number"
+  );
+}
+
+function isSessionUnlock(value: unknown): value is SessionUnlock {
+  if (typeof value !== "object" || value === null) return false;
+  const s = value as Partial<SessionUnlock>;
+  return typeof s.keyB64 === "string" && typeof s.lastActivityAt === "number";
+}
+
+/**
+ * Storage adapters over chrome.storage. `local` persists the lock config and
+ * failure state across restarts; `session` holds the unlocked key in browser
+ * memory only. Where chrome.storage.session is unavailable the unlock falls
+ * back to this context's memory, which still locks on context teardown.
+ */
+const memorySession = new Map<string, unknown>();
+
+function chromeArea(area: "local" | "session"): DocSandboxStorage | null {
+  try {
+    const storage = (globalThis as { chrome?: { storage?: Record<string, unknown> } }).chrome?.storage;
+    const candidate = storage?.[area] as
+      | {
+          get(key: string): Promise<Record<string, unknown>>;
+          set(items: Record<string, unknown>): Promise<void>;
+          remove(key: string): Promise<void>;
+        }
+      | undefined;
+    if (!candidate || typeof candidate.get !== "function" || typeof candidate.set !== "function") return null;
+    return {
+      async get(key: string): Promise<unknown> {
+        const raw = await candidate.get(key);
+        return raw?.[key];
+      },
+      async set(key: string, value: unknown): Promise<void> {
+        await candidate.set({ [key]: value });
+      },
+      async remove(key: string): Promise<void> {
+        await candidate.remove(key);
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function defaultDocSandboxStorage(): { local: DocSandboxStorage | null; session: DocSandboxStorage } {
+  const session =
+    chromeArea("session") ??
+    ({
+      async get(key: string): Promise<unknown> {
+        return memorySession.get(key);
+      },
+      async set(key: string, value: unknown): Promise<void> {
+        memorySession.set(key, value);
+      },
+      async remove(key: string): Promise<void> {
+        memorySession.delete(key);
+      },
+    } satisfies DocSandboxStorage);
+  return { local: chromeArea("local"), session };
+}
+
+export interface DocSandboxOptions {
+  local?: DocSandboxStorage | null;
+  session?: DocSandboxStorage;
+  now?: () => number;
+}
+
+export class DocSandbox {
+  private readonly local: DocSandboxStorage | null;
+  private readonly session: DocSandboxStorage;
+  private readonly now: () => number;
+
+  constructor(options: DocSandboxOptions = {}) {
+    const defaults = defaultDocSandboxStorage();
+    this.local = options.local !== undefined ? options.local : defaults.local;
+    this.session = options.session ?? defaults.session;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  /** False where extension storage is absent (unit tests, non-extension pages). */
+  get storageAvailable(): boolean {
+    return this.local !== null;
+  }
+
+  private async loadConfig(): Promise<DocSandboxConfig | null> {
+    if (!this.local) return null;
+    const raw = await this.local.get(DOC_SANDBOX_STORAGE_KEY).catch(() => undefined);
+    return isConfig(raw) ? raw : null;
+  }
+
+  private async saveConfig(config: DocSandboxConfig): Promise<void> {
+    if (!this.local) throw new Error("Extension storage is unavailable.");
+    await this.local.set(DOC_SANDBOX_STORAGE_KEY, config);
+  }
+
+  /**
+   * Effective clock for lockout decisions: never earlier than the last time
+   * this sandbox was seen, so rolling the system clock back cannot shorten
+   * a 24-hour lockout. Persists the high-water mark.
+   */
+  private async effectiveNow(config: DocSandboxConfig): Promise<number> {
+    const now = Math.max(this.now(), config.lastSeenAt || 0);
+    if (now !== config.lastSeenAt) {
+      config.lastSeenAt = now;
+      await this.saveConfig(config).catch(() => undefined);
+    }
+    return now;
+  }
+
+  private async loadSession(): Promise<SessionUnlock | null> {
+    const raw = await this.session.get(DOC_SANDBOX_SESSION_KEY).catch(() => undefined);
+    return isSessionUnlock(raw) ? raw : null;
+  }
+
+  private async setSession(sandboxKey: Uint8Array): Promise<void> {
+    const now = this.now();
+    const record: SessionUnlock = { keyB64: bytesToBase64(sandboxKey), unlockedAt: now, lastActivityAt: now };
+    await this.session.set(DOC_SANDBOX_SESSION_KEY, record);
+  }
+
+  /** Lock now: drop the unlocked key. Staged bytes stay encrypted at rest. */
+  async lock(): Promise<void> {
+    await this.session.remove(DOC_SANDBOX_SESSION_KEY).catch(() => undefined);
+  }
+
+  /**
+   * The unlocked sandbox key, or null when locked (never unlocked, browser
+   * restarted, explicitly locked, or idle past the limit — idle expiry also
+   * clears the session record so the key does not linger).
+   */
+  async unlockedKey(): Promise<Uint8Array | null> {
+    const session = await this.loadSession();
+    if (!session) return null;
+    if (this.now() - session.lastActivityAt > DOC_SANDBOX_IDLE_LOCK_MS) {
+      await this.lock();
+      return null;
+    }
+    try {
+      const key = base64ToBytes(session.keyB64);
+      return key.length === KEY_BYTES ? key : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Record document activity so an active session does not idle-lock mid-job. */
+  async touchActivity(): Promise<void> {
+    const session = await this.loadSession();
+    if (!session) return;
+    const now = this.now();
+    if (now - session.lastActivityAt < 30_000) return;
+    session.lastActivityAt = now;
+    await this.session.set(DOC_SANDBOX_SESSION_KEY, session).catch(() => undefined);
+  }
+
+  private stateFrom(config: DocSandboxConfig | null, unlocked: boolean, now: number): DocSandboxState {
+    if (!config) {
+      return {
+        configured: false,
+        unlocked: false,
+        stage: "passcode",
+        passcodeAttemptsRemaining: DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS,
+        currentQuestion: null,
+        question1AttemptsRemaining: 2,
+        cyclesFailed: 0,
+        cyclesRemaining: DOC_SANDBOX_MAX_CYCLES,
+        lockedUntil: null,
+        resetRequired: false,
+      };
+    }
+    const lockedUntil =
+      config.stage === "locked24h" && typeof config.lockedUntil === "number" && config.lockedUntil > now
+        ? config.lockedUntil
+        : null;
+    return {
+      configured: true,
+      unlocked,
+      stage: config.stage,
+      passcodeAttemptsRemaining: Math.max(0, DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS - config.failedPasscodeAttempts),
+      currentQuestion:
+        config.stage === "question1"
+          ? config.questions[0].question
+          : config.stage === "question2"
+            ? config.questions[1].question
+            : null,
+      question1AttemptsRemaining: Math.max(0, 2 - config.question1Attempts),
+      cyclesFailed: config.cyclesFailed,
+      cyclesRemaining: Math.max(0, DOC_SANDBOX_MAX_CYCLES - config.cyclesFailed),
+      lockedUntil,
+      resetRequired: config.stage === "reset-required",
+    };
+  }
+
+  /**
+   * Current state, applying time-based transitions: a 24-hour lockout that
+   * has elapsed returns to the passcode stage for the next cycle (attempt
+   * counters reset; failed cycles are remembered until a successful unlock).
+   */
+  async getState(): Promise<DocSandboxState> {
+    const config = await this.loadConfig();
+    if (!config) return this.stateFrom(null, false, this.now());
+    const now = await this.effectiveNow(config);
+    if (config.stage === "locked24h" && typeof config.lockedUntil === "number" && now >= config.lockedUntil) {
+      config.stage = "passcode";
+      config.failedPasscodeAttempts = 0;
+      config.question1Attempts = 0;
+      config.lockedUntil = undefined;
+      await this.saveConfig(config).catch(() => undefined);
+    }
+    const unlocked = (await this.unlockedKey()) !== null;
+    return this.stateFrom(config, unlocked, now);
+  }
+
+  /**
+   * First-time setup (or setup after a reset wipe). The passcode may be any
+   * non-empty length the user chooses; both questions and answers are
+   * required. Leaves the sandbox unlocked for the document being staged.
+   */
+  async setup(input: {
+    passcode: string;
+    question1: string;
+    answer1: string;
+    question2: string;
+    answer2: string;
+  }): Promise<void> {
+    if (!this.local) throw new Error("Extension storage is unavailable.");
+    const existing = await this.loadConfig();
+    if (existing) throw new Error("The document sandbox is already set up.");
+    const passcode = input.passcode.normalize("NFKC");
+    if (passcode.length === 0) throw new Error("Choose a passcode for the document sandbox.");
+    const questions = [input.question1.trim(), input.question2.trim()];
+    const answers = [normalizeSecurityAnswer(input.answer1), normalizeSecurityAnswer(input.answer2)];
+    if (!questions[0] || !questions[1]) throw new Error("Both security questions are required.");
+    if (!answers[0] || !answers[1]) throw new Error("Both security answers are required.");
+
+    const sandboxKey = randomBytes(KEY_BYTES);
+    const passcodeWrap = await wrapSandboxKey(sandboxKey, passcode, passcodeAad());
+    const questionRecords: SecurityQuestionRecord[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const hashSalt = randomBytes(SALT_BYTES);
+      const hash = await deriveHash(answers[i]!, hashSalt, DOC_SANDBOX_PBKDF2_ITERATIONS);
+      questionRecords.push({
+        question: questions[i]!,
+        hashSaltB64: bytesToBase64(hashSalt),
+        hashB64: bytesToBase64(hash),
+        iterations: DOC_SANDBOX_PBKDF2_ITERATIONS,
+        wrap: await wrapSandboxKey(sandboxKey, answers[i]!, answerAad(i)),
+      });
+    }
+    const now = this.now();
+    const config: DocSandboxConfig = {
+      version: DOC_SANDBOX_VERSION,
+      passcodeWrap,
+      questions: [questionRecords[0]!, questionRecords[1]!],
+      stage: "passcode",
+      failedPasscodeAttempts: 0,
+      question1Attempts: 0,
+      cyclesFailed: 0,
+      lastSeenAt: now,
+      createdAt: now,
+    };
+    await this.saveConfig(config);
+    await this.setSession(sandboxKey);
+  }
+
+  private async succeed(config: DocSandboxConfig, sandboxKey: Uint8Array): Promise<DocSandboxAttemptResult> {
+    config.stage = "passcode";
+    config.failedPasscodeAttempts = 0;
+    config.question1Attempts = 0;
+    config.cyclesFailed = 0;
+    config.lockedUntil = undefined;
+    config.lastSeenAt = Math.max(config.lastSeenAt || 0, this.now());
+    await this.saveConfig(config);
+    await this.setSession(sandboxKey);
+    return { ok: true };
+  }
+
+  private async failCycle(config: DocSandboxConfig, now: number): Promise<DocSandboxState> {
+    config.cyclesFailed += 1;
+    config.failedPasscodeAttempts = 0;
+    config.question1Attempts = 0;
+    if (config.cyclesFailed >= DOC_SANDBOX_MAX_CYCLES) {
+      config.stage = "reset-required";
+      config.lockedUntil = undefined;
+    } else {
+      config.stage = "locked24h";
+      config.lockedUntil = now + DOC_SANDBOX_LOCKOUT_MS;
+    }
+    await this.saveConfig(config);
+    return this.stateFrom(config, false, now);
+  }
+
+  /** One passcode attempt. Only counted in the passcode stage. */
+  async tryPasscode(passcode: string): Promise<DocSandboxAttemptResult> {
+    const config = await this.loadConfig();
+    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, this.now()) };
+    const now = await this.effectiveNow(config);
+    const state = await this.getState();
+    if (state.resetRequired) return { ok: false, reason: "reset-required", state };
+    if (state.lockedUntil !== null) return { ok: false, reason: "locked24h", state };
+    if (config.stage !== "passcode") return { ok: false, reason: "wrong-stage", state };
+
+    try {
+      const key = await unwrapSandboxKey(config.passcodeWrap, passcode.normalize("NFKC"), passcodeAad());
+      return this.succeed(config, key);
+    } catch {
+      config.failedPasscodeAttempts += 1;
+      if (config.failedPasscodeAttempts >= DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS) {
+        config.stage = "question1";
+        config.question1Attempts = 0;
+      }
+      config.lastSeenAt = Math.max(config.lastSeenAt || 0, now);
+      await this.saveConfig(config);
+      return { ok: false, reason: "wrong", state: this.stateFrom(config, false, now) };
+    }
+  }
+
+  /**
+   * One security-answer attempt, for whichever question stage is current.
+   * Question 1 allows a second try; failing it moves to question 2, and
+   * failing question 2 ends the cycle (24-hour lockout, or reset after the
+   * third cycle). A correct answer to either question unlocks.
+   */
+  async tryAnswer(answer: string): Promise<DocSandboxAttemptResult> {
+    const config = await this.loadConfig();
+    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, this.now()) };
+    const now = await this.effectiveNow(config);
+    const state = await this.getState();
+    if (state.resetRequired) return { ok: false, reason: "reset-required", state };
+    if (state.lockedUntil !== null) return { ok: false, reason: "locked24h", state };
+    if (config.stage !== "question1" && config.stage !== "question2") {
+      return { ok: false, reason: "wrong-stage", state };
+    }
+    const index = config.stage === "question1" ? 0 : 1;
+    const record = config.questions[index];
+    const normalized = normalizeSecurityAnswer(answer);
+    const hash = await deriveHash(normalized, base64ToBytes(record.hashSaltB64), record.iterations);
+    if (normalized.length > 0 && timingSafeEqual(hash, base64ToBytes(record.hashB64))) {
+      try {
+        const key = await unwrapSandboxKey(record.wrap, normalized, answerAad(index));
+        return this.succeed(config, key);
+      } catch {
+        // Hash matched but the wrap did not open: treat as a wrong answer
+        // rather than leaking which half failed.
+      }
+    }
+    if (index === 0) {
+      config.question1Attempts += 1;
+      if (config.question1Attempts >= 2) config.stage = "question2";
+      config.lastSeenAt = Math.max(config.lastSeenAt || 0, now);
+      await this.saveConfig(config);
+      return { ok: false, reason: "wrong", state: this.stateFrom(config, false, now) };
+    }
+    const nextState = await this.failCycle(config, now);
+    return { ok: false, reason: "wrong", state: nextState };
+  }
+
+  /**
+   * Remove the lock configuration entirely. The caller must wipe the staged
+   * sandbox copies first (they are encrypted under the old key and would
+   * otherwise become unreadable orphans); the user's original file outside
+   * the sandbox is never touched by either step.
+   */
+  async clearConfig(): Promise<void> {
+    await this.lock();
+    if (this.local) await this.local.remove(DOC_SANDBOX_STORAGE_KEY);
+  }
+}
+
+/** Shared instance for extension contexts; tests construct their own. */
+let shared: DocSandbox | null = null;
+export function docSandbox(): DocSandbox {
+  if (!shared) shared = new DocSandbox();
+  return shared;
+}
+
+export type StagedCryptoMode =
+  | { mode: "unconfigured" }
+  | { mode: "unlocked"; key: Uint8Array }
+  | { mode: "locked" };
+
+/**
+ * How staged-record reads/writes must behave right now. Unconfigured (no
+ * passcode set yet, or no extension storage) keeps the legacy plaintext
+ * path so pre-setup records and non-extension contexts keep working; once
+ * configured, records are encrypted when unlocked and refused when locked.
+ */
+export async function resolveStagedCrypto(sandbox: DocSandbox = docSandbox()): Promise<StagedCryptoMode> {
+  if (!sandbox.storageAvailable) return { mode: "unconfigured" };
+  const state = await sandbox.getState().catch(() => null);
+  if (!state || !state.configured) return { mode: "unconfigured" };
+  const key = await sandbox.unlockedKey();
+  if (!key) return { mode: "locked" };
+  void sandbox.touchActivity();
+  return { mode: "unlocked", key };
+}
+
+/** Encrypt for storage, or pass through when the sandbox is not set up yet. */
+export async function encryptForStaging(recordKey: string, plaintext: ArrayBuffer): Promise<ArrayBuffer> {
+  const cryptoMode = await resolveStagedCrypto();
+  if (cryptoMode.mode === "unconfigured") return plaintext;
+  if (cryptoMode.mode === "locked") throw new DocSandboxLockedError();
+  return encryptStagedBytes(cryptoMode.key, recordKey, plaintext);
+}
+
+/**
+ * Decrypt a staged record. A legacy plaintext record (staged before setup)
+ * is returned as-is only while unlocked or unconfigured; while locked,
+ * nothing staged is readable, plaintext or not.
+ */
+export async function decryptFromStaging(recordKey: string, stored: ArrayBuffer): Promise<ArrayBuffer> {
+  const cryptoMode = await resolveStagedCrypto();
+  if (cryptoMode.mode === "unconfigured") {
+    if (isEncryptedStagedBytes(stored)) throw new DocSandboxLockedError();
+    return stored;
+  }
+  if (cryptoMode.mode === "locked") throw new DocSandboxLockedError();
+  if (!isEncryptedStagedBytes(stored)) return stored;
+  try {
+    return await decryptStagedBytes(cryptoMode.key, recordKey, stored);
+  } catch {
+    throw new DocSandboxLockedError(
+      "This staged document could not be decrypted with the current sandbox passcode.",
+    );
+  }
+}

@@ -4130,6 +4130,34 @@ html[data-surface="sidepanel"] .doc-thumbs {
   color: var(--text);
   padding: 16px;
 }
+.doc-sandbox-dialog {
+  max-width: 340px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  padding: 16px;
+}
+.doc-sandbox-field {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.doc-sandbox-field input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  box-sizing: border-box;
+}
+.doc-sandbox-error {
+  color: var(--danger, #b00020);
+}
+.doc-sandbox-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
 .doc-profile-prompt-dialog {
   max-width: 340px;
   border: 1px solid var(--border);

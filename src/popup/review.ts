@@ -11,6 +11,7 @@
 // implementation.
 
 import { previewObjectUrl } from "../shared/docStore.js";
+import { resolveStagedCrypto } from "../shared/docSandbox.js";
 import { evaluateComplianceScore } from "../shared/complianceScore.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
@@ -482,6 +483,17 @@ async function hydrateFromSession(): Promise<void> {
   session = null;
   findings = [];
   selected.clear();
+  // Sandbox passcode lock: a locked sandbox shows nothing here, even if this
+  // page was opened directly. Unlock from the extension popup, then reopen.
+  if ((await resolveStagedCrypto().catch(() => null))?.mode === "locked") {
+    if (dom.stageStatus) {
+      dom.stageStatus.textContent =
+        "The document sandbox is locked. Unlock it from the extension, then reopen this review.";
+    }
+    setActionStatus("Document sandbox locked.", true);
+    if (dom.redact) dom.redact.disabled = true;
+    return;
+  }
   for (const redraw of redrawers) redraw();
 
   let raw: Record<string, unknown> = {};

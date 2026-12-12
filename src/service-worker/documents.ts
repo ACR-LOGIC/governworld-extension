@@ -36,6 +36,7 @@ import {
   loadPendingRedactedDownloads,
 } from "./redactedDownloads.js";
 import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.js";
+import { DocSandboxLockedError, resolveStagedCrypto } from "../shared/docSandbox.js";
 
 /**
  * Document session management for the service worker. File bytes are held in
@@ -118,6 +119,24 @@ export function lockAllSessions(): void {
 export function unlockSession(docId: string): boolean {
   return lockedDocIds.delete(docId);
 }
+/**
+ * Sandbox passcode lock gate for worker-side document work. Staged bytes are
+ * encrypted at rest (docSandbox.ts); while locked the worker must not read,
+ * scan or redact them — including from an in-memory session that predates
+ * the lock. Deletion/purge paths never call this: they need no key.
+ */
+export async function assertDocSandboxUnlocked(): Promise<void> {
+  const cryptoMode = await resolveStagedCrypto();
+  if (cryptoMode.mode === "locked") {
+    lockAllSessions();
+    throw new DocSandboxLockedError();
+  }
+}
+
+export async function isDocSandboxLocked(): Promise<boolean> {
+  return (await resolveStagedCrypto()).mode === "locked";
+}
+
 const inFlightFileKeys = new Set<string>();
 const cancelledFileKeys = new Set<string>();
 let lastDocId: string | null = null;
@@ -257,6 +276,12 @@ export function getLastSession(): DocSession | null {
  * descriptor points at is gone.
  */
 export async function restoreLastSession(): Promise<DocSession | null> {
+  // Passcode-locked sandbox: do not decrypt staged bytes or hand findings to
+  // the popup. The popup prompts for the passcode first, then asks again.
+  if (await isDocSandboxLocked()) {
+    lockAllSessions();
+    return null;
+  }
   const live = getLastSession();
   if (live) return live;
 
@@ -579,6 +604,7 @@ export async function countDocument(input: {
   kind: DocKind;
 }): Promise<number> {
   if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
+  await assertDocSandboxUnlocked();
   const bytes = await readFile(input.fileKey);
   if (!bytes) throw new Error("The selected file is no longer available. Please re-open it.");
   if (bytes.byteLength > MAX_DOC_BYTES) throw new Error("Document is too large to process on this device.");
@@ -612,6 +638,7 @@ export async function previewDocument(
   // The pipeline runs in an offscreen document (Chromium-only). On browsers
   // without it, say so plainly instead of failing deep in the job queue.
   if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
+  await assertDocSandboxUnlocked();
   const bytes = await readFile(fileKey);
   if (!bytes) throw new Error("The selected file is no longer available. Please re-open it.");
   if (bytes.byteLength > MAX_DOC_BYTES) throw new Error("Document is too large to process on this device.");
@@ -742,6 +769,7 @@ export async function scanDocumentForNames(
   addedCount: number;
 }> {
   if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
+  await assertDocSandboxUnlocked();
   const live = (docId ? sessions.get(docId) : undefined) ?? (await restoreLastSession());
   if (!live) {
     throw new Error("Load a document first before scanning for additional names.");
@@ -836,6 +864,7 @@ export async function scanDocumentForMedicalTerms(
   addedCount: number;
 }> {
   if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
+  await assertDocSandboxUnlocked();
   const live = (docId ? sessions.get(docId) : undefined) ?? (await restoreLastSession());
   if (!live) throw new Error("Load a document first before scanning for medical terms.");
   const settings = await loadSettings();
@@ -910,6 +939,7 @@ export async function redactDocument(
   if (lockedDocIds.has(docId)) {
     throw new Error("This staged document is locked. Resume it first, then redact.");
   }
+  await assertDocSandboxUnlocked();
   // Require the original document bytes: if they changed since the preview,
   // the boxes describe a different file and redacting now would paint them
   // onto the wrong content while every pixel check still passes.

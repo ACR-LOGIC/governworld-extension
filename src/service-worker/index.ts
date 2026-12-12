@@ -25,6 +25,7 @@ import {
   sha256Hex,
   unlockSession as unlockDocSession,
   lockAllSessions as lockAllDocSessions,
+  isDocSandboxLocked,
 } from "./documents.js";
 import { DocumentCancelledError } from "../document-pipeline/contract.js";
 import { analyzeExamples, testPattern } from "../shared/wizardAnalyzer.js";
@@ -4937,7 +4938,10 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         break;
       }
       case "POPUP_DOC_RESUME": {
-        unlockDocSession(msg.docId);
+        // Resume is not an unlock: with a sandbox passcode set, the session
+        // only unlocks after the passcode (or a security answer) has opened
+        // the sandbox. While locked, Resume does nothing.
+        if (!(await isDocSandboxLocked())) unlockDocSession(msg.docId);
         await broadcastPendingDownloads(msg.requestId);
         break;
       }

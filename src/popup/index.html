@@ -538,6 +538,36 @@
           <button id="doc-resume-delete-btn" class="btn btn--ghost btn--sm" type="button">Delete staged document</button>
         </div>
       </dialog>
+      <dialog id="doc-sandbox-dialog" class="doc-sandbox-dialog" aria-modal="true" aria-labelledby="doc-sandbox-title">
+        <h3 id="doc-sandbox-title">Protect staged documents</h3>
+        <p id="doc-sandbox-explain" class="footnote"></p>
+        <p id="doc-sandbox-error" class="footnote doc-sandbox-error" role="alert" hidden></p>
+        <div id="doc-sandbox-setup-fields">
+          <label class="doc-sandbox-field"><span id="doc-sandbox-passcode-label">Sandbox passcode (any length you choose)</span>
+            <input id="doc-sandbox-passcode" type="password" autocomplete="new-password" /></label>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-passcode-confirm-label">Confirm passcode</span>
+            <input id="doc-sandbox-passcode-confirm" type="password" autocomplete="new-password" /></label>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-question1-label">Security question 1</span>
+            <input id="doc-sandbox-question1" type="text" autocomplete="off" /></label>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-answer1-label">Answer 1</span>
+            <input id="doc-sandbox-answer1" type="text" autocomplete="off" /></label>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-question2-label">Security question 2</span>
+            <input id="doc-sandbox-question2" type="text" autocomplete="off" /></label>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-answer2-label">Answer 2</span>
+            <input id="doc-sandbox-answer2" type="text" autocomplete="off" /></label>
+        </div>
+        <div id="doc-sandbox-unlock-fields" hidden>
+          <p id="doc-sandbox-question-text" class="footnote" hidden></p>
+          <label class="doc-sandbox-field"><span id="doc-sandbox-secret-label">Sandbox passcode</span>
+            <input id="doc-sandbox-secret" type="password" autocomplete="current-password" /></label>
+          <p id="doc-sandbox-attempts" class="footnote"></p>
+        </div>
+        <div class="doc-sandbox-dialog__actions">
+          <button id="doc-sandbox-primary-btn" class="btn btn--primary btn--sm" type="button">Continue</button>
+          <button id="doc-sandbox-reset-btn" class="btn btn--ghost btn--sm" type="button" hidden>Reset sandbox (wipe staged copies)</button>
+          <button id="doc-sandbox-cancel-btn" class="btn btn--ghost btn--sm" type="button">Cancel</button>
+        </div>
+      </dialog>
       <dialog id="doc-profile-prompt-dialog" class="doc-profile-prompt-dialog" aria-modal="true" aria-labelledby="doc-profile-prompt-title">
         <h3 id="doc-profile-prompt-title" data-i18n="doc_profile_prompt_title">Which profile applies to this document?</h3>
         <p class="footnote" data-i18n="doc_profile_prompt_desc">Pick any saved profile that should also run on this document, or scan with no profile. Profiles set to always run still run either way. Dismissing this scans with your current selection.</p>
@@ -682,13 +712,14 @@
         </div>
 
         <p id="doc-staging-help" class="summary__note">
-          Document bytes and page previews stay staged only in your browser&rsquo;s local storage during active review.
+          Document bytes and page previews stay staged only in your browser&rsquo;s local storage during active review, encrypted under your document sandbox passcode once you set one. The sandbox locks after 5 minutes without document activity.
           <strong>Cancel</strong> aborts rendering/OCR and clears staged bytes immediately; <strong>Start Over</strong> removes all staged keys for this document.
         </p>
 
         <div id="doc-staged-audit" class="summary doc-staged-audit" role="region" aria-label="Staged storage audit">
           <div class="doc-staged-audit__row">
             <span id="doc-staged-summary" class="summary__note" data-i18n="doc_staged_zero">Staged data: 0 keys (0 B)</span>
+            <button id="doc-sandbox-lock-btn" class="btn btn--ghost btn--sm" type="button" hidden>Lock sandbox now</button>
             <button id="doc-purge-staged-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="doc_purge_staged_btn">Purge staged data</button>
           </div>
           <div id="doc-purge-confirm-bar" class="doc-staged-audit__confirm" hidden>

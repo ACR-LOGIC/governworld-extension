@@ -513,7 +513,16 @@ export async function retryPendingRedactedDownload(
     }
   }
 
-  const buf = await readBytes(rec.redactedKey);
+  let buf: ArrayBuffer | null;
+  try {
+    buf = await readBytes(rec.redactedKey);
+  } catch (err) {
+    // Sandbox passcode lock: the waiting copy stays put, encrypted, until
+    // the user unlocks and retries. Never discard it for being locked.
+    const msg = err instanceof Error ? err.message : "Redacted copy could not be read.";
+    await updatePendingRedactedDownload(copyId, { state: "interrupted", error: msg });
+    return { ok: false, error: msg };
+  }
   if (!buf || buf.byteLength === 0) {
     return { ok: false, error: "Redacted copy is no longer available in local storage." };
   }

@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
+import { decryptFromStaging, encryptForStaging } from "./docSandbox.js";
 
 /**
  * Staged-document storage shared by the popup and the service worker.
@@ -234,7 +235,11 @@ async function commitWrite(commit: (tx: IDBTransaction) => void, label: string):
 }
 
 export async function docStoreFile(fileKey: string, bytes: ArrayBuffer): Promise<void> {
-  await commitWrite((tx) => tx.objectStore(STORE).put(bytes, fileKey), "store the file");
+  // Sandbox passcode lock: staged bytes are encrypted at rest once the user
+  // has set a passcode, and refused while locked (docSandbox.ts). Deletion
+  // paths below never need the key.
+  const stored = await encryptForStaging(fileKey, bytes);
+  await commitWrite((tx) => tx.objectStore(STORE).put(stored, fileKey), "store the file");
   await docPutMeta(fileKey, Date.now());
 }
 
@@ -437,9 +442,11 @@ export async function docGetStagedStats(): Promise<StagedDataStats> {
 }
 
 export async function docReadFile(fileKey: string): Promise<ArrayBuffer | null> {
-  return executeRead<ArrayBuffer | null>((store, resolve, reject) => {
+  const stored = await executeRead<ArrayBuffer | null>((store, resolve, reject) => {
     const req = store.get(fileKey);
     req.onsuccess = () => resolve((req.result as ArrayBuffer | undefined) ?? null);
     req.onerror = () => reject(req.error ?? new Error("Could not read the file"));
   }, "read the file");
+  if (!stored) return null;
+  return decryptFromStaging(fileKey, stored);
 }
