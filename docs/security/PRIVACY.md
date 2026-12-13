@@ -1,9 +1,9 @@
 # GovernWorld Data Authority — Privacy Policy
 
-- **Version:** 2.4.0
+- **Version:** 2.5.0
 - **Applies to Extension Version:** 0.6.0
-- **Effective date:** December 11, 2026
-- **Last updated:** December 11, 2026
+- **Effective date:** December 12, 2026
+- **Last updated:** December 12, 2026
 - **Product:** GovernWorld Data Authority (browser extension)
 - **Developer:** Andres Chavez Ramirez (ACR LOGIC)
 - **Website:** governworld.acrlogic.com
@@ -19,7 +19,7 @@
 
 ACR LOGIC ("ACR LOGIC," "GovernWorld," "we," "us," or "our") respects the privacy of individuals who use the GovernWorld Data Authority browser extension (the "Extension").
 
-This Privacy Policy describes how the Extension handles information when you install or use it, including information processed locally on your device, information you voluntarily provide when using an optional GovernWorld account, information you voluntarily submit as a community contribution, and information associated with optional GovernWorld services.
+This Privacy Policy describes how the Extension handles information when you install or use it, including information processed locally on your device, information you voluntarily provide when using an optional GovernWorld account, information associated with optional GovernWorld services.
 
 GovernWorld is designed around a principle of **local processing whenever local processing is sufficient.**
 
@@ -41,7 +41,7 @@ GovernWorld is designed to minimize unnecessary transmission of sensitive inform
 - Do not transmit protected content merely because it is being inspected.
 - Do not require an account for basic local redaction functionality.
 - Do not require GovernWorld servers to receive the content being protected in order to perform local detection.
-- Allow users to decide whether locally created detection logic remains private or is voluntarily contributed to the GovernWorld community.
+- Keep locally created detection logic private on the device; community rule packs were removed from the Extension (2026-12-12).
 - Separate detection logic from the underlying data used to create or test that logic.
 - Use authenticated GovernWorld services only when a feature specifically requires them.
 
@@ -94,13 +94,12 @@ The Extension also stores only the following non-content data:
 - Settings and preferences you choose (e.g. which categories to detect).
 - Temporary scan session state that is cleared when your browser closes, including the origin (only) of tabs where you activated the paste/submit guard, remembered in session storage so the guard can re-arm after reload/navigation.
 - Local detection rules, rule metadata, and signed audit material needed for local operation.
-- If you expressly choose to contribute a rule, the rule name, category, pattern, flags, capture setting, confidence, context cues, and length bounds may be sent to the GovernWorld community service for review. Original examples, documents, and page content are not included in that request.
 
 **Cloud analysis (future, optional, off by default).** If and when cloud analysis ships, it will be an opt-in, per-operation feature. Before any cloud request you will be shown exactly what is being sent (text snippets or page images), the gateway organization, the purpose, and any retention. No cloud analysis feature exists in the current version, so no scan content leaves your device today.
 
 **Optional account linking.** The side panel can link the Extension to an existing GovernWorld workspace by storing the approved gateway origin locally and holding the `gw_` API key only in browser session storage after you paste it. The key is used only to request billing metadata, open Stripe Checkout (`https://checkout.stripe.com`), or open the Stripe Customer Portal (`https://billing.stripe.com`) in a normal browser tab. It is never used to transmit scan content, document bytes, or masked values. No account is created by the Extension — linking reuses the tenant the key already belongs to, and billing return URLs link directly to the ACR LOGIC Extension Manager console (`https://acrlogic.com/browser-extension-manager/dashboard/billing`). Clearing the account removes the origin and session credential. In optional organizational `MANAGE` mode, if an organization's subscription lapses (`HTTP 402`), background cloud sync ceases with zero network egress while enforced policies remain locked locally until an administrator restores billing or a user clicks **Recheck subscription**.
 
-**Community actions are removed / disabled in this build.** Community rule-pack retrieval (`fetchCommunityRules`) has been removed from the Extension, and community rule actions remain disabled (`POPUP_COMMUNITY_CONTRIBUTE` and `POPUP_COMMUNITY_FETCH_COMMUNITY_RULES` return an explicit disabled error). Community rule sharing lives outside the extension.
+**Community rule packs are removed from this build.** There is no community pack retrieval, no feed origin, and no community fetch of any kind in the Extension. Custom patterns stay local-only. Rule sharing, where a workspace gateway authorizes it, lives outside the extension; submission fields are screened locally before transmission and fail closed if sensitive content is detected, and original examples, documents, and page content are never included.
 
 ## 8. Local Storage
 
@@ -134,60 +133,31 @@ If you replace your device, clear the Extension's local storage, or otherwise lo
 
 **Local-only means local-only.**
 
-## 11. Voluntary Community Contributions
+## 11. Community Rule Packs — Removed
 
-After creating and testing logic, you may be offered the option to **Share with the GovernWorld Community.** This is optional. You are not required to contribute logic in order to use the Extension or the Logic Wizard.
+Community rule packs were removed from the Extension on December 12, 2026. The Extension does not retrieve, receive, or apply community rules, does not contact any community feed origin, and does not offer community contribution inside the Extension.
 
-If you choose to contribute logic, GovernWorld may receive and store the **rule or logic specification and associated metadata necessary to evaluate, manage, review, or maintain the contribution.**
+Custom detection logic you create stays local-only unless you expressly share a rule through a separate, workspace-authorized channel outside the Extension. Where such sharing is authorized, only the rule specification (name, category, pattern, flags, capture setting, confidence, context cues, and length bounds) may be submitted for review after local sensitive-content screening; original examples, documents, page content, PHI, and PII are not included and must not be submitted.
 
-**Your contribution is the logic — not the source data.** The intended community contribution model does not require you to send GovernWorld the original documents, examples, prompts, messages, PHI, PII, or other sensitive material from which you developed the rule.
+## 12. Consent to Rule Sharing
 
-You should not submit sensitive source material as part of a community rule contribution unless the applicable GovernWorld interface expressly states otherwise and you have intentionally chosen to provide it.
+Before any rule is submitted through an authorized channel outside the Extension, you will be shown an appropriate disclosure and must take affirmative action. Submission does not guarantee acceptance, and a submitted rule is no longer solely local to your device once transmitted.
 
-## 12. Consent to Community Contribution
+## 13. Rule Review
 
-Before a rule is submitted to GovernWorld for community consideration, the Extension will provide an appropriate disclosure and request affirmative user action.
-
-By choosing to submit a contribution, you acknowledge that:
-
-- You are voluntarily sharing the applicable rule or logic with GovernWorld.
-- GovernWorld may receive and store the submitted rule and associated metadata.
-- GovernWorld may review, test, modify, reject, maintain, or otherwise process the submitted logic for community-rule purposes.
-- Submission does not guarantee publication or acceptance.
-- The underlying source examples and documents are intended to remain local unless separately submitted by you.
-- A submitted contribution is no longer solely local to your device once transmitted to GovernWorld.
-
-## 13. Community Review and Acceptance
-
-Submitting a rule to GovernWorld does not automatically make it a community rule.
-
-A contribution may undergo review, testing, validation, modification, or other quality and security controls before it is eligible for community distribution.
-
-GovernWorld may accept, modify or normalize, reject, retain for account history where applicable, or remove/discontinue a previously published community rule.
+A submitted rule does not automatically become a distributed rule. GovernWorld may review, test, modify, reject, maintain, or remove submitted logic. No reviewed rule is pushed back into the Extension as a community pack; detection logic in the Extension changes only through Extension updates or your own local rules.
 
 ## 14. Free GovernWorld Accounts
 
 A GovernWorld account is optional for the Extension's basic local functionality.
 
-If you voluntarily create a free GovernWorld account, GovernWorld may collect information necessary to establish and administer that account, including username, email address, authentication information or identifiers, account status, contribution history, voluntarily submitted rule specifications, and administrative metadata.
+If you voluntarily create a free GovernWorld account, GovernWorld may collect information necessary to establish and administer that account, including username, email address, authentication information or identifiers, account status, voluntarily submitted rule specifications and administrative metadata.
 
 Creating an account does **not**, by itself, authorize GovernWorld to access your browser, documents, local files, prompts, messages, locally processed content, PHI, PII, Local-Only rules, or other information that the Extension processes locally.
 
-## 15. Community Rule Updates
+## 15. Rule Updates
 
-Users with a free GovernWorld account may have the option to opt in to community rule updates.
-
-If you opt in, the Extension may receive eligible detection-rule updates that have been submitted by you or other community members and subsequently reviewed, tested, and approved for distribution by GovernWorld.
-
-You may be offered a choice between **Automatic Updates** (eligible approved rule updates are received automatically) and **Manual Updates** (you initiate an update through the Extension's update function).
-
-**Intended update flow:** GovernWorld publishes approved rule logic → GovernWorld pushes the eligible rule update → Your Extension receives the rule update → The rule is stored locally → Future local detection uses the updated logic.
-
-The community update architecture is designed so that GovernWorld **pushes detection logic to the Extension rather than requiring the Extension to upload protected content to GovernWorld** for the purpose of determining which community rule should be applied.
-
-Receiving a rule update does not, by itself, require GovernWorld to receive the webpage being protected, the document being inspected, the prompt being processed, the text being examined, PII, PHI, local test examples, or other protected content.
-
-**The update contains detection logic, not the data that the logic protects.**
+The Extension does not receive community rule updates. There is no automatic or manual community update function, no opt-in, and no update feed. Detection logic changes only through Extension updates from the Chrome Web Store or rules you create locally.
 
 ## 16. What the Extension Does Not Do
 
@@ -260,7 +230,7 @@ GovernWorld's architecture is designed to minimize human access to sensitive use
 
 GovernWorld personnel should not access protected user content unless such access is specifically authorized by the user, necessary for security or abuse investigation, required to comply with applicable law, or otherwise permitted under applicable privacy requirements and the disclosed purpose of the service.
 
-Community rule contributions may be reviewed as part of the community contribution process because the contributor expressly submitted the rule to GovernWorld for review.
+Rules submitted through an authorized channel outside the Extension may be reviewed because the contributor expressly submitted the rule to GovernWorld for review.
 
 ## 22. Security
 
@@ -288,7 +258,7 @@ The Extension asks for the minimum permissions needed for its function:
 - `sidePanel` — show the side panel (`Alt+Shift+P`) for scanning, document redaction, notifications, and settings/account surfaces.
 - `contextMenus` — provide right-click context menu shortcuts for on-demand scanning and text masking.
 - `alarms` — schedule periodic lightweight compliance status checks and policy synchronization when paired in MANAGE mode, plus a daily on-device sweep reconciling redacted copies waiting for download (zero network calls in standalone LOCAL mode).
-- `http://*/*`, `https://*/*` (optional host access, requested at runtime) - only for the Always-on paste-protection mode when you explicitly grant it. The default install declares no install-time website host permissions; the only install-time host permission is the pinned optional pairing origin, unused in standalone LOCAL mode. Optional account-linking and community features, when explicitly used, contact only their configured/approved GovernWorld service origins and never transmit scan content, document bytes, or masked values.
+- `http://*/*`, `https://*/*` (optional host access, requested at runtime) - only for the Always-on paste-protection mode when you explicitly grant it. The default install declares no install-time website host permissions; the only install-time host permission is the pinned optional pairing origin, unused in standalone LOCAL mode. Optional account-linking features, when explicitly used, contact only their configured/approved GovernWorld service origins and never transmit scan content, document bytes, or masked values.
 - `notifications` (optional, requested at runtime) - raise a notification when a scan finds sensitive data, only after you enable the toggle.
 
 The extension does not request the `tabs`, `history`, `bookmarks`, `cookies`, or `webRequest` permissions, and it does not request arbitrary `*://*` host access. See `PERMISSIONS.md` for the full justification.
@@ -301,7 +271,7 @@ Retention depends on the type of information involved.
 
 **Account information:** Information associated with a GovernWorld account may be retained as reasonably necessary to provide the account and services, maintain contribution history, satisfy legal obligations, resolve disputes, enforce agreements, and maintain security.
 
-**Community contributions:** Rules voluntarily submitted to GovernWorld may be retained according to applicable account, community, operational, and legal requirements.
+**Submitted rules:** Rules voluntarily submitted through an authorized channel outside the Extension may be retained according to applicable account, community, operational, and legal requirements.
 
 ## 26. Local-Only Data and Device Changes
 
@@ -319,7 +289,6 @@ Depending on the version of the Extension and services you use, you may be able 
 - Keep rules Local Only.
 - Create and test logic locally.
 - Decide whether to submit logic to GovernWorld.
-- Opt in or out of community rule updates.
 - Choose automatic or manual updates.
 - Delete local Extension data.
 - Manage your account.
@@ -421,4 +390,4 @@ In LOCAL mode the extension makes no network requests. If an organisation pairs 
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 12, 2026

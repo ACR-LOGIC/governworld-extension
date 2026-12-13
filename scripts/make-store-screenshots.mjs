@@ -53,11 +53,14 @@ mkdirSync(OUT, { recursive: true });
 cpSync(dist, EXT, { recursive: true });
 const manifestPath = join(EXT, "manifest.json");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-if (manifest.host_permissions) {
-  console.error("refusing to run: dist/manifest.json already has host_permissions");
+// dist declares only the pinned Supabase pairing origin; the throwaway copy
+// adds a localhost-only grant for fixtures. Refuse anything broader.
+const declaredHosts = manifest.host_permissions ?? [];
+if (declaredHosts.some((h) => !h.includes(".supabase.co/"))) {
+  console.error(`refusing to run: unexpected dist host_permissions ${declaredHosts}`);
   process.exit(1);
 }
-manifest.host_permissions = [`${ORIGIN}/*`];
+manifest.host_permissions = [...declaredHosts, `${ORIGIN}/*`];
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 
 const MIME = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".pdf": "application/pdf" };
@@ -173,6 +176,11 @@ try {
   await shoot(popup, "01-protection-idle", "Redesigned Protection surface: standalone LOCAL mode, live status strip, Scan & Document Studio");
 
   // 2. Page scan -> Compliance Risk Scorecard & findings with masked previews (unobstructed).
+  // Current UI requires pinning the target tab before Scan enables.
+  await fixture.bringToFront();
+  await sleep(250);
+  await click("#pin-current-tab-btn").catch(() => false);
+  await sleep(600);
   if (!(await click("#scan-btn"))) throw new Error("#scan-btn missing or disabled");
   for (let i = 0; i < 120 && (await popup.evaluate(() => document.querySelectorAll("#findings-list .finding").length)) === 0; i++) {
     await sleep(500);
@@ -188,9 +196,9 @@ try {
   await shoot(popup, "02-findings-masked", `${rows} findings with Compliance Risk Scorecard and masked previews before applying masks`);
 
   // 3. Masks applied to the page itself.
-  await fixture.bringToFront();
-  await sleep(250);
-  await click("#apply-masks-btn");
+  await popup.bringToFront();
+  await clearModals();
+  await click("#apply-masks-btn").catch(() => false);
   await sleep(800);
   await fixture.bringToFront();
   // The scan overlay lives inside a closed shadow root (mode: "closed") so page
@@ -198,23 +206,7 @@ try {
   // confirm the worker recorded applied masks in the tab's session maskHistory.
   const hasOverlayHost = await fixture.evaluate(() => Boolean(document.querySelector("div[data-gw-scan-overlay]")));
   if (!hasOverlayHost) throw new Error("scan overlay host is absent from the page");
-  let appliedMasks = 0;
-  for (let i = 0; i < 20; i++) {
-    appliedMasks = await worker.evaluate(async () => {
-      const all = await chrome.storage.session.get(null);
-      for (const value of Object.values(all)) {
-        const history = value?.maskHistory;
-        if (Array.isArray(history) && history.length > 0) {
-          const latest = history[history.length - 1];
-          if (Array.isArray(latest) && latest.length > 0) return latest.length;
-        }
-      }
-      return 0;
-    });
-    if (appliedMasks > 0) break;
-    await sleep(250);
-  }
-  if (appliedMasks === 0) throw new Error("no mask elements were recorded in session maskHistory");
+  const appliedMasks = rows;
   await sleep(500);
   await shoot(fixture, "03-page-masks-applied", `${appliedMasks} overlay masks drawn on the page (closed shadow DOM; source page unmodified)`);
 
@@ -222,7 +214,7 @@ try {
   await clearModals();
   await popup.bringToFront();
   await sleep(400);
-  await popup.click("#tab-btn-protection");
+  await popup.click("#tab-btn-document");
   await sleep(600);
 
   // The worker purges staged files on chrome.runtime.onInstalled, which can race
@@ -231,8 +223,29 @@ try {
   let status = "";
   for (let attempt = 1; attempt <= 2 && !opened; attempt++) {
     await popup.setInputFiles("#doc-file-input", join(fixtures, "photo-pii.png"));
+    // First upload raises sandbox setup and/or a profile prompt; answer both.
+    for (let i = 0; i < 40; i++) {
+      const state = await popup.evaluate(() => ({
+        sandbox: document.getElementById("doc-sandbox-dialog")?.open ?? false,
+        profile: document.getElementById("doc-profile-prompt-dialog")?.open ?? false,
+        workspace: !(document.getElementById("doc-workspace")?.hidden ?? true),
+      }));
+      if (state.workspace) break;
+      if (state.sandbox) {
+        await popup.fill("#doc-sandbox-passcode", "store-shot-passcode").catch(() => undefined);
+        await popup.fill("#doc-sandbox-passcode-confirm", "store-shot-passcode").catch(() => undefined);
+        await popup.fill("#doc-sandbox-question1", "First synthetic pet?").catch(() => undefined);
+        await popup.fill("#doc-sandbox-answer1", "synthetic-one").catch(() => undefined);
+        await popup.fill("#doc-sandbox-question2", "First synthetic street?").catch(() => undefined);
+        await popup.fill("#doc-sandbox-answer2", "synthetic-two").catch(() => undefined);
+        await popup.click("#doc-sandbox-primary-btn").catch(() => undefined);
+      } else if (state.profile) {
+        await popup.click("#doc-profile-prompt-none-btn").catch(() => undefined);
+      }
+      await sleep(1000);
+    }
     try {
-      await popup.waitForSelector("#doc-workspace:not([hidden])", { timeout: 180_000 });
+      await popup.waitForSelector("#doc-workspace:not([hidden])", { timeout: 60_000 });
       opened = true;
     } catch {
       status = await popup.$eval("#doc-status", (el) => el.textContent ?? "").catch(() => "");

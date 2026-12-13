@@ -45,6 +45,12 @@ you cover them up:
   page — a picture, a name, a chart — then Apply. Covers follow the page
   while you view it and live only in memory for that page: nothing is
   saved or remembered, and reload or close removes them.
+- **Three-dot findings menu.** Add a finding to a client profile, or mark
+  Never block with a scope and justification. Exact values are stored only
+  as hashes on your device, and excepted items are disclosed, never counted
+  as protected.
+- **Document sandbox lock.** Staged documents are encrypted at rest under a
+  passcode you set, and the sandbox locks when idle or the browser closes.
 - **Copy redacted text.** Get a copy of the page text with sensitive values
   replaced by solid blocks, after your explicit confirmation.
 - **Preset policies.** Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS,
