@@ -112,15 +112,15 @@ Historical release target (`v0.4.0`). Multi-browser release ZIPs and `SHA256SUMS
 
 #### Store asset digests (SHA-256)
 
-The Chrome Web Store listing uploads these images separately from the extension zip, so the zip checksum does not cover them. Digests of the committed blobs (verified via `npm run verify:digests`):
+The Chrome Web Store listing uploads these images separately from the extension zip, so the zip checksum does not cover them. Digests of the committed blobs (verified via `npm run verify:digests`); screenshots refreshed 2026-12-12 for v0.6.0 preparation, publishing on hold:
 
 ```text
 5D614B13A6457B725A0316C80EB50179EE53B370E0EECFE516AC1C1F805DC892  release/images/promo-tile-440x280.png
-B734E6703940D5EC7B945CDA3F95AB087D05C2A824E03D7DE5532C8B0209B238  release/screenshots/01-protection-idle.png
-043AFE7412BB7D5DDC13FEE0166F081FE13EDBCCE984A9C8FBAAAC2C95A2FB96  release/screenshots/02-findings-masked.png
-B7BEC6CDBB5D381EF3118E9623FD3854B4DDDD3AE650C63E48A14F711981B4D6  release/screenshots/03-page-masks-applied.png
-86D67F9DC3223D08EAF5EE1C160E44CBA6014971363501AA32C4BAF43183C07F  release/screenshots/04-document-studio.png
-D587CE3C0B3E8EE52542B7E6A0E9F381A59C3403EEF9FD5B1E0216FA1889A32C  release/screenshots/05-settings-about.png
+4773866C29D5454B77AE78F96600CED2346BA7CBAA9124068EC22FC34BC021A2  release/screenshots/01-protection-idle.png
+D1C32BB0331FB84496E6CBF2225247096687F52BF48F25F1D3CB5D029BE3D3F9  release/screenshots/02-findings-masked.png
+19F00D6C55D66B1EE1A68483177951AC35C2EAFDD125446855FD735F26474782  release/screenshots/03-page-masks-applied.png
+9CF0BDB8EA6702E8B60E766559C905B570771C1AFAB37FA856C37F2EF1A23AAB  release/screenshots/04-findings-menu.png
+2C7F1C2AECD7AA928D1DAFE2DCE95C2DFE88D68BBE85635AED58E44DA45F1F77  release/screenshots/05-document-sandbox.png
 ```
 
 Note that the `NOTES.md` files under `release/` are text documentation and are excluded from binary asset digests.
