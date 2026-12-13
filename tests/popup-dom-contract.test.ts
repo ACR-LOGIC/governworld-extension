@@ -122,6 +122,33 @@ describe("popup / sidepanel DOM contract", () => {
     expect(SIDE_CSS).toBe(CSS);
   });
 
+  it("defines every CSS custom property used without a fallback", () => {
+    // An undefined var() with no fallback makes the whole declaration invalid
+    // at computed-value time: `background: var(--surface)` (never defined)
+    // rendered the document sandbox/resume/profile dialogs fully transparent,
+    // with page text bleeding through. Fallback uses like
+    // var(--surface-2, rgba(...)) are fine undefined; bare uses are not.
+    const stripped = CSS.replace(/\/\*[\s\S]*?\*\//g, " ");
+    const defined = new Set(
+      [...stripped.matchAll(/(?:^|[;{])\s*(--[\w-]+)\s*:/gm)].map((m) => m[1]),
+    );
+    const undefinedBare = new Set<string>();
+    for (const m of stripped.matchAll(/var\(\s*(--[\w-]+)\s*([,)])/g)) {
+      if (m[2] === ")" && !defined.has(m[1])) undefinedBare.add(m[1]);
+    }
+    expect(
+      [...undefinedBare].sort(),
+      "popup.css uses these custom properties with no fallback and no definition",
+    ).toEqual([]);
+    // The dialogs that exposed the bug must keep an opaque, defined surface.
+    expect(defined.has("--surface")).toBe(true);
+    for (const dialog of [".doc-sandbox-dialog", ".doc-resume-dialog", ".doc-profile-prompt-dialog"]) {
+      expect(CSS, dialog).toMatch(
+        new RegExp(`\\${dialog}\\s*\\{[^}]*background:\\s*var\\(--surface\\)`),
+      );
+    }
+  });
+
   it("keeps the [hidden] attribute authoritative over class display rules", () => {
     // A class-level `display` beats the UA `[hidden] { display: none }`, which would
     // leave collapsed panels (results, document studio, progress) permanently visible.
