@@ -350,19 +350,6 @@ describe("i18n Claims & Key Completeness Guards", () => {
       }
     }
   });
-
-  it("preserves the Free & Local-First badge inside #contributions-details summary across language switches", async () => {
-    const { popupMod } = await setupPopupHarness();
-    popupMod.applyUiLanguage("es");
-    let badge = document.querySelector("#contributions-details > summary .guide-badge");
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toContain("Free & Local-First");
-
-    popupMod.applyUiLanguage("en");
-    badge = document.querySelector("#contributions-details > summary .guide-badge");
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toContain("Free & Local-First");
-  });
 });
 
 describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
@@ -1072,7 +1059,7 @@ describe("Mockup Layout Iteration (7 settings cards, hero, banner, tool tiles)",
     ] as const) {
       expect(html, `${name} still claims sharing is disabled`).not.toContain("rule sharing is disabled");
       expect(html, `${name} still claims there is no server`).not.toContain("there is no server to send it to");
-      expect(html, `${name} missing corrected Contributions copy`).toContain(
+      expect(html, `${name} missing corrected Contributions copy`).not.toContain(
         "Sharing a rule is separate and opt-in"
       );
     }

@@ -113,13 +113,6 @@ import {
 } from "../shared/nameProfiles.js";
 import { PrivateVault, type VaultStorage } from "../shared/privateVault.js";
 import type { PriorityItem, PriorityAction, PriorityMatchMode } from "../shared/priorityItems.js";
-import {
-  loadCommunityPackSources,
-  removeCommunityPackSource,
-  saveCommunityPackSource,
-  toHttpsOriginPattern,
-  type CommunityPackSource,
-} from "../service-worker/communityPackService.js";
 import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
 import { loginModeSessionKey } from "../shared/loginMode.js";
 import { createFindingMenu } from "./findingMenu.js";
@@ -7061,196 +7054,6 @@ export async function initPopup(): Promise<void> {
 
   void renderPriorityItemsUi();
 
-  // ---------- Item 8: Opt-In Signed Community Pack Sources UI (with synchronous MV3 host permission request) ----------
-  const csNameInput = document.getElementById("cs-name-input") as HTMLInputElement | null;
-  const csUrlInput = document.getElementById("cs-url-input") as HTMLInputElement | null;
-  const csKeyIdInput = document.getElementById("cs-keyid-input") as HTMLInputElement | null;
-  const csJwkInput = document.getElementById("cs-jwk-input") as HTMLTextAreaElement | null;
-  const csSaveBtn = document.getElementById("cs-save-btn") as HTMLButtonElement | null;
-  const csSyncBtn = document.getElementById("cs-sync-btn") as HTMLButtonElement | null;
-  const csStatusEl = document.getElementById("cs-status");
-  const csListEl = document.getElementById("cs-list");
-  let cachedCommunitySources: CommunityPackSource[] = [];
-
-  async function renderCommunitySourcesUi(): Promise<void> {
-    const sources = await loadCommunityPackSources();
-    cachedCommunitySources = sources;
-    if (!csListEl) return;
-    csListEl.replaceChildren();
-    for (const s of sources) {
-      const li = document.createElement("li");
-      li.className = "name-review-item";
-      const meta = document.createElement("div");
-      meta.className = "name-review-item__meta";
-      const title = document.createElement("strong");
-      title.textContent = `${s.name} · signer ${s.rotatedKeyId ?? s.keyId}`;
-      const detail = document.createElement("span");
-      detail.className = "footnote";
-      detail.textContent = s.lastError ? `${s.manifestUrl} — ${s.lastError}` : s.manifestUrl;
-      meta.append(title, detail);
-
-      const actions = document.createElement("div");
-      actions.style.display = "flex";
-      actions.style.gap = "6px";
-      actions.style.alignItems = "center";
-
-      const requiredOrigins = [
-        ...new Set(
-          [toHttpsOriginPattern(s.manifestUrl), s.missingOriginPermission ?? null].filter(
-            (x): x is string => Boolean(x)
-          )
-        ),
-      ];
-      const grantBtn = document.createElement("button");
-      grantBtn.type = "button";
-      grantBtn.className = "btn btn--primary btn--sm";
-      grantBtn.textContent = t(currentLang, "residue_267");
-      grantBtn.hidden = !s.missingOriginPermission;
-      if (
-        !s.missingOriginPermission &&
-        requiredOrigins.length > 0 &&
-        typeof chrome !== "undefined" &&
-        typeof chrome.permissions?.contains === "function"
-      ) {
-        void (async () => {
-          const ok = await chrome.permissions.contains({ origins: requiredOrigins }).catch(() => true);
-          if (!ok) grantBtn.hidden = false;
-        })();
-      }
-      grantBtn.addEventListener("click", () => {
-        // Call chrome.permissions.request SYNCHRONOUSLY before any await (MV3 user gesture invariant)
-        const permPromise =
-          requiredOrigins.length > 0 &&
-          typeof chrome !== "undefined" &&
-          typeof chrome.permissions?.request === "function"
-            ? chrome.permissions.request({ origins: requiredOrigins }).catch(() => false)
-            : Promise.resolve(true);
-        void (async () => {
-          const granted = await permPromise;
-          if (!granted) {
-            if (csStatusEl) {
-              csStatusEl.textContent = `Host access to ${requiredOrigins.join(", ")} was not granted.`;
-              csStatusEl.hidden = false;
-            }
-            return;
-          }
-          if (csStatusEl) {
-            csStatusEl.textContent = `Checking feed "${s.name}"…`;
-            csStatusEl.hidden = false;
-          }
-          await chrome.runtime?.sendMessage?.({
-            type: "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
-            requestId: requestId(),
-          }).catch(() => undefined);
-          await renderCommunitySourcesUi();
-        })();
-      });
-
-      const rmBtn = document.createElement("button");
-      rmBtn.type = "button";
-      rmBtn.className = "btn btn--ghost btn--sm";
-      rmBtn.textContent = t(currentLang, "residue_276");
-      rmBtn.addEventListener("click", () => {
-        void (async () => {
-          if (!(await requestConfirmAction(`Remove community source "${s.name}"?`))) return;
-          await removeCommunityPackSource(s.id);
-          await renderCommunitySourcesUi();
-        })();
-      });
-      actions.append(grantBtn, rmBtn);
-      li.append(meta, actions);
-      csListEl.appendChild(li);
-    }
-  }
-
-  csSaveBtn?.addEventListener("click", () => {
-    const manifestUrlRaw = (csUrlInput?.value ?? "").trim();
-    const originPattern = toHttpsOriginPattern(manifestUrlRaw);
-    // Synchronously request optional host permission inside user gesture BEFORE any await
-    const permPromise =
-      originPattern && typeof chrome !== "undefined" && typeof chrome.permissions?.request === "function"
-        ? chrome.permissions.request({ origins: [originPattern] }).catch(() => false)
-        : Promise.resolve(true);
-
-    void (async () => {
-      const name = (csNameInput?.value ?? "").trim();
-      const manifestUrl = manifestUrlRaw;
-      const keyId = (csKeyIdInput?.value ?? "").trim();
-      const jwkRaw = (csJwkInput?.value ?? "").trim();
-      try {
-        if (!name || !manifestUrl.startsWith("https://") || !originPattern || !keyId || !jwkRaw) {
-          throw new Error("Provide feed name, HTTPS manifest URL, signer key ID, and pinned JWK.");
-        }
-        const parsedJwk = JSON.parse(jwkRaw) as JsonWebKey;
-        if (!parsedJwk || typeof parsedJwk !== "object" || typeof parsedJwk.kty !== "string") {
-          throw new Error("Pinned public key must be a valid JWK JSON object.");
-        }
-        const granted = await permPromise;
-        const source: CommunityPackSource = {
-          id: `cs_${Date.now().toString(36)}`,
-          name,
-          manifestUrl,
-          pinnedPublicKeyJwk: parsedJwk,
-          keyId,
-          enabled: true,
-          ...(!granted ? { missingOriginPermission: originPattern, lastError: `Host permission denied for ${originPattern}` } : {}),
-        };
-        await saveCommunityPackSource(source);
-        if (csNameInput) csNameInput.value = "";
-        if (csUrlInput) csUrlInput.value = "";
-        if (csKeyIdInput) csKeyIdInput.value = "";
-        if (csJwkInput) csJwkInput.value = "";
-        if (csStatusEl) {
-          csStatusEl.textContent = granted
-            ? `Pinned feed "${source.name}" (signer ${source.keyId}) with site access granted.`
-            : `Pinned feed "${source.name}", but site access for ${originPattern} was not granted yet. Click Grant Access & Sync when ready.`;
-          csStatusEl.hidden = false;
-        }
-        await renderCommunitySourcesUi();
-      } catch (err) {
-        if (csStatusEl) {
-          csStatusEl.textContent = err instanceof Error ? err.message : "Could not save feed.";
-          csStatusEl.hidden = false;
-        }
-      }
-    })();
-  });
-
-  csSyncBtn?.addEventListener("click", () => {
-    // Request host permissions SYNCHRONOUSLY for all enabled feeds before awaiting
-    const allOrigins = [
-      ...new Set(
-        cachedCommunitySources
-          .filter((s) => s.enabled !== false)
-          .flatMap((s) => [toHttpsOriginPattern(s.manifestUrl), s.missingOriginPermission ?? null])
-          .filter((x): x is string => Boolean(x))
-      ),
-    ];
-    const permPromise =
-      allOrigins.length > 0 &&
-      typeof chrome !== "undefined" &&
-      typeof chrome.permissions?.request === "function"
-        ? chrome.permissions.request({ origins: allOrigins }).catch(() => false)
-        : Promise.resolve(true);
-
-    if (csStatusEl) {
-      csStatusEl.textContent = t(currentLang, "residue_253");
-      csStatusEl.hidden = false;
-    }
-    void (async () => {
-      const granted = await permPromise;
-      if (!granted && allOrigins.length > 0 && csStatusEl) {
-        csStatusEl.textContent = `Host access denied for ${allOrigins.join(", ")} — feeds without permission will be skipped.`;
-      }
-      await chrome.runtime?.sendMessage?.({
-        type: "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
-        requestId: requestId(),
-      }).catch(() => undefined);
-      await renderCommunitySourcesUi();
-    })();
-  });
-  void renderCommunitySourcesUi();
-
   // ---------- Item 5: Plain-Language Clause-Row Rule Builder Controller ----------
   const rbRuleName = document.getElementById("rb-rule-name") as HTMLInputElement | null;
   const rbActionSelect = document.getElementById("rb-action-select") as HTMLSelectElement | null;
@@ -7873,9 +7676,7 @@ export async function initPopup(): Promise<void> {
   contribCancelBtn?.addEventListener("click", () => contribConsentDialog?.close());
   // Consent given: submit through the live gateway path (POPUP_API_SUBMIT_LOGIC
   // -> handleApiSubmitLogic: token + logic_submission capability gate, then
-  // pre-send screening in submitLogic). The community message type this used
-  // to send is stubbed in the worker and always errors, so the normal Share
-  // Rule click could never reach the gateway through it.
+  // pre-send screening in submitLogic).
   contribConfirmBtn?.addEventListener("click", () => {
     if (contributeTargetPatternId) {
       void chrome.runtime.sendMessage({
@@ -9024,7 +8825,7 @@ export async function initPopup(): Promise<void> {
     if (message.type === "POPUP_OAUTH_STATUS" || message.type === "POPUP_API_STATUS_STATE" || message.type === "POPUP_API_POLICY_STATE") {
       return;
     }
-    if (message.type === "POPUP_API_SUBMIT_RESULT" || message.type === "POPUP_COMMUNITY_CONTRIBUTE_RESULT") {
+    if (message.type === "POPUP_API_SUBMIT_RESULT") {
       const submitStatus = document.getElementById("logic-submit-status") as HTMLParagraphElement | null;
       if (submitStatus) {
         submitStatus.hidden = false;

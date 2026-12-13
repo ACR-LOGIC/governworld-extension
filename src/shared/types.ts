@@ -7,7 +7,7 @@ import type { RedactionVerifyMethod } from "../document-pipeline/verify.js";
  * runtime-only handles here.
  */
 
-import type { CustomPattern, CommunityAccount, CommunityRule } from "./customPatterns";
+import type { CustomPattern } from "./customPatterns";
 import type { PatternTestResult, WizardAnalysis } from "./wizardAnalyzer";
 import type { ImageCandidate } from "./messages";
 import type { AccountView } from "./account";
@@ -419,11 +419,6 @@ export type PopupMessage =
   | { type: "POPUP_CUSTOM_PATTERNS_GET"; requestId: string }
   | { type: "POPUP_CUSTOM_PATTERN_SAVE"; requestId: string; pattern: CustomPattern }
   | { type: "POPUP_CUSTOM_PATTERN_DELETE"; requestId: string; patternId: string }
-  | { type: "POPUP_COMMUNITY_ACCOUNT_GET"; requestId: string }
-  | { type: "POPUP_COMMUNITY_ACCOUNT_LINK_FREE"; requestId: string }
-  | { type: "POPUP_COMMUNITY_ACCOUNT_UNLINK"; requestId: string }
-  | { type: "POPUP_COMMUNITY_CONTRIBUTE"; requestId: string; patternId: string }
-  | { type: "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES"; requestId: string }
   | { type: "POPUP_API_CONNECT"; requestId: string; apiUrl?: string; token?: string }
   | { type: "POPUP_API_DISCONNECT"; requestId: string }
   | { type: "POPUP_API_GET_STATUS"; requestId: string }
@@ -829,9 +824,6 @@ export type PopupFromWorker =
   | { type: "POPUP_WIZARD_ANALYSIS_RESULT"; requestId: string; proposals: WizardAnalysis[] }
   | { type: "POPUP_WIZARD_TEST_RESULT"; requestId: string; testResult: PatternTestResult[] }
   | { type: "POPUP_CUSTOM_PATTERNS_STATE"; requestId: string; patterns: CustomPattern[] }
-  | { type: "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE"; requestId: string; account: CommunityAccount | null }
-  | { type: "POPUP_COMMUNITY_CONTRIBUTE_RESULT"; requestId: string; success: boolean; ruleId?: string; error?: string }
-  | { type: "POPUP_COMMUNITY_COMMUNITY_RULES_STATE"; requestId: string; rules: CommunityRule[]; error?: string }
   | {
       type: "POPUP_API_STATUS_STATE";
       requestId: string;
@@ -1013,17 +1005,9 @@ export const MESSAGE_TYPES = new Set<string>([
   "POPUP_CUSTOM_PATTERNS_GET",
   "POPUP_CUSTOM_PATTERN_SAVE",
   "POPUP_CUSTOM_PATTERN_DELETE",
-  "POPUP_COMMUNITY_ACCOUNT_GET",
-  "POPUP_COMMUNITY_ACCOUNT_LINK_FREE",
-  "POPUP_COMMUNITY_ACCOUNT_UNLINK",
-  "POPUP_COMMUNITY_CONTRIBUTE",
-  "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
   "POPUP_WIZARD_ANALYSIS_RESULT",
   "POPUP_WIZARD_TEST_RESULT",
   "POPUP_CUSTOM_PATTERNS_STATE",
-  "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE",
-  "POPUP_COMMUNITY_CONTRIBUTE_RESULT",
-  "POPUP_COMMUNITY_COMMUNITY_RULES_STATE",
   "POPUP_API_CONNECT",
   "POPUP_API_DISCONNECT",
   "POPUP_API_GET_STATUS",

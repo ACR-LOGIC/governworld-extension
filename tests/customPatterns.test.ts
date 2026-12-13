@@ -3,7 +3,6 @@ import { describe, it, expect, beforeEach } from "vitest";
 import {
   parseCustomPattern,
   buildContributionPayload,
-  COMMUNITY_TOKEN_RE,
   type CustomPattern,
 } from "../src/shared/customPatterns.js";
 
@@ -65,17 +64,6 @@ describe("customPatterns", () => {
         expect(payload.name).toBe("Policy Number");
         expect(payload.pattern).toBe("POL-\\d{6}");
       }
-    });
-  });
-
-  describe("COMMUNITY_TOKEN_RE", () => {
-    it("validates free community token format (gw_free_<32 alphanumeric chars>)", () => {
-      const validToken = "gw_free_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6";
-      expect(COMMUNITY_TOKEN_RE.test(validToken)).toBe(true);
-
-      expect(COMMUNITY_TOKEN_RE.test("gw_live_12345678")).toBe(false);
-      expect(COMMUNITY_TOKEN_RE.test("gw_free_short")).toBe(false);
-      expect(COMMUNITY_TOKEN_RE.test("gw_free_!@#$%^&*()!@#$%^&*()!@#$%^&*()!")).toBe(false);
     });
   });
 });

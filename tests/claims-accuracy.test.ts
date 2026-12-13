@@ -200,43 +200,70 @@ describe("no claim outruns the implementation", () => {
   });
 });
 
-describe("disabled community features are not advertised as live", () => {
-  // Both community network paths are stubbed off in the service worker and
-  // return an error. The in-app copy has to say so, or the first support
-  // question is "I clicked contribute and nothing happened" and the first
-  // reviewer question is whether the listing misrepresents the feature.
-  it("states in the UI that community rule packs are not active", () => {
+describe("community rule packs entirely removed", () => {
+  // Community rule packs and their UI surface have been deleted per the
+  // 2026-12-12 decision. No form, no Help claims, no "Check for Updates",
+  // no dead community surface remains in Logic or Help.
+  it("no community rule-pack UI remains in popup or sidepanel HTML", () => {
     for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      expect(read(file), `${file} does not say community sharing is inactive`).toMatch(
+      const html = read(file);
+      expect(html, `${file} must not contain community-sources-accordion`).not.toContain(
+        "community-sources-accordion",
+      );
+      expect(html, `${file} must not contain community pack feed title`).not.toMatch(
+        /Signed Community Rule Pack Feeds/i,
+      );
+      expect(html, `${file} must not contain Check for Updates`).not.toMatch(
+        /Check for Updates/i,
+      );
+      expect(html, `${file} must not contain "not active" community claim`).not.toMatch(
         /not active in this release/i,
       );
-    }
-  });
-
-  it("does not render a locally generated identity as if it were verified", () => {
-    // linkFreeCommunityAccount() creates a local id. Nothing may present it as a
-    // server-confirmed identity, so the label is deliberately not surfaced.
-    for (const file of ["src/popup/popup.ts", "src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      expect(read(file), `${file} renders the unverified contributor label`).not.toMatch(
-        /displayLabel/,
+      expect(html, `${file} must not contain guide-contributions section`).not.toContain(
+        'id="guide-contributions"',
       );
     }
   });
 
-  it("keeps the service worker stubs returning an error", () => {
-    // The copy above is only honest while these are still refusals.
+  it("no community rendering in popup.ts", () => {
+    const popup = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
+    expect(popup).not.toMatch(/communityPackSource/);
+    expect(popup).not.toMatch(/loadCommunityPackSource/);
+    expect(popup).not.toMatch(/saveCommunityPackSource/);
+    expect(popup).not.toMatch(/removeCommunityPackSource/);
+    expect(popup).not.toMatch(/toHttpsOriginPattern/);
+  });
+
+  it("no community message handlers in service worker", () => {
     const sw = readFileSync(join(extRoot, "src/service-worker/index.ts"), "utf8");
-    for (const msg of ["POPUP_COMMUNITY_CONTRIBUTE", "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES"]) {
-      const idx = sw.indexOf(`case "${msg}"`);
-      expect(idx, `${msg} handler not found`).toBeGreaterThan(-1);
-      const body = sw.slice(idx, idx + 400);
-      // includes(), not a regex: the bracket in `rules: []` is easy to mangle
-      // through template interpolation, and an empty character class silently
-      // matches nothing, which would turn this into a test that passes for the
-      // wrong reason.
-      const refuses = body.includes("success: false") || body.includes("rules: []");
-      expect(refuses, `${msg} no longer refuses`).toBe(true);
+    for (const msg of [
+      "POPUP_COMMUNITY_ACCOUNT_GET",
+      "POPUP_COMMUNITY_ACCOUNT_LINK_FREE",
+      "POPUP_COMMUNITY_ACCOUNT_UNLINK",
+      "POPUP_COMMUNITY_CONTRIBUTE",
+      "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES",
+      "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE",
+      "POPUP_COMMUNITY_CONTRIBUTE_RESULT",
+      "POPUP_COMMUNITY_COMMUNITY_RULES_STATE",
+    ]) {
+      expect(sw, `Service worker must not handle ${msg}`).not.toContain(`case "${msg}"`);
     }
+    expect(sw).not.toContain("ALARM_NAME_COMMUNITY_PACKS");
+    expect(sw).not.toContain("scheduleCommunityPackAlarm");
+    expect(sw).not.toContain("syncAllCommunityPackSources");
+    expect(sw).not.toContain("loadCommunityPackSources");
+  });
+
+  it("no community account/token exports from customPatterns", () => {
+    const cp = readFileSync(join(extRoot, "src/shared/customPatterns.ts"), "utf8");
+    expect(cp).not.toContain("COMMUNITY_ACCOUNT_KEY");
+    expect(cp).not.toContain("COMMUNITY_TOKEN_SESSION_KEY");
+    expect(cp).not.toContain("COMMUNITY_TOKEN_RE");
+    expect(cp).not.toContain("CommunityAccount");
+    expect(cp).not.toContain("CommunityRule");
+    expect(cp).not.toContain("loadCommunityAccount");
+    expect(cp).not.toContain("linkFreeCommunityAccount");
+    expect(cp).not.toContain("isValidCommunityRule");
   });
 });
 

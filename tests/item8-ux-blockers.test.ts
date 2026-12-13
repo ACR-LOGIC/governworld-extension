@@ -192,11 +192,12 @@ describe("Item 8.5 Spanish residue + settings search", () => {
   });
 });
 
-describe("Item 8.6 community residue — FLAG ONLY", () => {
-  it("contradiction remains flagged, community code neither removed nor activated", () => {
-    // About footnote says community packs are not active while feed UI exists.
-    // This milestone deliberately does not resolve that product decision.
-    expect(popupHtml).toContain("not active in this release");
-    expect(popupHtml).toContain("Signed Community Rule Pack Feeds");
+describe("Item 8.6 community residue — REMOVED", () => {
+  it("community rule pack UI entirely removed from popup HTML", () => {
+    expect(popupHtml).not.toContain("not active in this release");
+    expect(popupHtml).not.toContain("Signed Community Rule Pack Feeds");
+    expect(popupHtml).not.toContain("community-sources-accordion");
+    expect(popupHtml).not.toContain("Check for Updates");
+    expect(popupHtml).not.toContain('id="guide-contributions"');
   });
 });

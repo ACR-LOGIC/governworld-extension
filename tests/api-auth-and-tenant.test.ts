@@ -36,7 +36,7 @@ describe("API Authentication & Server-Side Tenant Resolution", () => {
         roles: ["compliance_officer", "editor"],
         verified: true,
       },
-      capabilities: ["policy_sync", "logic_submission", "community_logic_updates"],
+      capabilities: ["policy_sync", "logic_submission"],
       entitlements: {
         tier: "enterprise",
         features: ["custom_rules", "policy_sync", "org_controls"],

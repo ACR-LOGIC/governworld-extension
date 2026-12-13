@@ -58,8 +58,6 @@ import {
   loadCustomPatterns,
   saveCustomPattern,
   deleteCustomPattern,
-  loadCommunityAccount,
-  unlinkCommunityAccount,
 } from "../shared/customPatterns.js";
 import { rearmGuardOnNavigation, syncSiteProtection } from "./siteProtection.js";
 import { clearGuardArmed, markGuardArmed } from "../shared/guardArmedTabs.js";
@@ -95,12 +93,6 @@ import {
   computeUserEmailHash,
   unlinkAndResetToDefaults,
 } from "../shared/multiBrowserLicensing.js";
-import {
-  ALARM_NAME_COMMUNITY_PACKS,
-  loadCommunityPackSources,
-  scheduleCommunityPackAlarm,
-  syncAllCommunityPackSources,
-} from "./communityPackService.js";
 import {
   ALARM_NAME_PENDING_DOWNLOADS_SWEEP,
   cancelPendingRedactedDownload,
@@ -3377,6 +3369,19 @@ async function openBillingPortal(requestId: string): Promise<void> {
 
 void chrome.storage.local.remove([ACCOUNT_KEY_CREDENTIAL]);
 
+// Open chrome.storage.session to trusted extension contexts so the offscreen
+// document can read the document sandbox unlock key written by the popup.
+// Without this, the offscreen document falls back to a per-context memory
+// store and cannot decrypt staged document bytes — every document job fails
+// with "This document could not be processed."
+void (async () => {
+  try {
+    await chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
+  } catch {
+    // Best-effort: session storage access level may already be configured.
+  }
+})();
+
 let startupCleanupError: unknown;
 let startupPurge: Promise<void> = Promise.resolve();
 const PURGE_WAIT_MS = 5_000;
@@ -3439,7 +3444,6 @@ chrome.runtime.onStartup?.addListener(() => {
   void syncManagedPolicy(false);
   void refreshOperatingMode();
   void scheduleHeartbeatAlarm();
-  scheduleCommunityPackAlarm();
   void syncUninstallHook();
 });
 
@@ -3450,7 +3454,6 @@ chrome.runtime.onInstalled?.addListener(() => {
   void syncManagedPolicy(false);
   void refreshOperatingMode();
   void scheduleHeartbeatAlarm();
-  scheduleCommunityPackAlarm();
   void syncUninstallHook();
 });
 
@@ -3851,8 +3854,6 @@ if (typeof chrome !== "undefined" && chrome.alarms?.onAlarm) {
     if (alarm.name === ALARM_NAME_HEARTBEAT) {
       void sendHeartbeatStatusCheck();
       void syncManagedPolicy(false);
-    } else if (alarm.name === ALARM_NAME_COMMUNITY_PACKS) {
-      void syncAllCommunityPackSources();
     } else if (alarm.name === ALARM_NAME_PENDING_DOWNLOADS_SWEEP) {
       void (async () => {
         await reconcilePendingRedactedDownloads({ deleteBytes: docDeleteFile, revokeUrl: revokeOffscreenBlobUrl });
@@ -4746,7 +4747,6 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
         void handleApiGetStatus(msg.requestId);
         notifyPopup({ type: "POPUP_NOTIFICATIONS_STATE", requestId: msg.requestId, granted: await notificationsGranted() });
         notifyPopup({ type: "POPUP_CUSTOM_PATTERNS_STATE", requestId: msg.requestId, patterns: await loadCustomPatterns() });
-        notifyPopup({ type: "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE", requestId: msg.requestId, account: await loadCommunityAccount() });
         break;
       }
       case "POPUP_SET_MODE":
@@ -4969,49 +4969,6 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
       case "POPUP_CUSTOM_PATTERN_DELETE": {
         const patterns = await deleteCustomPattern(msg.patternId);
         notifyPopup({ type: "POPUP_CUSTOM_PATTERNS_STATE", requestId: msg.requestId, patterns });
-        break;
-      }
-      case "POPUP_COMMUNITY_ACCOUNT_GET": {
-        const account = await loadCommunityAccount();
-        notifyPopup({ type: "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE", requestId: msg.requestId, account });
-        break;
-      }
-      case "POPUP_COMMUNITY_ACCOUNT_LINK_FREE": {
-        notifyPopup({ type: "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE", requestId: msg.requestId, account: null });
-        notifyPopup({ type: "POPUP_COMMUNITY_CONTRIBUTE_RESULT", requestId: msg.requestId, success: false, error: "Community account linking is unavailable until server authorization is configured." });
-        break;
-      }
-      case "POPUP_COMMUNITY_ACCOUNT_UNLINK": {
-        await unlinkCommunityAccount();
-        notifyPopup({ type: "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE", requestId: msg.requestId, account: null });
-        break;
-      }
-      case "POPUP_COMMUNITY_CONTRIBUTE": {
-        notifyPopup({ type: "POPUP_COMMUNITY_CONTRIBUTE_RESULT", requestId: msg.requestId, success: false, error: "Community contributions are unavailable until server authorization and consent recording are configured." });
-        break;
-      }
-      case "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES": {
-        const enabledSources = (await loadCommunityPackSources()).filter((s) => s.enabled);
-        if (enabledSources.length === 0) {
-          notifyPopup({
-            type: "POPUP_COMMUNITY_COMMUNITY_RULES_STATE",
-            requestId: msg.requestId,
-            rules: [],
-            error: "No opt-in community pack feed with a pinned signing key is configured.",
-          });
-          break;
-        }
-        const synced = await syncAllCommunityPackSources();
-        const failedErrors = synced.results
-          .filter((r) => !r.ok && r.error)
-          .map((r) => `${r.sourceId}: ${r.error}`);
-        const warningText = [...failedErrors, ...synced.staleWarnings].join(" ");
-        notifyPopup({
-          type: "POPUP_COMMUNITY_COMMUNITY_RULES_STATE",
-          requestId: msg.requestId,
-          rules: synced.activeRules,
-          ...(warningText ? { error: warningText } : {}),
-        });
         break;
       }
       case "POPUP_API_CONNECT":

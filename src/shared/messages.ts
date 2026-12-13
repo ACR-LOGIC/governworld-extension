@@ -1013,10 +1013,6 @@ export function validateMessage(raw: unknown): ValidationResult {
       };
     }
     case "POPUP_CUSTOM_PATTERNS_GET":
-    case "POPUP_COMMUNITY_ACCOUNT_GET":
-    case "POPUP_COMMUNITY_ACCOUNT_LINK_FREE":
-    case "POPUP_COMMUNITY_ACCOUNT_UNLINK":
-    case "POPUP_COMMUNITY_FETCH_COMMUNITY_RULES":
       return { ok: true, message: { type, requestId } };
     case "POPUP_WIZARD_ANALYZE": {
       if (!isStringArray(raw.positiveExamples)) return { ok: false, error: "Invalid positiveExamples" };
@@ -1037,10 +1033,6 @@ export function validateMessage(raw: unknown): ValidationResult {
       if (typeof raw.patternId !== "string") return { ok: false, error: "Invalid patternId" };
       return { ok: true, message: { type, requestId, patternId: raw.patternId } };
     }
-    case "POPUP_COMMUNITY_CONTRIBUTE": {
-      if (typeof raw.patternId !== "string") return { ok: false, error: "Invalid patternId" };
-      return { ok: true, message: { type, requestId, patternId: raw.patternId } };
-    }
     case "POPUP_WIZARD_ANALYSIS_RESULT": {
       if (!Array.isArray(raw.proposals)) return { ok: false, error: "Invalid proposals" };
       const proposals = raw.proposals.map(normalizeWizardAnalysis);
@@ -1056,17 +1048,6 @@ export function validateMessage(raw: unknown): ValidationResult {
       const patterns = normalizeCustomPatterns(raw.patterns);
       if (!patterns) return { ok: false, error: "Invalid patterns" };
       return { ok: true, message: { type, requestId, patterns } };
-    }
-    case "POPUP_COMMUNITY_ACCOUNT_DETAILS_STATE": {
-      return { ok: true, message: { type, requestId, account: (raw.account ?? null) as any } };
-    }
-    case "POPUP_COMMUNITY_CONTRIBUTE_RESULT": {
-      if (typeof raw.success !== "boolean") return { ok: false, error: "Invalid success" };
-      return { ok: true, message: { type, requestId, success: raw.success, ruleId: raw.ruleId as any, error: raw.error as any } };
-    }
-    case "POPUP_COMMUNITY_COMMUNITY_RULES_STATE": {
-      if (!Array.isArray(raw.rules) && raw.error === undefined) return { ok: false, error: "Invalid rules" };
-      return { ok: true, message: { type, requestId, rules: (raw.rules ?? []) as any, error: raw.error as any } };
     }
     case "POPUP_SET_NOTIFICATION_PREFS": {
       if (!isRecord(raw.prefs)) return { ok: false, error: "Invalid prefs" };

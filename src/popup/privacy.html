@@ -539,7 +539,7 @@
         <h2 class="section__title" id="s1-title">Introduction</h2>
         <div class="section__body">
           <p>ACR LOGIC (<strong>"ACR LOGIC," "GovernWorld," "we," "us,"</strong> or <strong>"our"</strong>) respects the privacy of individuals who use the GovernWorld Chrome Extension (the <strong>"Extension"</strong>).</p>
-          <p>This Privacy Policy describes how the Extension handles information when you install or use it, including information processed locally on your device, information you voluntarily provide when using an optional GovernWorld account, information you voluntarily submit as a community contribution, and information associated with optional GovernWorld services.</p>
+          <p>This Privacy Policy describes how the Extension handles information when you install or use it, including information processed locally on your device, information you voluntarily provide when using an optional GovernWorld account, and information associated with optional GovernWorld services.</p>
           <div class="highlight highlight--local">
             <strong>Core principle:</strong> GovernWorld is designed around a principle of local processing whenever local processing is sufficient.
           </div>
@@ -571,7 +571,6 @@
             <div class="principle"><span class="principle__dot" aria-hidden="true"></span><span>Do not transmit protected content merely because it is being inspected.</span></div>
             <div class="principle"><span class="principle__dot" aria-hidden="true"></span><span>Do not require an account for basic local redaction functionality.</span></div>
             <div class="principle"><span class="principle__dot" aria-hidden="true"></span><span>Do not require GovernWorld servers to receive the content being protected in order to perform local detection.</span></div>
-            <div class="principle"><span class="principle__dot" aria-hidden="true"></span><span>Allow users to decide whether locally created detection logic remains private or is voluntarily contributed to the GovernWorld community.</span></div>
             <div class="principle"><span class="principle__dot" aria-hidden="true"></span><span>Separate detection logic from the underlying data used to create or test that logic.</span></div>
             <div class="principle"><span class="principle__dot" aria-hidden="true"></span><span>Use authenticated GovernWorld services only when a feature specifically requires them.</span></div>
           </div>
@@ -640,7 +639,6 @@
            </ul>
           <p><strong>Cloud analysis (future, optional, off by default).</strong> If and when cloud analysis ships, it will be an opt-in, per-operation feature. Before any cloud request you will be shown exactly what is being sent, the gateway organization, the purpose, and any retention. No cloud analysis exists in the current version — no scan content leaves your device today.</p>
             <p><strong>Optional account linking.</strong> The side panel can link the Extension to an existing GovernWorld workspace by storing the approved gateway origin locally and holding the <code>gw_</code> API key only in browser session storage after you paste it. The key is used only to request billing metadata and open the Stripe checkout. It is never used to transmit scan content, document bytes, or masked values. No account is created by the Extension — linking reuses the tenant the key already belongs to. Clearing the account removes the origin and session credential.</p>
-           <p><strong>Community actions are disabled in this build.</strong> The extension does not currently create a local community account, fetch community rules, or submit rule contributions. A future enabled contribution flow would require server authorization and recorded consent.</p>
         </div>
       </section>
 
@@ -695,54 +693,11 @@
             <li>Remains on the device where it was created.</li>
             <li>Is not automatically saved to your GovernWorld account.</li>
             <li>Is not automatically submitted to GovernWorld.</li>
-            <li>Is not automatically shared with the GovernWorld community.</li>
             <li>Will not automatically appear on another device merely because you sign into a GovernWorld account.</li>
           </ul>
           <div class="highlight highlight--warn">
             <strong>Device loss:</strong> If you replace your device, clear the Extension's local storage, or otherwise lose locally stored information, GovernWorld may not be able to recover local-only logic because it was never transmitted to GovernWorld. <strong>Local-only means local-only.</strong>
           </div>
-        </div>
-      </section>
-
-      <!-- Section 11 -->
-      <section class="section" id="s11" aria-labelledby="s11-title">
-        <div class="section__num">§ 11</div>
-        <h2 class="section__title" id="s11-title">Voluntary Community Contributions</h2>
-        <div class="section__body">
-          <p>After creating and testing logic, you may be offered the option to <strong>Share with the GovernWorld Community.</strong> This is optional. You are not required to contribute logic in order to use the Extension or the Logic Wizard.</p>
-          <p>If you choose to contribute logic, GovernWorld may receive and store the <strong>rule or logic specification and associated metadata</strong> necessary to evaluate, manage, review, or maintain the contribution.</p>
-          <div class="highlight highlight--local">
-            <strong>Your contribution is the logic — not the source data.</strong> The intended community contribution model does not require you to send GovernWorld the original documents, examples, prompts, messages, PHI, PII, or other sensitive material from which you developed the rule.
-          </div>
-          <p>You should not submit sensitive source material as part of a community rule contribution unless the applicable GovernWorld interface expressly states otherwise and you have intentionally chosen to provide it.</p>
-        </div>
-      </section>
-
-      <!-- Section 12 -->
-      <section class="section" id="s12" aria-labelledby="s12-title">
-        <div class="section__num">§ 12</div>
-        <h2 class="section__title" id="s12-title">Consent to Community Contribution</h2>
-        <div class="section__body">
-          <p>Before a rule is submitted to GovernWorld for community consideration, the Extension will provide an appropriate disclosure and request affirmative user action.</p>
-          <p>By choosing to submit a contribution, you acknowledge that:</p>
-          <ul>
-            <li>You are voluntarily sharing the applicable rule or logic with GovernWorld.</li>
-            <li>GovernWorld may receive and store the submitted rule and associated metadata.</li>
-            <li>GovernWorld may review, test, modify, reject, maintain, or otherwise process the submitted logic for community-rule purposes.</li>
-            <li>Submission does not guarantee publication or acceptance.</li>
-            <li>The underlying source examples and documents are intended to remain local unless separately submitted by you.</li>
-            <li>A submitted contribution is no longer solely local to your device once transmitted to GovernWorld.</li>
-          </ul>
-        </div>
-      </section>
-
-      <!-- Section 13 -->
-      <section class="section" id="s13" aria-labelledby="s13-title">
-        <div class="section__num">§ 13</div>
-        <h2 class="section__title" id="s13-title">Community Review and Acceptance</h2>
-        <div class="section__body">
-          <p>Submitting a rule to GovernWorld does not automatically make it a community rule. A contribution may undergo review, testing, validation, modification, or other quality and security controls before it is eligible for community distribution.</p>
-          <p>GovernWorld may accept, modify or normalize, reject, retain for account history where applicable, or remove/discontinue a previously published community rule.</p>
         </div>
       </section>
 
@@ -755,30 +710,6 @@
           <p>If you voluntarily create a free GovernWorld account, GovernWorld may collect information necessary to establish and administer that account, including username, email address, authentication information or identifiers, account status, contribution history, voluntarily submitted rule specifications, and administrative metadata.</p>
           <div class="highlight highlight--local">
             <strong>Creating an account does not</strong>, by itself, authorize GovernWorld to access your browser, documents, local files, prompts, messages, locally processed content, PHI, PII, Local-Only rules, or other information that the Extension processes locally.
-          </div>
-        </div>
-      </section>
-
-      <!-- Section 15 -->
-      <section class="section" id="s15" aria-labelledby="s15-title">
-        <div class="section__num">§ 15</div>
-        <h2 class="section__title" id="s15-title">Community Rule Updates</h2>
-        <div class="section__body">
-          <p>Users with a free GovernWorld account may opt in to community rule updates. If you opt in, the Extension may receive eligible detection-rule updates that have been reviewed, tested, and approved for distribution by GovernWorld.</p>
-          <p>The intended community update flow:</p>
-          <div class="workflow" aria-label="Community update flow">
-            <span class="workflow__step">GovernWorld publishes</span>
-            <span class="workflow__arrow" aria-hidden="true">→</span>
-            <span class="workflow__step">Pushes update</span>
-            <span class="workflow__arrow" aria-hidden="true">→</span>
-            <span class="workflow__step">Extension receives</span>
-            <span class="workflow__arrow" aria-hidden="true">→</span>
-            <span class="workflow__step">Stored locally</span>
-            <span class="workflow__arrow" aria-hidden="true">→</span>
-            <span class="workflow__step">Local detection updated</span>
-          </div>
-          <div class="highlight highlight--local">
-            <strong>The update contains detection logic, not the data that the logic protects.</strong> Receiving a rule update does not require GovernWorld to receive the webpage, document, prompt, PII, PHI, or other protected content being processed locally.
           </div>
         </div>
       </section>
@@ -912,7 +843,6 @@
         <div class="section__body">
           <p><strong>Local information:</strong> Information stored locally generally remains on your device until deleted by you, removed through Extension controls, removed when the Extension is uninstalled, or removed through browser storage controls. A finished redacted copy waits on-device until its download is confirmed complete or you discard it (flagged after 7 days, never auto-deleted). The signed local audit log can be deleted on an unpaired install; on a paired (MANAGE) install it cannot be deleted locally, and sending it to an administrator downloads the signed export for you to attach to an email — nothing is sent automatically.</p>
           <p><strong>Account information:</strong> Information associated with a GovernWorld account may be retained as reasonably necessary to provide the account and services, maintain contribution history, satisfy legal obligations, resolve disputes, enforce agreements, and maintain security.</p>
-          <p><strong>Community contributions:</strong> Rules voluntarily submitted to GovernWorld may be retained according to applicable account, community, operational, and legal requirements.</p>
         </div>
       </section>
 
@@ -939,7 +869,6 @@
             <li>Keep rules Local Only.</li>
             <li>Create and test logic locally.</li>
             <li>Decide whether to submit logic to GovernWorld.</li>
-            <li>Opt in or out of community rule updates.</li>
             <li>Choose automatic or manual updates.</li>
             <li>Delete local Extension data.</li>
             <li>Manage your account.</li>
@@ -1063,7 +992,7 @@
             <span class="workflow__arrow" aria-hidden="true">→</span>
             <span class="workflow__step">Disclose</span>
           </div>
-          <p>GovernWorld's objective is to provide the community with a useful additional layer of protection — not to replace responsible human review, organizational controls, or legally required safeguards.</p>
+          <p>GovernWorld's objective is to provide a useful additional layer of protection — not to replace responsible human review, organizational controls, or legally required safeguards.</p>
         </div>
       </section>
 

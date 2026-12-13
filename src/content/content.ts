@@ -805,50 +805,9 @@ if (g.__gwRedactionContentLoaded !== true) {
 
     let customPatterns: CustomPattern[] = [];
     try {
-      const stored = await chrome.storage.local.get([
-        "customPatterns",
-        "communityInstalledPacks",
-        "communityPackRevoked",
-      ]);
+      const stored = await chrome.storage.local.get(["customPatterns"]);
       if (Array.isArray(stored.customPatterns)) {
         customPatterns = [...stored.customPatterns];
-      }
-      // Item 8: merge active (non-revoked, non-expired) installed community pack rules
-      const revokedIds = new Set<string>(
-        Array.isArray(stored.communityPackRevoked)
-          ? stored.communityPackRevoked.filter((id): id is string => typeof id === "string")
-          : []
-      );
-      const installedPacks = stored.communityInstalledPacks;
-      if (installedPacks && typeof installedPacks === "object" && !Array.isArray(installedPacks)) {
-        const nowMs = Date.now();
-        for (const pack of Object.values(installedPacks as Record<string, unknown>)) {
-          if (!pack || typeof pack !== "object") continue;
-          const p = pack as { packId?: unknown; expiresAt?: unknown; rules?: unknown };
-          if (typeof p.packId !== "string" || revokedIds.has(p.packId)) continue;
-          if (typeof p.expiresAt !== "string" || !(Date.parse(p.expiresAt) > nowMs)) continue;
-          if (!Array.isArray(p.rules)) continue;
-          for (let rIdx = 0; rIdx < p.rules.length; rIdx++) {
-            // eslint-disable-next-line security/detect-object-injection
-            const r = p.rules[rIdx] as Record<string, unknown>;
-            if (!r || typeof r !== "object" || typeof r.pattern !== "string" || typeof r.category !== "string") continue;
-            customPatterns.push({
-              id: `comm_${p.packId}_${rIdx}`,
-              name: typeof r.name === "string" ? r.name : `${p.packId} rule ${rIdx + 1}`,
-              category: r.category as CustomPattern["category"],
-              strategy: "text",
-              pattern: r.pattern,
-              flags: typeof r.flags === "string" ? r.flags : "gi",
-              captureGroup: typeof r.captureGroup === "number" ? r.captureGroup : 0,
-              confidence: Math.min(typeof r.confidence === "number" ? r.confidence : 0.8, 0.85),
-              ...(Array.isArray(r.contextCues) ? { contextCues: r.contextCues as string[] } : {}),
-              createdAt: typeof p.expiresAt === "string" ? p.expiresAt : new Date().toISOString(),
-              source: "community",
-              contributionStatus: "accepted",
-              enabled: true,
-            });
-          }
-        }
       }
     } catch {
       // Local storage read failed, fall back to empty

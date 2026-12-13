@@ -27,7 +27,7 @@ describe("release packaging templates & renderer", () => {
       tag: "v0.6.0",
       version: "0.6.0",
       checksumsText: sampleSums,
-      prTitles: ["Delete community rules fetch (locked Nov 25)", "Release packaging: CRX pack step"],
+      prTitles: ["Remove community rule packs entirely", "Release packaging: CRX pack step"],
       prevTag: "v0.5.0",
     });
 
@@ -40,7 +40,7 @@ describe("release packaging templates & renderer", () => {
     expect(out).toContain(`\`${"c".repeat(64)}\``);
     expect(out).toContain(`\`governworld-v0.6.0.crx\``);
     expect(out).toContain(`\`${"d".repeat(64)}\``);
-    expect(out).toContain("- Delete community rules fetch (locked Nov 25)");
+    expect(out).toContain("- Remove community rule packs entirely");
     expect(out).toContain("- Release packaging: CRX pack step");
     expect(out).toContain("**Full Changelog:** https://github.com/ACR-LOGIC/governworld-extension/compare/v0.5.0...v0.6.0");
     expect(out).not.toContain("<SHA256>");

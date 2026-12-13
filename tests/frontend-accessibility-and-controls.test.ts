@@ -113,7 +113,6 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
       "guide-categories",
       "guide-cloud",
       "guide-privacy",
-      "guide-contributions",
     ];
 
     for (const id of requiredGuideIds) {

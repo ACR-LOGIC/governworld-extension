@@ -4,7 +4,6 @@ import { analyzeExamples, testPattern, isSafeRegex, parseSampleLines } from "../
 import {
   parseCustomPattern,
   buildContributionPayload,
-  COMMUNITY_TOKEN_RE,
   type CustomPattern,
 } from "../src/shared/customPatterns.js";
 import { detect, runCustomPatterns, resolveOverlaps, placeholderLabelFor, maskValue } from "../src/content/detect.js";
@@ -66,14 +65,6 @@ describe("Logic Wizard & Community Contribution — 13 Privacy Invariants E2E Su
     expect((payload as any).contributionStatus).toBeUndefined();
     expect(payload.pattern).toBe("MRN-[0-9]{8}");
     expect(payload.category).toBe("medical_record_number");
-  });
-
-  it("Invariant 4: Token isolation — free community tokens strictly match gw_free_[A-Za-z0-9]{32} pattern", () => {
-    const validToken = "gw_free_0123456789abcdef0123456789abcdef";
-    expect(COMMUNITY_TOKEN_RE.test(validToken)).toBe(true);
-
-    // Paid gateway keys use gw_live_ or gw_test_ prefixes
-    expect(COMMUNITY_TOKEN_RE.test("gw_live_1234567890abcdef")).toBe(false);
   });
 
   it("Invariant 5: Non-destructive custom patterns — adding custom pattern does not alter built-in detection", () => {
@@ -168,13 +159,6 @@ describe("Logic Wizard & Community Contribution — 13 Privacy Invariants E2E Su
 
   it("Invariant 11: Local-first disclosure alignment — settings category check accepts custom", () => {
     expect(isCategory("custom")).toBe(true);
-  });
-
-  it("Invariant 12: Multi-tenant key/account separation — community token format distinct from gateway API keys", () => {
-    const commToken = "gw_free_00000000000000000000000000000000";
-    const liveApiKey = "gw_live_1234567890abcdef";
-    expect(COMMUNITY_TOKEN_RE.test(commToken)).toBe(true);
-    expect(COMMUNITY_TOKEN_RE.test(liveApiKey)).toBe(false);
   });
 
   it("Invariant 13: Audit trail immutability — custom pattern category integrates with settings and audit data types", () => {

@@ -461,37 +461,6 @@
           <ul id="np-list" class="findings-list"></ul>
         </div>
       </details>
-
-      <details id="community-sources-accordion" class="protection-accordion">
-        <summary class="protection-accordion__summary" aria-expanded="false">
-          <span data-i18n="residue_033">Signed Community Rule Pack Feeds (Opt-In)</span>
-        </summary>
-        <div class="howto-card__body">
-          <p class="footnote" data-i18n="residue_034">Every manifest is verified cryptographically over exact bytes against your locally pinned public key before parsing. Nothing is fetched until you add a feed.</p>
-          <div class="form-row">
-            <label for="cs-name-input" data-i18n="residue_035">Feed name</label>
-            <input id="cs-name-input" type="text" placeholder="e.g. Healthcare Community Pack" />
-          </div>
-          <div class="form-row">
-            <label for="cs-url-input" data-i18n="residue_036">Signed manifest HTTPS URL</label>
-            <input id="cs-url-input" type="url" placeholder="https://example.org/packs/manifest.json" />
-          </div>
-          <div class="form-row">
-            <label for="cs-keyid-input" data-i18n="residue_037">Signer Key ID</label>
-            <input id="cs-keyid-input" type="text" placeholder="e.g. community-root-2026" />
-          </div>
-          <div class="form-row">
-            <label for="cs-jwk-input" data-i18n="residue_038">Pinned Verification Public Key (JWK JSON)</label>
-            <textarea id="cs-jwk-input" rows="2" placeholder='{"kty":"OKP","crv":"Ed25519","x":"..."}'></textarea>
-          </div>
-          <div class="action-row">
-            <button id="cs-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="residue_039">Add Feed</button>
-            <button id="cs-sync-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_040">Check for Updates</button>
-          </div>
-          <p id="cs-status" class="footnote" role="status" aria-live="polite" hidden></p>
-          <ul id="cs-list" class="findings-list"></ul>
-        </div>
-      </details>
     </section>
 
     <!-- Document Tab -->
@@ -1737,7 +1706,6 @@
               </a>
               <div class="contrib-sublinks">
                 <a href="https://github.com/ACR-LOGIC/governworld-extension" target="_blank" rel="noopener noreferrer" class="help-link help-link--sm" data-i18n="residue_134">GitHub Repo ↗</a>
-                <button type="button" class="help-link help-link--sm" data-guide="guide-contributions" data-i18n="why_free_btn" data-i18n-aria-label="guide-contributions" aria-label="Why Free &amp; Local?: Contributions">Why Free &amp; Local? ↗</button>
                 <button type="button" class="help-link help-link--sm" data-guide="guide-troubleshooting" data-i18n="info_btn" data-i18n-aria-label="guide-troubleshooting" aria-label="Info: Troubleshooting">Info ↗</button>
               </div>
             </div>
@@ -1895,10 +1863,6 @@
               <div id="guide-privacy" class="guide-card">
                 <h4 data-i18n="guide-privacy">Privacy &amp; Zero-Egress Guarantee</h4>
                 <p class="footnote">Page text and documents stay on this device. Findings store only masked previews (e.g. <code>***-**-4829</code>), and staged document bytes are wiped when cleared, after redaction, or on browser startup.</p>
-              </div>
-              <div id="guide-contributions" class="guide-card">
-                <h4 data-i18n="guide-contributions">Contributions</h4>
-                <p class="footnote">Community rule packs are <strong data-i18n="residue_210">not active in this release</strong>. Sharing a rule is separate and opt-in: from Logic, Share Rule sends only that rule's pattern, category, and context cues to the GovernWorld gateway — after the extension screens the submission on your device for sensitive values, and only if your workspace is connected with the logic_submission capability. Nothing is shared unless you choose Share Rule and confirm it. Your local logic stays local and works exactly as it does now. Voluntary project sponsorship is available via <a href="https://github.com/sponsors/ACR-LOGIC" target="_blank" rel="noopener noreferrer">GitHub Sponsors</a> and <a href="https://buymeacoffee.com/governworld" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a>.</p>
               </div>
             </div>
           </details>

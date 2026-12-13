@@ -145,7 +145,6 @@ const CAPABILITIES = new Set<ExtensionCapability>([
   "cloud_monitoring",
   "usage_metadata",
   "logic_submission",
-  "community_logic_updates",
   "organization_controls",
 ]);
 
