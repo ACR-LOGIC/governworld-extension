@@ -6,6 +6,7 @@
   --bg: #070b14;
   --bg-elevated: #0f172a;
   --bg-inset: #0b1120;
+  --surface: #131e33;
   --surface-alt: #162033;
   --border: #1e293b;
   --border-subtle: #1e293b;
@@ -146,6 +147,7 @@ body[data-high-contrast="true"] {
   --bg: #000000;
   --bg-elevated: #080808;
   --bg-inset: #000000;
+  --surface: #080808;
   --border: #ffffff;
   --border-strong: #ffffff;
   --text: #ffffff;
