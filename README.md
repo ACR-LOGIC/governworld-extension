@@ -106,7 +106,7 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
 
 10. **Optional Integrations (explicit, non-default):**
    - Optional runtime notification permission for scan/findings notices.
-   - Optional account linking / extension-license flows (user-provided gateway origin + session credential) and community/account/policy-sync surfaces are present in UI/architecture but network/community submission/retrieval paths are disabled or gated by default in this build; core detection/redaction remains fully local and offline-capable. No scan content or raw sensitive values are transmitted by local protection flows.
+   - Optional account linking / extension-license flows (user-provided gateway origin + session credential) and account/policy-sync surfaces are present in UI/architecture but gated by default in this build; community rule packs were removed entirely (2026-12-12) — no pack retrieval or feed origins exist in the extension; core detection/redaction remains fully local and offline-capable. No scan content or raw sensitive values are transmitted by local protection flows.
 
 11. **Priority Items, Client Profiles & Guided Verification:**
    - **My Priority Items:** an optional local watchlist of values you choose (names, account numbers, other personal data), stored on-device in an encrypted vault (AES-256-GCM, PBKDF2 key derivation) protected by a password, passphrase, or passcode you set. While the vault is unlocked, priority matches run on top of regular detection — in the paste/submit guard, page scans (including the first scan), and document redaction. While it is locked, Priority Items are not checked. Vault contents never leave the device and are never visible to administrators.
@@ -584,7 +584,7 @@ sequenceDiagram
 
 The extension is **fully functional in standalone local mode**.
 - **Local-first by default:** detection, OCR, and redaction run on-device. Default install declares **no install-time website host permissions** — only the pinned optional pairing origin, unused in LOCAL mode (optional `http://*/*` + `https://*/*` exists only for user-approved Always-on paste protection).
-- **Gated/disabled integrations:** cloud scanning is disabled (`CLOUD_NOT_ALLOWED`). Community rule **submission** (`Share Rule` -> `/api/v1/extension/submissions`) is live only when explicitly triggered by the user and authorized by the workspace `logic_submission` gateway capability; all submission fields (`rule_name`, `pattern`, `cues`, `description`) are screened locally before transmission and fail closed if sensitive content is detected. Community rule **retrieval** remains stubbed/offline in this build. Local scanning and masking never transmit page/document/scan content.
+- **Gated/disabled integrations:** cloud scanning is disabled (`CLOUD_NOT_ALLOWED`). Community rule packs were removed entirely (2026-12-12 decision): no pack retrieval, no feed origins, no community fetch. Custom patterns stay local-only; rule sharing lives outside the extension and, where a workspace gateway authorizes it, submission fields are screened locally before transmission and fail closed if sensitive content is detected. Local scanning and masking never transmit page/document/scan content.
 - **API-ready architecture:** interfaces/hooks exist for future optional integrations, but core functionality does not depend on them.
 
 ---

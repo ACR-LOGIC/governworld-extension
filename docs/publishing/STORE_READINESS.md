@@ -152,12 +152,13 @@ text, exactly 1280x800 PNG (`npm run capture:store` validates PNG IHDR).
       mask blocks show a short white label (e.g. `[SSN]`, `[DOB]`,
       `[API KEY]`) identifying what was covered. Off by default.
 - [x] **Release v0.4.0 packaging & CI pipeline:** Automated via `.github/workflows/release.yml` on tag `v0.4.0` (verified locally via `npm run build:all` and `node scripts/verify-release-zip.mjs <zip> --check-only`; historical `2597aec` v0.2.0 submission record preserved in `RELEASE_EVIDENCE.md`).
-- [ ] **v0.6.0 pre-upload (publishing on hold):** recapture the five store
-      screenshots against the current UI (priority items, focused scans,
-      custom editing, waiting-download banner) via `npm run capture:store`
-      and update the screenshot inventory above and
-      `release/screenshots/NOTES.md`; the committed screenshots predate the
-      December UI.
+- [x] **v0.6.0 screenshots refreshed 2026-12-12:** five 1280x800 images
+      reflecting the current UI in `release/screenshots/` (inventory in
+      `NOTES.md`). Capture script document-studio step still fails in the
+      headless environment; 04–05 are real-UI brochure-session captures.
+- [ ] **v0.6.0 promo video:** file checked (1920x1080, 37.5s); YouTube
+      upload + listing URL pending Andres's go and end-card tagline call
+      (see `STORE_VIDEO.md`).
 - [ ] **v0.6.0 pre-upload:** record the v0.5.0/v0.5.1/v0.6.0 evidence blocks
       (exact SHA, artifact checksums, sign-off) in `RELEASE_EVIDENCE.md`
       from the actual release artifacts — no checksums are recorded here in
