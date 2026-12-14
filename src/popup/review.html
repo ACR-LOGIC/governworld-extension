@@ -29,7 +29,7 @@
       <!-- Right: every redaction control, in one column. -->
       <aside class="review__panel" aria-label="Redaction controls">
         <header class="review__head">
-          <strong class="review__title" id="doc-name">Document</strong>
+          <h2 class="review__title" id="doc-name">Document</h2>
           <span class="review__meta" id="doc-pages"></span>
         </header>
 
@@ -118,7 +118,7 @@
       </aside>
     </div>
 
-    <dialog id="confirm" class="dialog" aria-labelledby="confirm-title">
+    <dialog id="confirm" class="dialog" aria-modal="true" aria-labelledby="confirm-title">
       <h3 id="confirm-title">Please verify your work</h3>
       <p class="footnote">This creates a redacted copy. The original is not changed. Detection is deterministic, not AI: it can miss sensitive data. Review every page before sharing, and check anything the scan may have missed.</p>
       <div class="review__row review__row--end">

@@ -46,8 +46,8 @@ function fail(message: string): void {
     noteEl.hidden = false;
     noteEl.textContent = message;
   }
-  if (printBtn) printBtn.disabled = true;
-  if (pdfBtn) pdfBtn.disabled = true;
+  if (printBtn) printBtn.setAttribute("aria-disabled", "true");
+  if (pdfBtn) pdfBtn.setAttribute("aria-disabled", "true");
 }
 
 let manifest: RedactedDocRef | null = null;
@@ -137,8 +137,8 @@ async function load(): Promise<void> {
   try {
     await render(manifest);
     say("Ready to print.");
-    if (printBtn) printBtn.disabled = false;
-    if (pdfBtn) pdfBtn.disabled = false;
+    if (printBtn) printBtn.removeAttribute("aria-disabled");
+    if (pdfBtn) pdfBtn.removeAttribute("aria-disabled");
   } catch (error) {
     fail(`The redacted pages could not be displayed: ${error instanceof Error ? error.message : String(error)}`);
   }

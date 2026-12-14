@@ -4141,6 +4141,10 @@ export async function initPopup(): Promise<void> {
     if (!profilePopover || !profileAvatarBtn) return;
     profilePopover.hidden = !open;
     profileAvatarBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      const first = profilePopover.querySelector<HTMLElement>("button");
+      first?.focus({ preventScroll: true });
+    }
   };
   profileAvatarBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
