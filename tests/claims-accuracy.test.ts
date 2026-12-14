@@ -4,8 +4,8 @@
 // outran what the code does. Each is technically defensible, and each would
 // mislead a security reviewer who checks:
 //
-//   - "100% local"            the extension does talk to a community service and
-//                              an API layer; only local scanning is local.
+//   - "100% local"            the extension does talk to an optional gateway/API
+//                              layer; only local scanning is local.
 //   - "proactive" paste guard  with no host permissions and no declarative
 //                              content scripts, the guard is absent from any tab
 //                              the user has not activated.
@@ -77,7 +77,7 @@ describe("no claim outruns the implementation", () => {
   it("does not claim any data never leaves the device", () => {
     // Page text and documents genuinely never leave, and that narrower claim is
     // what the copy now makes. The unqualified version is not defensible while
-    // account linking and the community surface exist.
+    // account linking and the separate Share Rule gateway submission exist.
     for (const file of [...MARKETING, "src/popup/index.html"]) {
       const text = proseKeepingUrls(read(file)).replace(/\s+/g, " ");
       const broad = /your data never leaves|without any data ever leaving|strictly local/i;
@@ -252,6 +252,17 @@ describe("community rule packs entirely removed", () => {
     expect(sw).not.toContain("scheduleCommunityPackAlarm");
     expect(sw).not.toContain("syncAllCommunityPackSources");
     expect(sw).not.toContain("loadCommunityPackSources");
+  });
+
+  it("trust-model doc states the decided-and-removed truth", () => {
+    const doc = read("docs/community-trust-model.md");
+    expect(doc).toMatch(/decided.*2026-12-12|December 12, 2026/i);
+    expect(doc).toMatch(/community rule packs were removed/i);
+    expect(doc).toMatch(/custom patterns (stay|are) local-only/i);
+    expect(doc).toMatch(/Share Rule/);
+    expect(doc).not.toMatch(/product decision pending/i);
+    expect(doc).not.toMatch(/stays in the tree/i);
+    expect(doc).not.toMatch(/schedule its sync alarm/i);
   });
 
   it("no community account/token exports from customPatterns", () => {

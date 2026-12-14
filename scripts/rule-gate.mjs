@@ -2,8 +2,9 @@
 // docs/community-trust-model.md section 10.4, so they are a mechanism rather
 // than a sentence in a document that nothing reads.
 //
-// This is publisher-side tooling: it runs before a rule is allowed into a
-// community pack. It is not shipped in the extension and imports nothing from
+// This is reviewer-side tooling: it runs before a submitted rule is accepted
+// for any future use. Community rule packs were removed 2026-12-12; no pack
+// is published or retrieved. It is not shipped in the extension and imports nothing from
 // it, deliberately - the gate must be able to fail closed even if the detector
 // has a bug, so it does not depend on the detector to decide what is safe.
 //
