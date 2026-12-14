@@ -88,4 +88,14 @@ docs/benchmarks/*
 docs/releases/*
 !docs/releases/RELEASE_EVIDENCE.md
 !docs/DEV-MODE-INSTALL.md
+# Public documentation relocated from the README front door (Dec 14, 2026
+# restructure): guide, per-browser install, and free/managed user pages.
+!docs/guide
+!docs/guide/*.md
+!docs/install
+!docs/install/*.md
+!docs/users
+!docs/users/*.md
+!docs/development.md
+!docs/support.md
 supabase/

@@ -109,7 +109,7 @@ you cover them up:
 - No install-time website access (`http://*/*` and `https://*/*` are optional at
   runtime only for always-on paste mode). Install-time `host_permissions` is
   pinned solely to the optional enterprise coordinator origin
-  (`https://lkgcehdwasewwoieyoip.supabase.co/*`), inactive with zero requests in
+  (the pinned Supabase pairing origin declared in the extension manifest), inactive with zero requests in
   default standalone `LOCAL` mode. No background scanning, keystroke capture, or
   network monitoring. The extension asks only for `activeTab`, `scripting`,
   `storage`, `downloads`, `offscreen`, `sidePanel`, `contextMenus`, and `alarms` (plus
