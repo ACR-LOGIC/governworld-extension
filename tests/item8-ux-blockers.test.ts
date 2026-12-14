@@ -159,7 +159,8 @@ describe("Item 8.4 wizard dead ends", () => {
 describe("Item 8.5 Spanish residue + settings search", () => {
   it("residue keys: Spanish complete, other locales counted English fallback", () => {
     const residueKeys = Object.keys(UI_TRANSLATIONS.en).filter((k) => k.startsWith("residue_"));
-    expect(residueKeys.length).toBe(291);
+    // 290 after removing residue_253 ("Checking signed community feeds…"), unreferenced since community packs were removed.
+    expect(residueKeys.length).toBe(290);
     for (const k of residueKeys) {
       expect(UI_TRANSLATIONS.es[k], `es missing ${k}`).toBeTruthy();
       for (const loc of ["fr", "de", "ja", "pt", "zh"] as const) {
@@ -169,7 +170,7 @@ describe("Item 8.5 Spanish residue + settings search", () => {
     }
     const esDifferent = residueKeys.filter((k) => UI_TRANSLATIONS.es[k] !== UI_TRANSLATIONS.en[k]);
     // All but brand/language-name keys actually translate.
-    expect(esDifferent.length).toBeGreaterThan(280);
+    expect(esDifferent.length).toBeGreaterThanOrEqual(280); // was >280 of 291 before residue_253 removal
     // No unkeyed visible leaf text remains beyond brands/dynamic counters.
     expect(popupHtml).toContain('data-i18n="residue_000"');
     expect(t("es", "residue_003")).toBe("Buscar nombres");

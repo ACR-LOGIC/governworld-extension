@@ -11,7 +11,7 @@ Thank you for your interest in contributing to GovernWorld Data Authority! We we
 GovernWorld is built on an uncompromising commitment to privacy and **Business Source License 1.1 (BSL 1.1)** source-available licensing (free for personal, educational, academic, government, and internal non-commercial use; transitions to Apache License 2.0 on November 13, 2030):
 * **Local processing by default:** All scanning, OCR, pattern matching, and document flattening happen on your local device, and protected content never leaves it during local scanning and redaction.
 * **Zero Data Monetization:** We never sell, track, monetize, or transmit user data or document contents.
-* **Free Non-Commercial Access:** Every core protection capability is free for non-commercial use without paywalls (commercial hosting/resale requires a commercial license from `andres@acr-logic.com`).
+* **Free Non-Commercial Access:** Every core protection capability is free for non-commercial use without paywalls (commercial hosting/resale requires a commercial license from `founder@acrlogic.com`).
 
 ### Sponsoring Development
 If GovernWorld helps protect your privacy or workflow, you can support ongoing maintenance, offline OCR models, and validator improvements via GitHub Sponsors or Buy Me a Coffee:
@@ -135,4 +135,4 @@ All pull requests and release builds execute `npm run gates:ci` (`scripts/run-ci
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026
