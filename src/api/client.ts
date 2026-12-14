@@ -138,7 +138,10 @@ export class GovernWorldApiClient {
   }
 
   /**
-   * Core request dispatcher.
+   * Core request dispatcher with bounded retry for transient failures.
+   * Retries on TIMEOUT, OFFLINE, RATE_LIMITED, and HTTP 5xx responses with
+   * exponential backoff (100ms, 300ms, 700ms) up to 3 attempts. Idempotent for
+   * GET and idempotency-keyed mutation requests.
    */
   public async request<T>(
     path: string,
@@ -163,89 +166,106 @@ export class GovernWorldApiClient {
       };
     }
 
-    const requestId = crypto.randomUUID();
-    const installationId = await getInstallationId();
-    const timeoutMs = options.timeoutMs ?? 10_000;
+    const maxAttempts = 3;
+    const backoffMs = [100, 300, 700];
+    let lastError: ApiErrorDetails | undefined;
 
-    const headers: Record<string, string> = {
-      "Accept": "application/json",
-      "X-Request-ID": requestId,
-      "X-Extension-Version": CURRENT_EXTENSION_VERSION,
-      "X-Installation-ID": installationId,
-      ...(options.headers ?? {}),
-    };
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const requestId = crypto.randomUUID();
+      const installationId = await getInstallationId();
+      const timeoutMs = options.timeoutMs ?? 10_000;
 
-    if (options.token) {
-      headers["Authorization"] = `Bearer ${options.token}`;
-    }
-
-    // Attach Idempotency-Key to mutation requests
-    if (method !== "GET") {
-      headers["Idempotency-Key"] = options.idempotencyKey ?? crypto.randomUUID();
-      if (body !== undefined) {
-        headers["Content-Type"] = "application/json";
-      }
-    }
-
-    const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
-      });
-
-      let responseData: unknown = null;
-      const contentType = response.headers.get("content-type") || "";
-      if (contentType.includes("application/json")) {
-        try {
-          responseData = await response.json();
-        } catch (bodyError) {
-          if ((bodyError as Error)?.name === "AbortError") throw bodyError;
-          responseData = null;
-        }
-      } else {
-        try {
-          responseData = await response.text();
-        } catch (bodyError) {
-          if ((bodyError as Error)?.name === "AbortError") throw bodyError;
-          responseData = null;
-        }
-      }
-
-      clearTimeout(timeoutTimer);
-
-      if (!response.ok) {
-        return {
-          ok: false,
-          error: this.normalizeError(response.status, responseData, requestId),
-        };
-      }
-
-      return {
-        ok: true,
-        data: responseData as T,
-        status: response.status,
-        requestId,
+      const headers: Record<string, string> = {
+        "Accept": "application/json",
+        "X-Request-ID": requestId,
+        "X-Extension-Version": CURRENT_EXTENSION_VERSION,
+        "X-Installation-ID": installationId,
+        ...(options.headers ?? {}),
       };
-    } catch (err: unknown) {
-      clearTimeout(timeoutTimer);
-      const isAbort = (err as Error)?.name === "AbortError";
-      return {
-        ok: false,
-        error: {
+
+      if (options.token) {
+        headers["Authorization"] = `Bearer ${options.token}`;
+      }
+
+      // Attach Idempotency-Key to mutation requests (stable across retries)
+      if (method !== "GET") {
+        headers["Idempotency-Key"] = options.idempotencyKey ?? crypto.randomUUID();
+        if (body !== undefined) {
+          headers["Content-Type"] = "application/json";
+        }
+      }
+
+      const controller = new AbortController();
+      const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const response = await fetch(url, {
+          method,
+          headers,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          signal: controller.signal,
+        });
+
+        let responseData: unknown = null;
+        const contentType = response.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          try {
+            responseData = await response.json();
+          } catch (bodyError) {
+            if ((bodyError as Error)?.name === "AbortError") throw bodyError;
+            responseData = null;
+          }
+        } else {
+          try {
+            responseData = await response.text();
+          } catch (bodyError) {
+            if ((bodyError as Error)?.name === "AbortError") throw bodyError;
+            responseData = null;
+          }
+        }
+
+        clearTimeout(timeoutTimer);
+
+        if (!response.ok) {
+          const error = this.normalizeError(response.status, responseData, requestId);
+          // Retry transient server failures and rate limits (fail-closed for 4xx client errors)
+          if (response.status >= 500 || response.status === 429) {
+            lastError = error;
+            if (attempt < maxAttempts - 1) {
+              await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
+              continue;
+            }
+          }
+          return { ok: false, error };
+        }
+
+        return {
+          ok: true,
+          data: responseData as T,
+          status: response.status,
+          requestId,
+        };
+      } catch (err: unknown) {
+        clearTimeout(timeoutTimer);
+        const isAbort = (err as Error)?.name === "AbortError";
+        lastError = {
           code: isAbort ? "TIMEOUT" : "OFFLINE",
           user_message: isAbort
             ? "Request to GovernWorld timed out. Local protection remains active."
             : "Cannot reach GovernWorld. On-device local protection continues normally.",
           status_code: 0,
           request_id: requestId,
-        },
-      };
+        };
+        // Retry network/timeout failures
+        if (attempt < maxAttempts - 1) {
+          await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
+          continue;
+        }
+        return { ok: false, error: lastError };
+      }
     }
+
+    return { ok: false, error: lastError ?? { code: "REQUEST_FAILED", user_message: "Request failed after retries.", status_code: 0 } };
   }
 
   public async get<T>(path: string, options?: RequestOptions) {

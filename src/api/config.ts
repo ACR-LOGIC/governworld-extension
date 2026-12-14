@@ -192,17 +192,16 @@ export async function setApiUrl(url: string): Promise<{ success: boolean; error?
  */
 export async function getInstallationId(): Promise<string> {
   if (typeof chrome === "undefined" || !chrome.storage?.local) {
-    throw new Error("Extension local storage is unavailable for installation ID resolution.");
+    // Fail open: generate an ephemeral ID so API calls can still proceed.
+    return crypto.randomUUID();
   }
 
   let stored: Record<string, unknown>;
   try {
     stored = await chrome.storage.local.get(STORAGE_KEY_INSTALLATION_ID);
   } catch (err) {
-    throw new Error(
-      `Failed to read installation ID from extension storage: ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err },
-    );
+    // Fail open: generate an ephemeral ID if storage read fails.
+    return crypto.randomUUID();
   }
 
   // eslint-disable-next-line security/detect-object-injection
@@ -227,10 +226,8 @@ export async function getInstallationId(): Promise<string> {
   try {
     await chrome.storage.local.set({ [STORAGE_KEY_INSTALLATION_ID]: newId });
   } catch (err) {
-    throw new Error(
-      `Failed to persist installation ID to extension storage: ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err },
-    );
+    // Fail open: return the generated ID even if persistence fails.
+    return newId;
   }
 
   return newId;

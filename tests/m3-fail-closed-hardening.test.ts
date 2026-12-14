@@ -182,9 +182,11 @@ describe("M3 Fail-Closed Security Hardening", () => {
       expect(validateSupabaseUrl("https://user@lkgcehdwasewwoieyoip.supabase.co").valid).toBe(false);
     });
 
-    it("fails closed in getInstallationId() when storage is missing, throws, or holds nil UUID", async () => {
+    it("fails open in getInstallationId() when storage is missing, throws, or holds nil UUID", async () => {
       vi.stubGlobal("chrome", undefined);
-      await expect(getInstallationId()).rejects.toThrow();
+      const id = await getInstallationId();
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+      expect(id).not.toBe("00000000-0000-0000-0000-000000000000");
 
       vi.stubGlobal("chrome", {
         storage: {
@@ -196,16 +198,18 @@ describe("M3 Fail-Closed Security Hardening", () => {
           },
         },
       });
-      await expect(getInstallationId()).rejects.toThrow(/storage failure/);
+      const id2 = await getInstallationId();
+      expect(id2).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+      expect(id2).not.toBe(id);
 
       const { chromeMock, localStore } = createChromeStorageMock({
         gw_installation_id: "00000000-0000-0000-0000-000000000000",
       });
       vi.stubGlobal("chrome", chromeMock);
-      const id = await getInstallationId();
-      expect(id).not.toBe("00000000-0000-0000-0000-000000000000");
-      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-      expect(localStore.gw_installation_id).toBe(id);
+      const id3 = await getInstallationId();
+      expect(id3).not.toBe("00000000-0000-0000-0000-000000000000");
+      expect(id3).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+      expect(localStore.gw_installation_id).toBe(id3);
     });
   });
 

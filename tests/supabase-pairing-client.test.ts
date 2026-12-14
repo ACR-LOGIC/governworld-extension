@@ -133,6 +133,7 @@ describe("Supabase 8-Digit Pairing Client", () => {
       .mockResolvedValueOnce({
         ok: false,
         status: 409,
+        headers: { get: () => "application/json" },
         json: async () => ({
           ok: false,
           code: "DUPLICATE_BROWSER_CONFLICT",
@@ -143,6 +144,7 @@ describe("Supabase 8-Digit Pairing Client", () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
+        headers: { get: () => "application/json" },
         json: async () => ({
           ok: true,
           organisation_id: orgId,
@@ -200,7 +202,7 @@ describe("Supabase 8-Digit Pairing Client", () => {
     expect(blockedUnpair.error).toContain("Only your administrator can unpair");
 
     // Server unpair endpoint uses seat-unpair
-    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ ok: true }) });
     const serverUnpair = await requestSupabaseServerUnpair("33333333-3333-4333-8333-333333333333", "gws_test_session_token_123");
     expect(serverUnpair.ok).toBe(true);
     expect(fetchMock.mock.calls[2][0]).toBe(`${SUPABASE_URL}/functions/v1/seat-unpair`);

@@ -14,6 +14,7 @@ import {
   SUPABASE_URL,
   validateSupabaseUrl,
 } from "./config.js";
+import { GovernWorldApiClient } from "./client.js";
 import { detectBrowserFamily } from "../shared/browserFamily.js";
 import {
   enterLapsedSubscriptionContinuity,
@@ -175,17 +176,33 @@ export async function redeemSupabasePairingCode(params: {
       ...(params.confirmReplace ? { confirm_replace: true } : {}),
     };
 
-    const res = await fetch(`${supabaseOrigin}/functions/v1/pairing-code-redeem`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-      },
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(10_000),
-    });
+    const client = new GovernWorldApiClient(supabaseOrigin);
+    const res = await client.post(
+      "/functions/v1/pairing-code-redeem",
+      requestBody,
+      { headers: { apikey: SUPABASE_PUBLISHABLE_KEY }, timeoutMs: 10_000 }
+    );
 
-    const data = (await res.json().catch(() => null)) as {
+    if (!res.ok) {
+      const statusCode = res.error.status_code;
+      if (statusCode === 409) {
+        const bf = detected.family;
+        return {
+          ok: false,
+          conflict: true,
+          browserFamily: bf,
+          pairingState: "local_only",
+          error: res.error.user_message || buildDuplicateBrowserConflictMessage(detected.family),
+        };
+      }
+      return {
+        ok: false,
+        pairingState: "local_only",
+        error: res.error.user_message || "That code could not be accepted",
+      };
+    }
+
+    const data = (res.data ?? {}) as {
       ok?: boolean;
       code?: string;
       browser_family?: string;
@@ -200,17 +217,6 @@ export async function redeemSupabasePairingCode(params: {
       policy_envelope?: ManagedPolicyEnvelope | null;
       policy_version?: number;
     } | null;
-
-    if (res.status === 409) {
-      const bf = data?.browser_family || detected.family;
-      return {
-        ok: false,
-        conflict: true,
-        browserFamily: bf,
-        pairingState: "local_only",
-        error: data?.error || buildDuplicateBrowserConflictMessage(detected.family),
-      };
-    }
 
     if (!res.ok || !data?.ok) {
       return {
@@ -331,34 +337,35 @@ export async function fetchSupabaseManagedPolicy(): Promise<
   if (!session?.token) {
     return { ok: false, error: "This device isn't paired yet. Ask your administrator for a pairing code to get started." };
   }
+  const client = new GovernWorldApiClient(supabaseOrigin);
   const installationId = await getInstallationId();
-  const res = await fetch(`${supabaseOrigin}/functions/v1/policy-deliver`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      "x-seat-session": session.token,
-    },
-    body: JSON.stringify({ installation_id: installationId }),
-    signal: AbortSignal.timeout(8000),
-  });
+  const res = await client.post(
+    "/functions/v1/policy-deliver",
+    { installation_id: installationId },
+    { headers: { apikey: SUPABASE_PUBLISHABLE_KEY, "x-seat-session": session.token }, timeoutMs: 8000 }
+  );
 
-  if (res.status === 402) {
-    await enterLapsedSubscriptionContinuity();
-    return { ok: false, lapsed: true, error: "Your organization's subscription has lapsed. Ask your administrator to renew it; your current settings stay in place meanwhile." };
+  if (!res.ok) {
+    const statusCode = res.error.status_code;
+    if (statusCode === 402) {
+      await enterLapsedSubscriptionContinuity();
+      return { ok: false, lapsed: true, error: res.error.user_message || "Your organization's subscription has lapsed. Ask your administrator to renew it; your current settings stay in place meanwhile." };
+    }
+    if (statusCode === 410 || statusCode === 401) {
+      await unlinkAndResetToDefaults();
+      return { ok: false, revoked: true, error: res.error.user_message || "This device's pairing was removed or replaced by your administrator. Ask your administrator if you need to pair again." };
+    }
+    return { ok: false, error: res.error.user_message || `HTTP ${statusCode}` };
   }
-  if (res.status === 410 || res.status === 401) {
-    await unlinkAndResetToDefaults();
-    return { ok: false, revoked: true, error: "This device's pairing was removed or replaced by your administrator. Ask your administrator if you need to pair again." };
-  }
-  const body = (await res.json().catch(() => null)) as {
+
+  const body = (res.data ?? {}) as {
     ok?: boolean;
     policy_envelope?: ManagedPolicyEnvelope | null;
     error?: string;
   } | null;
 
-  if (!res.ok || !body?.ok || !body.policy_envelope) {
-    return { ok: false, error: body?.error || `HTTP ${res.status}` };
+  if (!body?.ok || !body.policy_envelope) {
+    return { ok: false, error: body?.error || "Policy delivery failed." };
   }
   return { ok: true, envelope: body.policy_envelope };
 }
@@ -456,18 +463,14 @@ export async function requestSupabaseServerUnpair(
   if (!supabaseOrigin) {
     return { ok: false, error: "Supabase endpoint is unavailable." };
   }
-  const res = await fetch(`${supabaseOrigin}/functions/v1/seat-unpair`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      "x-seat-session": sessionToken,
-    },
-    body: JSON.stringify({ installation_id: installationId }),
-    signal: AbortSignal.timeout(8000),
-  });
+  const client = new GovernWorldApiClient(supabaseOrigin);
+  const res = await client.post(
+    "/functions/v1/seat-unpair",
+    { installation_id: installationId },
+    { headers: { apikey: SUPABASE_PUBLISHABLE_KEY, "x-seat-session": sessionToken }, timeoutMs: 8000 }
+  );
   if (!res.ok) {
-    return { ok: false, error: `HTTP ${res.status}` };
+    return { ok: false, error: res.error.user_message || `HTTP ${res.error.status_code}` };
   }
   return { ok: true };
 }
