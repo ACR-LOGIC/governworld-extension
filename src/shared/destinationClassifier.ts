@@ -97,6 +97,60 @@ export const DEFAULT_AI_REGISTRY: readonly DestinationDefinition[] = [
     domains: ["hf.co/chat", "huggingface.co/chat"],
     risk: 30,
   },
+  {
+    id: "cursor",
+    name: "Cursor",
+    domains: ["cursor.com", "www.cursor.com"],
+    risk: 30,
+  },
+  {
+    id: "replit",
+    name: "Replit",
+    domains: ["replit.com", "replit.app"],
+    risk: 30,
+  },
+  {
+    id: "phind",
+    name: "Phind",
+    domains: ["phind.com", "www.phind.com"],
+    risk: 30,
+  },
+  {
+    id: "you",
+    name: "You.com",
+    domains: ["you.com", "www.you.com"],
+    risk: 30,
+  },
+  {
+    id: "grok",
+    name: "Grok / xAI",
+    domains: ["grok.x.ai", "x.ai"],
+    risk: 30,
+  },
+  {
+    id: "character",
+    name: "Character.AI",
+    domains: ["character.ai", "beta.character.ai"],
+    risk: 30,
+  },
+  {
+    id: "pi",
+    name: "Pi / Inflection",
+    domains: ["pi.ai", "heypi.com"],
+    risk: 30,
+  },
+  {
+    id: "jasper",
+    name: "Jasper AI",
+    domains: ["jasper.ai", "app.jasper.ai"],
+    risk: 30,
+  },
+  {
+    id: "copy",
+    name: "Copy.ai",
+    domains: ["copy.ai", "app.copy.ai"],
+    risk: 30,
+  },
 ];
 
 /** Built-in personal / cloud storage destinations */

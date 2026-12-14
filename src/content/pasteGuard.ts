@@ -561,6 +561,9 @@ export function isPromptOrSendableInput(target: unknown): target is HTMLElement 
     if (role === "textbox") return true;
     if (/(?:prompt|message|chat|ask|composer)/.test(aria + " " + ph)) return true;
     if (typeof (target as any).closest === "function" && (target as any).closest("[data-testid*='chat'], [class*='chat'], [class*='prompt'], [class*='composer']")) return true;
+    // Fail-closed: any contenteditable element may be a chat/composer input.
+    // Better to over-intercept (user can dismiss) than miss PII.
+    return true;
   }
   return false;
 }
