@@ -4385,6 +4385,7 @@ export async function initPopup(): Promise<void> {
   });
 
   clearDataBtn?.addEventListener("click", async () => {
+    if (!(await requestConfirmAction("Clear this session? Findings and masks are wiped and cannot be recovered."))) return;
     void sendMessage({ type: "POPUP_CLEAR_DATA", requestId: requestId() });
     const current = await loadSettings();
     speakAnnouncement(t(current.language, "speech_session_cleared"), current);
@@ -4470,17 +4471,21 @@ export async function initPopup(): Promise<void> {
   });
 
   // Item 8: one modal per decision — Copy goes straight to the verify
-  // dialog with copy-specific copy instead of stacking copy-dialog + verify.
+  // Item 8: one modal per decision — Copy opens its own copy-dialog so the gate
+  // copy matches the actual action (sensitive values → [REDACTED]).
   copyRedactedBtn?.addEventListener("click", async () => {
     if (!lastState || currentSelectedIds(lastState).length === 0) return;
-    if (!(await requestExportVerification("copy"))) return;
+    openDialogSafely(copyDialog);
+  });
+  copyConfirm?.addEventListener("click", async () => {
+    copyDialog?.close();
+    if (!lastState || currentSelectedIds(lastState).length === 0) return;
     const ids = currentSelectedIds(lastState);
     void sendMessage({ type: "POPUP_COPY_REDACTED", requestId: requestId(), findingIds: ids });
     const current = await loadSettings();
     speakAnnouncement(t(current.language, "speech_copied_redacted"), current);
   });
   copyCancel?.addEventListener("click", () => copyDialog?.close());
-  copyConfirm?.addEventListener("click", () => copyDialog?.close());
 
   // Select / Deselect all findings in scanner
   const toggleAllFindingsBtn = document.getElementById("toggle-all-findings-btn") as HTMLButtonElement | null;
