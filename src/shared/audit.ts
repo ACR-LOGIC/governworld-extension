@@ -389,8 +389,11 @@ export async function recordAudit(event: AuditEvent, options?: RecordAuditOption
   await writeAuditRecordDirect(event, options);
 }
 
-export async function clearAuditLog(): Promise<void> {
-  await chrome.storage.local.remove(AUDIT_KEY);
+export async function clearAuditLog(options?: { confirmClearAudit?: boolean }): Promise<void> {
+  if (!options?.confirmClearAudit) {
+    throw new Error("clearAuditLog requires explicit confirmation (confirmClearAudit: true)");
+  }
+  await chrome.storage.local.remove([AUDIT_KEY, AUDIT_CHECKPOINT_KEY]);
 }
 
 // ---------- Signing keys (IndexedDB; non-extractable private key) ----------
@@ -671,8 +674,11 @@ export function auditAccessForPairingStatus(
  * Returns false (and deletes nothing) for paired installs, so the gate
  * holds even if a stale/enabled button is clicked.
  */
-export async function clearAuditLogIfAllowed(access: AuditAccess): Promise<boolean> {
+export async function clearAuditLogIfAllowed(access: AuditAccess, options?: { confirmClearAudit?: boolean }): Promise<boolean> {
   if (!access.canDelete) return false;
+  if (!options?.confirmClearAudit) {
+    throw new Error("clearAuditLogIfAllowed requires explicit confirmation (confirmClearAudit: true)");
+  }
   await chrome.storage.local.remove([AUDIT_KEY, AUDIT_CHECKPOINT_KEY]);
   return true;
 }

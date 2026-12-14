@@ -195,7 +195,7 @@ async function preservePendingRoots(): Promise<boolean> {
 
 export async function clearAllFiles(): Promise<void> {
   // Waiting redacted copies outrank lifecycle housekeeping (A5).
-  if (!(await preservePendingRoots())) await docClearFiles();
+  if (!(await preservePendingRoots())) await docClearFiles({ confirmClearFiles: true });
   await chrome.storage.session.remove(LAST_DOC_KEY);
   await clearStagedMarker();
   forgetPersistedSession();

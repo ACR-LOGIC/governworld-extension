@@ -105,13 +105,33 @@ async function putRawDocBytes(key: string, bytes: ArrayBuffer): Promise<void> {
 export async function migratePlaintextStagedRecords(): Promise<number> {
   const cryptoMode = await resolveStagedCrypto();
   if (cryptoMode.mode !== "unlocked") return 0;
+  const db = await openDocDb();
   let migrated = 0;
-  for (const key of await listDocKeys()) {
-    const raw = await getRawDocBytes(key).catch(() => null);
-    if (!raw || raw.byteLength === 0 || isEncryptedStagedBytes(raw)) continue;
-    await putRawDocBytes(key, await encryptStagedBytes(cryptoMode.key, key, raw));
-    migrated += 1;
-  }
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readonly");
+    const store = tx.objectStore(STORE);
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) {
+        resolve();
+        return;
+      }
+      const key = String(cursor.key);
+      const raw = cursor.value as ArrayBuffer;
+      if (!raw || raw.byteLength === 0 || isEncryptedStagedBytes(raw)) {
+        cursor.continue();
+        return;
+      }
+      // Encrypt and rewrite in the same transaction
+      cursor.update(encryptStagedBytes(cryptoMode.key, key, raw));
+      migrated += 1;
+      cursor.continue();
+    };
+    req.onerror = () => reject(req.error ?? new Error("Could not migrate plaintext staged records"));
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not migrate plaintext staged records"));
+  });
   return migrated;
 }
 

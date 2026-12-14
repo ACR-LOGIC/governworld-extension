@@ -21,6 +21,10 @@ import { decryptFromStaging, encryptForStaging } from "./docSandbox.js";
  * this module — docDb.ts is the single IndexedDB connection manager.
  *
  * Version 2 added the `docfilemeta` store (write timestamps for TTL expiry).
+ * Prefix-based lookups and TTL sweeps use cursor iteration (openCursor) since
+ * the stores use inline keys (key is passed separately, not stored as a
+ * property of the value), so IndexedDB indexes on value properties cannot be
+ * used for prefix filtering.
  */
 export const DB_NAME = "governworld-redaction";
 export const DB_VERSION = 2;
@@ -146,10 +150,22 @@ export function openDocDb(): Promise<IDBDatabase> {
       settle(() => reject(error instanceof Error ? error : new Error(String(error))));
       return;
     }
-    req.onupgradeneeded = () => {
-      for (const store of [STORE, DOC_META_STORE]) {
-        if (!req.result.objectStoreNames.contains(store)) req.result.createObjectStore(store);
+    req.onupgradeneeded = (event) => {
+      const db = req.result;
+      const oldVersion = event.oldVersion;
+
+      // Create object stores if they don't exist (migration from v1).
+      if (!db.objectStoreNames.contains(STORE)) {
+        db.createObjectStore(STORE);
       }
+      if (!db.objectStoreNames.contains(DOC_META_STORE)) {
+        db.createObjectStore(DOC_META_STORE);
+      }
+
+      // No index migrations needed for v2→v3: both stores use inline keys
+      // (the key is passed separately, not stored as a property of the value),
+      // so IndexedDB indexes on value properties cannot be used for prefix
+      // filtering. All prefix-based lookups use cursor iteration instead.
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -239,8 +255,18 @@ export async function docStoreFile(fileKey: string, bytes: ArrayBuffer): Promise
   // has set a passcode, and refused while locked (docSandbox.ts). Deletion
   // paths below never need the key.
   const stored = await encryptForStaging(fileKey, bytes);
-  await commitWrite((tx) => tx.objectStore(STORE).put(stored, fileKey), "store the file");
-  await docPutMeta(fileKey, Date.now());
+  // Data write and metadata write in a single transaction so the store and
+  // its write-timestamp are always consistent. A crash between the two would
+  // otherwise leave a staged document with no timestamp (invisible to TTL
+  // sweeps) or a timestamp with no data (orphaned metadata).
+  const db = await openDocDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([STORE, DOC_META_STORE], "readwrite");
+    tx.objectStore(STORE).put(stored, fileKey);
+    tx.objectStore(DOC_META_STORE).put(Date.now(), fileKey);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not store the document file"));
+  });
 }
 
 /**
@@ -300,16 +326,18 @@ export async function docDeleteMetaByPrefix(prefix: string): Promise<number> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(DOC_META_STORE, "readwrite");
     const store = tx.objectStore(DOC_META_STORE);
-    const req = store.getAllKeys();
+    const req = store.openCursor();
     req.onsuccess = () => {
-      for (const rawKey of req.result ?? []) {
-        const key = String(rawKey);
-        if (key === prefix || key.startsWith(`${prefix}::`)) {
-          store.delete(rawKey);
-          deleted += 1;
-        }
+      const cursor = req.result;
+      if (!cursor) return;
+      const key = String(cursor.key);
+      if (key === prefix || key.startsWith(`${prefix}::`)) {
+        cursor.delete();
+        deleted += 1;
       }
+      cursor.continue();
     };
+    req.onerror = () => reject(req.error ?? new Error("Could not delete document timestamps"));
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error("Could not delete document timestamps"));
   });
@@ -320,8 +348,16 @@ export async function docDeleteFile(fileKey: string): Promise<void> {
   await commitWrite((tx) => tx.objectStore(STORE).delete(fileKey), "delete the file");
 }
 
-export async function docClearFiles(): Promise<void> {
-  await commitWrite((tx) => tx.objectStore(STORE).clear(), "clear document files");
+/**
+ * Clears all staged document data from the store. Requires explicit
+ * confirmation to prevent accidental mass deletion of all staged documents.
+ * Callers must pass confirmClearFiles: true to proceed.
+ */
+export async function docClearFiles(options?: { confirmClearFiles?: boolean }): Promise<void> {
+  if (!options?.confirmClearFiles) {
+    throw new Error("docClearFiles requires explicit confirmation (confirmClearFiles: true)");
+  }
+  await commitWrite((tx) => tx.objectStore(STORE).clear(), "clear all staged document files");
 }
 
 async function executeRead<T>(
@@ -390,26 +426,30 @@ export async function docDeleteByPrefix(
   let deleted = 0;
   await commitWrite((tx) => {
     const store = tx.objectStore(STORE);
-    const req = store.getAllKeys();
+    const req = store.openCursor();
     req.onsuccess = () => {
-      const keys = req.result ?? [];
-      for (const rawKey of keys) {
-        const key = String(rawKey);
-        if (
-          options?.keepRedacted &&
-          (key.startsWith(`${prefix}::redacted::`) ||
-            key.startsWith(`${prefix}::redacted-copy::`) ||
-            key === `${prefix}::redacted-manifest`)
-        ) {
-          continue;
-        }
-        if (key === prefix || key.startsWith(`${prefix}::`)) {
-          store.delete(rawKey);
-          deleted += 1;
-        }
+      const cursor = req.result;
+      if (!cursor) return;
+      const key = String(cursor.key);
+      if (
+        options?.keepRedacted &&
+        (key.startsWith(`${prefix}::redacted::`) ||
+          key.startsWith(`${prefix}::redacted-copy::`) ||
+          key === `${prefix}::redacted-manifest`)
+      ) {
+        cursor.continue();
+        return;
       }
+      if (key === prefix || key.startsWith(`${prefix}::`)) {
+        cursor.delete();
+        deleted += 1;
+      }
+      cursor.continue();
     };
-  }, "delete staged document keys");
+    req.onerror = () => {
+      throw req.error ?? new Error("Could not delete staged document keys");
+    };
+  }, "delete staged document keys by prefix");
   return deleted;
 }
 

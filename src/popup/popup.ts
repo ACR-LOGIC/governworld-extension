@@ -5695,7 +5695,7 @@ export async function initPopup(): Promise<void> {
     const current = await loadSettings();
     // Re-check at click time: a paired install must not delete the log
     // even if the button was enabled before pairing completed.
-    if (!(await clearAuditLogIfAllowed(await currentAuditAccess()))) {
+    if (!(await clearAuditLogIfAllowed(await currentAuditAccess(), { confirmClearAudit: true }))) {
       speakAnnouncement(t(current.language, "audit_paired_delete_locked"), current);
       await refreshAuditAccessControls();
       return;
