@@ -16,6 +16,9 @@ GovernWorld Data Authority is designed with a **strict local-first, zero-telemet
 10. **Guard Persistence & Honest Coverage:** In this-tab mode the paste/submit guard re-arms after page reload/navigation on tabs the user activated (origin only in session storage); if it cannot be restored the tab is disarmed and the badge warns instead of protection dropping silently. Iframe scans are bounded by timeouts and report partial coverage rather than stalling or claiming a clean result, masks paint on scan completion, and anything left visible for review is labelled with the reason.
 11. **Waiting Redacted Copies & Paired Audit:** A finished redacted copy waits in private on-device storage until its download is confirmed complete or the user discards it (flagged after 7 days, never auto-deleted). Manual custom-editing covers are page-memory only and are never stored or audited. On a paired install the signed audit log cannot be deleted locally; sending it to an administrator downloads the signed export for the user to attach — nothing is sent automatically.
 
+12. **Findings Exceptions & Category-Off Honesty:** The three-dot findings menu's **Never block** exceptions store exact values only as SHA-256 hashes with a masked preview, local only, with scope and a required justification; excepted counts are disclosed and never counted as protected. Turning a detection category off reports coverage as Partial with a named warning and the paste/typed-submit guard intercepts rather than silently sending the raw value.
+13. **Document Sandbox Passcode Lock:** Staged documents are encrypted at rest (AES-256-GCM; key wrapped under a PBKDF2-derived key from the passcode, and separately under each security answer). The sandbox locks after 5 minutes idle or browser close; five wrong attempts move to the security questions, then a 24-hour lockout for up to three cycles, then a reset wipes staged copies only — the original file outside the sandbox is untouched.
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability or privacy violation within this project, please report it responsibly:
@@ -26,4 +29,4 @@ If you discover a security vulnerability or privacy violation within this projec
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026

@@ -51,10 +51,12 @@ uses it, and lists permissions the extension deliberately does **not** request.
 - No raw scanned text or page snapshots are persisted to storage, logs, telemetry, analytics, or error reporting.
 - Manual custom-editing covers live only in page memory: they are never stored, audited, or transmitted, and reload/navigation/close removes them.
 - On a paired (MANAGE) install the signed audit log cannot be deleted locally; send-to-administrator downloads the signed export for the user to attach to an email, with no automatic egress. Unpaired installs can delete the log.
+- Never-block exceptions from the three-dot findings menu are stored locally only: exact values as SHA-256 hashes with a masked preview, plus scope and justification; excepted items are disclosed in counts and never counted as protected.
+- Staged documents are encrypted at rest in the extension's private IndexedDB (AES-256-GCM) under the document sandbox passcode lock set on first upload; the sandbox locks after 5 minutes idle or when the browser closes.
 - Scan session state lives in `chrome.storage.session` (cleared on browser restart) and holds findings metadata with masked previews only.
 - File bytes and derived `::preview::` / `::page::` / `::redacted::` keys for the document you open are staged in the extension's private IndexedDB only while you review or redact the file. Pressing **Cancel** aborts active rendering/OCR via `AbortSignal` and deletes all keys under that file's prefix; **Start Over**, clear-data, browser startup, and extension install/update remove the staged original and its derived keys, and orphaned keys without a live session are purged on service-worker startup (active in-session documents survive routine MV3 wake cycles). A finished redacted copy is the deliberate exception: it waits in private IndexedDB behind a waiting banner until its download is confirmed complete or the user discards it, is flagged after 7 days, and is never auto-deleted for age. Staged documents that outlive cleanup are bounded by a TTL (`STAGED_DOCUMENT_TTL_MS`, 7 days, with write timestamps in the document store); the TTL sweep runs on service-worker startup and skips documents with live sessions or in-flight jobs.
 - No scan content or raw sensitive data is transmitted to the cloud. All detection, OCR, and redaction execute locally on your machine, and the document pipeline has no network path at all.
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026

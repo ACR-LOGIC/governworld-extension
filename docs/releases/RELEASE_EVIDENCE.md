@@ -76,7 +76,19 @@ note governs — the older "Done" is scoped to its own block, named explicitly.
 ### v0.6.0 (in preparation on `main`, not yet published)
 
 Publishing is on hold: no GitHub release and no Chrome Web Store upload
-yet; the live store build remains v0.5.1. The December behavior merges
+yet; the live store build remains v0.5.1.
+
+Verified merge record (recorded 2026-12-14): #128 merged to main
+`423407c` with suite 3,125 passed / 6 skipped, gates 9/9, and
+`content.js` at 346,637 bytes against the 370,000-byte gate; #129 merged
+to main `2548c61` with CI green; `59b83c4` (test-harness and source
+hygiene for publish readiness) landed with CI green. Docs-currency verification run 2026-12-14 (branch off `59b83c4`, before
+merge): `npm ci`, typecheck, build, and `lint:security` pass; full suite
+3,126 passed / 6 skipped (195 files passed, 1 skipped); CI hard gates
+9/9 pass; `dist/content.js` 346,637 bytes against the 370,000-byte gate
+(gate not raised). No 0.6.0 artifact checksum or sign-off is recorded
+here until a publish artifact is built from the exact merged main SHA
+and verified. The December behavior merges
 (guard re-arm after reload, Scan for Names persistence, document
 priority/medical, redacted-download waiting flow, iframe scan barrier,
 mask-state truth, manual live redaction, document profile prompt and
@@ -458,4 +470,4 @@ distributable.
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026

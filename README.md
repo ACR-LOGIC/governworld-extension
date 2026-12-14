@@ -11,15 +11,23 @@
 
 **GovernWorld Data Authority** (`v0.6.0`) is a local-first data-governance browser extension that runs GovernWorld's deterministic detection and redaction engine directly in your web browser. It lets users detect, mask, and redact sensitive Personally Identifiable Information (PII), Protected Health Information (PHI), financial data, credentials, and custom patterns on web pages you choose to scan and in uploaded documents (PDF, DOCX, images). The page text and document content you scan **never leave your device** — the local detection and document pipelines have no network path at all. Optional organizational pairing (`MANAGE` mode) and optional account-linking flows are inactive by default and transmit non-content metadata only when explicitly enabled. The live [Chrome Web Store](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) build is v0.5.1; v0.6.0 is in release preparation.
 
-> **Licensing:** GovernWorld Data Authority is source-available under **Business Source License 1.1 (BSL 1.1)** — free for personal, educational, academic, government, and internal non-commercial use (transitioning to Apache License 2.0 on November 13, 2030). Commercial hosting, resale, or competing products require a separate commercial license from Andres Chavez Ramirez (`andres@acr-logic.com`). This is not an OSI-approved open-source license. See [LICENSE](LICENSE) for details.
+> **Licensing:** GovernWorld Data Authority is source-available under **Business Source License 1.1 (BSL 1.1)** — free for personal, educational, academic, government, and internal non-commercial use (transitioning to Apache License 2.0 on November 13, 2030). Commercial hosting, resale, or competing products require a separate commercial license from Andres Chavez Ramirez (`founder@acrlogic.com`). This is not an OSI-approved open-source license. See [LICENSE](LICENSE) for details.
 
 **Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [Extension privacy notice](https://governworld.acrlogic.com/chrome-extension-privacy) · [GitHub org](https://github.com/ACR-LOGIC) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-operations) · Business phone: (210) 588-0891
 
 By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtime governance for data, actions, and destinations. Outcomes are allow, allow with rules, allow with strict conditions or redaction, or block.
 
+## Pricing & Positioning
+
+- **Free for single users:** the extension is free for single-user use, local-first, and needs no account. Free because of the local-first promise — no hidden servers and no tracking of your scans.
+- **Paid seat-based tiers (extension only, for small teams or anyone wanting visibility):** Starter — 7 seats, $29/month ($20/month beta); Growth — 20 seats, $69/month ($49/month beta); Enterprise — 50 seats, $249/month (proposed only, not yet offered). The paid tier uses Supabase for management and visibility (install, pairing, health, and policy status). It does **not** track employees or their history, and it is not monitoring or surveillance: an administrator never sees browser history, visited URLs, search terms, page content, credentials, emails, chats, or files.
+- **One checkpoint of GovernWorld:** this extension is one layer — one governance checkpoint — of the larger GovernWorld ecosystem (endpoint, proxy, MCPs/tools). It is affordable security without the whole ecosystem, not the whole project.
+- GovernWorld is **data governance**, not AI governance: runtime governance for data, actions, and destinations. Outcomes are allow, allow with rules, allow with strict conditions or redaction, or block — blocking is one user- or policy-chosen option, not the default posture.
+
 ---
 
 ## Table of Contents
+- [Pricing & Positioning](#pricing--positioning)
 - [Core Capabilities](#core-capabilities)
 - [Browser Compatibility & Cross-Platform Installation Guide](#browser-compatibility--cross-platform-installation-guide)
   - [Google Chrome](#1-google-chrome)
@@ -64,6 +72,9 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
    - Structured **possible name** findings are enriched with parsed components (prefix/first/middle/last/suffix/credentials/gender/age/DOB) for review and export; structured names are boosted before thresholding, while single-token names remain review-only (unchecked by default to avoid false positives) unless **Settings → Detection → Auto-mask single names (Possible name)** (`autoMaskSingleNames`, default OFF, Decision D1) is enabled.
    - Ends every scan with an explicit coverage statement naming all scanned windows or any incomplete/unreadable window (such as the 200-window technical ceiling, partial/truncated nodes, or no-readable-text pages), and displays a prominent popup warning banner (`#coverage-warnings-banner`) whenever unscannable regions are present — explicitly naming the cause (`incomplete_window`, `cross_origin_iframe`, `closed_shadow_root`, or `canvas_only`) alongside the count of findings in scanned regions. Never reports an incomplete scan as clean; image-only pages can be routed into the Document Studio via detected image candidates.
    - Keyboard shortcuts (rebindable at `chrome://extensions/shortcuts`): `Alt+Shift+E` opens popup, `Alt+Shift+S` scans page, `Alt+Shift+M` applies/removes masks, `Alt+Shift+P` opens side panel.
+   - **Three-dot findings menu:** every finding offers **Add to profile** and **Never block** (this page only or everywhere; exact value or category; justification required — false negative, email login page, safe page, or training data). Exact values are stored only as SHA-256 hashes with a masked preview, local only; excepted items are disclosed in counts and never counted as protected; rules are viewable and removable in Settings.
+   - **Category-off disclosure:** if a detection category is turned off, coverage is reported as **Partial** with a named warning naming the off category — never as a clean full scan — and the paste/typed-submit guard intercepts instead of silently sending the raw value.
+   - **Invisible-tab pin guidance:** if GovernWorld cannot see the current tab yet, the popup says so plainly (this does not mean the page is unsupported) and tells you to click the GovernWorld toolbar icon while that tab is active, or grant site access, then pin it.
    - Local files opened in the browser (`file://` URLs) can be scanned when Chrome's **"Allow access to file URLs"** toggle is enabled for the extension (`chrome://extensions` → GovernWorld Data Authority → Details). When the toggle is off, scanning a local file shows an error with these steps; files can also be redacted by uploading them in Document Studio instead. File scanning stays fully local.
 
 2. **"Paste, Prompt & Submit" Shield (on-demand, policy-aware):**
@@ -75,6 +86,7 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
 3. **Interactive Document Redaction Studio (PDF / DOCX / images):**
    - Drag-and-drop/select PDF, DOCX, and image files. Long documents are disclosed before scanning and processed by user-chosen page windows (partial passes are clearly labeled and named, e.g. `*-redacted-p21-40.pdf`).
    - Uses native text layers where available (digitally-born PDFs/DOCX layout text) and bundled offline OCR only for pages with no text of their own (this build bundles English and Spanish traineddata; unbundled OCR languages fail closed).
+   - **Document sandbox passcode lock:** on first upload you set a passcode and two security questions; staged documents are encrypted at rest (AES-256-GCM, key wrapped under a PBKDF2-derived key). The sandbox locks after 5 minutes idle or when the browser closes; five wrong attempts move to the security questions, then a 24-hour lockout for up to three cycles, then a reset wipes the staged copies only — your original file is untouched.
    - Interactive review: toggle detected boxes, draw custom boxes, choose **Blackout / Whiteout / Text Stamp**, full-screen review with zoom, then produce flattened, verified redacted output and print/PDF view. Staged document bytes stay local and are cleaned up by lifecycle/clear flows.
 
 4. **Detection, Presets & Structured Intelligence:**
@@ -94,7 +106,7 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
 
 7. **UI, Accessibility & Localization:**
    - Popup/side panel surfaces (Protection, Logic, Review, Settings) with full-screen document review.
-   - UI languages: **English, Spanish, French, German, Japanese, Portuguese, Simplified Chinese**.
+   - UI languages: **English, Spanish, French, German, Japanese, Portuguese, Simplified Chinese**. The Spanish UI translation is complete (no untranslated fallback strings).
    - Accessibility: font scaling, high contrast, dyslexia-friendly spacing, reduced motion, verbose ARIA, and screen-reader announcements (Web Speech API/ARIA live regions).
 
 8. **Right-Click Context Menus (on-demand):**
@@ -692,8 +704,8 @@ You can also contribute by submitting new regex/checksum patterns, opening issue
 
 Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 
-GovernWorld Data Authority is **source-available** under **Business Source License 1.1 (BSL 1.1)** ([LICENSE](LICENSE)): free for personal, educational, academic, government, and internal non-commercial company use, transitioning to Apache License 2.0 after November 13, 2030. Commercial use, redistribution, resale, hosting, SaaS offerings, or competing products require a separate commercial license from Andres Chavez Ramirez (`andres@acr-logic.com`). This is not an open-source (OSI-approved) license.
+GovernWorld Data Authority is **source-available** under **Business Source License 1.1 (BSL 1.1)** ([LICENSE](LICENSE)): free for personal, educational, academic, government, and internal non-commercial company use, transitioning to Apache License 2.0 after November 13, 2030. Commercial use, redistribution, resale, hosting, SaaS offerings, or competing products require a separate commercial license from Andres Chavez Ramirez (`founder@acrlogic.com`). This is not an open-source (OSI-approved) license.
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026

@@ -49,8 +49,25 @@ you cover them up:
   Never block with a scope and justification. Exact values are stored only
   as hashes on your device, and excepted items are disclosed, never counted
   as protected.
-- **Document sandbox lock.** Staged documents are encrypted at rest under a
-  passcode you set, and the sandbox locks when idle or the browser closes.
+- **Document sandbox passcode lock.** Staged documents are encrypted at rest
+  (AES-256-GCM) under a passcode and two security questions you set on first
+  upload; the sandbox locks after 5 minutes idle or when the browser closes.
+- **Category-off disclosure.** If you turn a detection category off, coverage
+  is reported as Partial with a warning naming the off category — never as a
+  clean full scan — and paste/submit is intercepted rather than silently
+  sending the raw value.
+- **Invisible-tab pin guidance.** If GovernWorld cannot see the current tab
+  yet, it says so plainly and tells you to click the toolbar icon on that tab
+  or grant site access, then pin it. That does not mean the page is
+  unsupported.
+- **Free for single users; paid tiers for small teams.** Single-user use is
+  free, local-first, and needs no account. Paid seat-based tiers (Starter 7
+  seats $29/month, $20 beta; Growth 20 seats $69/month, $49 beta; Enterprise
+  50 seats $249/month proposed only) add management visibility through
+  Supabase — install, pairing, health, and policy status only. The paid tier
+  does not track employees or their history. This extension is one
+  governance checkpoint of the larger GovernWorld ecosystem. The Spanish UI
+  translation is complete.
 - **Copy redacted text.** Get a copy of the page text with sensitive values
   replaced by solid blocks, after your explicit confirmation.
 - **Preset policies.** Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS,
@@ -159,4 +176,4 @@ See `PERMISSIONS.md` for the full justification.
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026

@@ -4,6 +4,16 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
+Nothing beyond the 0.6.0 changes below. The 0.6.0 changes are merged to `main` and held from
+publication: no GitHub release and no Chrome Web Store upload yet.
+
+## [0.6.0] - Unreleased (on hold)
+
+Version 0.6.0 is the version in code on `main`. It has not been published:
+there is no v0.6.0 GitHub release or tag, and the Chrome Web Store listing
+is still v0.5.1. Changes merged since v0.5.1 (Chrome Web Store listing
+live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
+
 - **Spanish OCR reads and redacts Spanish documents:** the bilingual OCR
   option is now Spanish-first (`spa+eng`, was `eng+spa`) — measured on a
   Spanish intake page, the old order dropped diacritics and Spanish-only
@@ -42,16 +52,7 @@ All notable changes to GovernWorld Data Authority are documented in this file.
   off value is switched on one time — check the setting once if you had
   turned it off before.
 
-The 0.6.0 changes below are merged to `main` and held from
-publication: no GitHub release and no Chrome Web Store upload yet.
-
-## [0.6.0] - Unreleased (on hold)
-
-Version 0.6.0 is the version in code on `main`. It has not been published:
-there is no v0.6.0 GitHub release or tag, and the Chrome Web Store listing
-is still v0.5.1. Changes merged since v0.5.1 (Chrome Web Store listing
-live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
-
+- **Store-readiness and docs truth (#128, #129, `59b83c4`):** #128 (main `423407c`) cleaned stale community-pack language, bumped the privacy notice to v2.5.0, and refreshed store screenshots; #129 (main `2548c61`) recorded the community packs decided-and-removed truth in the trust model; `59b83c4` fixed the test harness and source hygiene for publish readiness. Publishing remains held: no GitHub release, no tag, and no Chrome Web Store upload for 0.6.0.
 - **Three-dot findings menu (#116):** every finding offers **Add to profile** and **Never block** (page-only or general scope, exact value or category, justification required). Exact values are stored only as SHA-256 hashes with a masked preview, local only; excepted counts are disclosed and never counted as protected; rules are viewable/removable in Settings.
 - **Document sandbox passcode lock (#117):** first-upload setup with passcode and two security questions; staged documents encrypted at rest (AES-256-GCM); locks after 5 minutes idle or browser close; five wrong attempts move to security questions, then a 24-hour lockout for up to three cycles, then reset wipes staged copies only (original untouched).
 - **Audit-fix run (#118-#126):** real content-script split (no size-gate raise); category-off Partial disclosure with named warning and paste/typed-submit intercept (no silent raw value, no URL escape); hanging-frame coverage honesty; mask/finding parity (one finding = one mask unit) with working undo; locked-vault Proceed inserts exactly once; navigation opt-out and popup state sync; stale medical second-pass state cleared; Spanish compound surnames as one finding, invented/rare cued names review-only, Spanish page labels; invisible-tab pin guidance, verify-modal and dead-control fixes, Spanish UI complete; load-robust benchmark gates without weakened caps.
@@ -60,7 +61,7 @@ live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
 - **Security hardening:** JWT verification enforced on admin/billing edge functions; heartbeat requests now require a fresh nonce (older paired versions receive HTTP 400 on heartbeat until they update); admin invite email calls capped with a 10-second timeout so a hung send cannot leave a grant stuck.
 - **Repository hygiene:** the `supabase/` backend and internal architecture documents were removed from this public repository (and from its history); the extension runtime is unchanged and still pairs through the deployed backend. Shared pure modules moved into `src/shared/`.
 - **Accessibility:** focus-visible outlines, reduced-motion support, and larger touch targets ported into the popup/side panel, plus a null guard in the content script.
-- **Docs:** deep links to ACR LOGIC insights and the vendor audit; documentation currency passes syncing README, privacy (v2.4.0), legal (v2.2.0), and store copy to current behavior.
+- **Docs:** deep links to ACR LOGIC insights and the vendor audit; documentation currency passes syncing README, privacy (v2.5.0), legal (v2.2.0), and store copy to current behavior.
 - **Dependencies/tooling:** cross-spawn, minimatch, eslint, upload-artifact, and dev-dependency group updates; CI test harness no longer uses `new Function`.
 - **Input guard re-arms after reload/navigation:** a tab where you activated
   the paste/submit guard stays guarded after the page reloads or navigates.
@@ -190,4 +191,4 @@ live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026

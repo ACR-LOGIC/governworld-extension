@@ -64,10 +64,9 @@ content.
    list with masked previews before applying overlays.
 3. `03-page-masks-applied.png` — Synthetic fixture webpage with isolated Shadow
    DOM overlay masks applied.
-4. `04-document-studio.png` — Document Review surface with detected synthetic
-   PII/PHI bounding boxes, zoom controls, and Blackout/Whiteout/Stamp options.
-5. `05-settings-about.png` — Settings → About & Diagnostics showing local-first
-   engine status, legal links, BSL 1.1 licence credits, and sponsorship links.
+4. `04-findings-menu.png` — Findings list with the three-dot findings menu
+   (Add to profile / Never block) on synthetic data.
+5. `05-document-sandbox.png` — Document sandbox passcode-lock surface.
 
 Requirements for each: no real PII/PHI, no addresses, no URLs with query
 parameters visible, no browser chrome identifying real user data, English
@@ -164,7 +163,7 @@ text, exactly 1280x800 PNG (`npm run capture:store` validates PNG IHDR).
       from the actual release artifacts — no checksums are recorded here in
       advance.
 - [ ] **v0.6.0 pre-upload:** final legal-wording review of `privacy.html`
-      (v2.4.0) and `legal.html` (v2.2.0), and confirm the hosted privacy
+      (v2.5.0) and `legal.html` (v2.2.0), and confirm the hosted privacy
       notice matches the packaged pages before upload.
 - [ ] **v0.6.0 pre-upload:** live-browser spot checks on the release build
       (guard re-arm after reload, waiting banner and `…-redacted.pdf`
@@ -192,4 +191,4 @@ submission targets standalone local-only operation.
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026

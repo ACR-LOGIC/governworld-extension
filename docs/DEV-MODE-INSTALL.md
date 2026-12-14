@@ -66,7 +66,15 @@ not iMessage, native apps, or iOS. Never describe it otherwise.
 5. This-tab guard: activate GovernWorld on a page, reload the page, and paste
    the synthetic SSN again — the guard must re-arm and show the dialog. If it
    cannot be restored, the badge must warn rather than drop silently.
-6. Custom editing: open **Custom editing: cover anything**, draw a cover over
+6. Invisible tab: open the popup on a tab GovernWorld cannot see yet — it
+   must say it cannot see the tab and tell you to click the toolbar icon on
+   that tab or grant site access, then pin it (not claim the page is
+   unsupported).
+7. Document sandbox: first document upload asks you to set a passcode and
+   two security questions; staged copies are encrypted at rest
+   (AES-256-GCM) and the sandbox locks after 5 minutes idle or browser
+   close.
+8. Custom editing: open **Custom editing: cover anything**, draw a cover over
    part of the page, Apply, then reload — the cover must be gone (covers are
    page-lifetime only and nothing is stored).
 
@@ -76,4 +84,4 @@ v0.6.0 is in release preparation on `main`.
 
 ---
 
-Last verified on: December 11, 2026
+Last verified on: December 14, 2026
