@@ -58,7 +58,13 @@ export function isValidItin(value: string): boolean {
  * current..current+15 window (01/2099 is not a near-future card expiry).
  */
 export function isValidCardExpiry(value: string): boolean {
-  const [month, yearRaw] = value.split('/');
+  if (typeof value !== 'string') return false;
+  const parts = value.trim().split('/');
+  if (parts.length !== 2) return false;
+  const [month, yearRaw] = parts;
+  if (!month || !yearRaw || !/^\d{1,2}$/.test(month) || !/^(?:\d{2}|\d{4})$/.test(yearRaw)) {
+    return false;
+  }
   const year = yearRaw.length === 2 ? 2000 + Number(yearRaw) : Number(yearRaw);
   const currentYear = new Date().getFullYear();
   return Number(month) >= 1 && Number(month) <= 12 && year >= currentYear && year <= currentYear + 15;

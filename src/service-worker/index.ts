@@ -2957,10 +2957,21 @@ async function handleContentScanResultSerialized(
           if (!bytes) continue;
 
           const tmpKey = `vis_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-          await storeFile(tmpKey, bytes);
+          await docStoreFile(tmpKey, bytes);
           try {
             const { previewDocument } = await import("./documents.js");
-            const { pages } = await previewDocument(tmpKey, item.cssSelector || "page-image.png", mimeType, "image");
+            const { pages } = await previewDocument(
+              tmpKey,
+              item.cssSelector || "page-image.png",
+              mimeType,
+              "image",
+              0,
+              undefined,
+              undefined,
+              undefined,
+              activePriorityItemsSession,
+              { ephemeral: true }
+            );
             for (const page of pages) {
               for (const f of page.findings) {
                 if (meetsThreshold(settings, f.category, f.confidence)) {
@@ -3032,11 +3043,22 @@ async function handleContentScanResultSerialized(
           if (exceeded || aborted || buffer.byteLength === 0 || buffer.byteLength > MAX_DOC_BYTES) continue;
 
           const tmpKey = `pdf_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-          await storeFile(tmpKey, buffer);
+          await docStoreFile(tmpKey, buffer);
           try {
             const { previewDocument } = await import("./documents.js");
             const name = item.url.split("/").pop()?.slice(0, 80) || "document.pdf";
-            const { pages } = await previewDocument(tmpKey, name, "application/pdf", "pdf");
+            const { pages } = await previewDocument(
+              tmpKey,
+              name,
+              "application/pdf",
+              "pdf",
+              0,
+              undefined,
+              undefined,
+              undefined,
+              activePriorityItemsSession,
+              { ephemeral: true }
+            );
             for (const page of pages) {
               for (const f of page.findings) {
                 if (meetsThreshold(settings, f.category, f.confidence)) {

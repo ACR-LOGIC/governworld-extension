@@ -30,14 +30,13 @@ export const KNOWN_TEST_POLICY_PUBLIC_KEYS = new Set<string>([
 
 /**
  * Pinned production Ed25519 public key JWK used to verify policy package signatures.
- * Fail-closed unconfigured default (`x: ""`) until pinned to the production
- * signing public key; untrusted / self-supplied keys inside remote policy
- * packages or known RFC 8032 test vector keys are never accepted.
+ * Untrusted / self-supplied keys inside remote policy packages or known
+ * RFC 8032 test vector keys are never accepted.
  */
 export const TRUSTED_POLICY_PUBLIC_KEY_JWK: JsonWebKey = {
   kty: "OKP",
   crv: "Ed25519",
-  x: "",
+  x: "XAZACi-leiMbTjWPLmrynstgaIod12DeKwoJsd29xUQ",
   key_ops: ["verify"],
 };
 

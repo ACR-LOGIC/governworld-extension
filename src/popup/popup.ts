@@ -2577,7 +2577,7 @@ async function exportFindings(findings: Finding[], format: "csv" | "json"): Prom
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** In-app confirmation for destructive actions (native confirm is banned). */
@@ -6333,15 +6333,24 @@ export async function initPopup(): Promise<void> {
     document.getElementById("tab-scan-status")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 
-  // Focused second pass: "Scan for Names" button + candidate review list with promote (Item 2)
+  // Focused second pass: "Scan for Names" & "Scan for Medical Terms" buttons + candidate review list with promote (Item 2 / V4)
   const scanForNamesBtn = document.getElementById("scan-for-names-btn") as HTMLButtonElement | null;
+  const scanForMedicalBtn = document.getElementById("scan-for-medical-btn") as HTMLButtonElement | null;
   const scanForNamesPanel = document.getElementById("scan-for-names-results");
   const scanForNamesList = document.getElementById("scan-for-names-list");
+  let secondPassRequestSeq = 0;
+  const setSecondPassBusy = (busy: boolean): void => {
+    if (scanForNamesBtn) scanForNamesBtn.disabled = busy;
+    if (scanForMedicalBtn) scanForMedicalBtn.disabled = busy;
+  };
   document.getElementById("scan-for-names-dismiss-btn")?.addEventListener("click", () => {
+    secondPassRequestSeq += 1;
     clearSecondPassPanel();
   });
 
   scanForNamesBtn?.addEventListener("click", () => {
+    const reqSeq = ++secondPassRequestSeq;
+    setSecondPassBusy(true);
     void (async () => {
       try {
         const pinnedId = lastState?.pinnedTarget?.pinnedTabId;
@@ -6350,7 +6359,7 @@ export async function initPopup(): Promise<void> {
           const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tabs?.[0]?.id;
         }
-        if (typeof tabId !== "number") return;
+        if (typeof tabId !== "number" || reqSeq !== secondPassRequestSeq) return;
         const resp = (await chrome.tabs.sendMessage(tabId, { type: "SCAN_FOR_NAMES_PASS" }, { frameId: 0 })) as
           | {
               ok?: boolean;
@@ -6369,6 +6378,7 @@ export async function initPopup(): Promise<void> {
               error?: string;
             }
           | undefined;
+        if (reqSeq !== secondPassRequestSeq) return;
         const statusEl = document.getElementById("status");
         const summaryEl = document.getElementById("scan-summary");
         if (summaryEl) summaryEl.hidden = false;
@@ -6468,8 +6478,14 @@ export async function initPopup(): Promise<void> {
           }
         }
       } catch {
-        const statusEl = document.getElementById("status");
-        if (statusEl) statusEl.textContent = t(currentLang, "residue_277");
+        if (reqSeq === secondPassRequestSeq) {
+          const statusEl = document.getElementById("status");
+          if (statusEl) statusEl.textContent = t(currentLang, "residue_277");
+        }
+      } finally {
+        if (reqSeq === secondPassRequestSeq) {
+          setSecondPassBusy(false);
+        }
       }
     })();
   });
@@ -6478,8 +6494,9 @@ export async function initPopup(): Promise<void> {
   // Focused second pass: page-level "Scan for Medical Terms" (V4), mirroring
   // Scan for Names above and the document-studio button. Candidates land in
   // the same review panel; Add & Mask promotes one into the session findings.
-  const scanForMedicalBtn = document.getElementById("scan-for-medical-btn") as HTMLButtonElement | null;
   scanForMedicalBtn?.addEventListener("click", () => {
+    const reqSeq = ++secondPassRequestSeq;
+    setSecondPassBusy(true);
     void (async () => {
       try {
         const pinnedId = lastState?.pinnedTarget?.pinnedTabId;
@@ -6488,7 +6505,7 @@ export async function initPopup(): Promise<void> {
           const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tabs?.[0]?.id;
         }
-        if (typeof tabId !== "number") return;
+        if (typeof tabId !== "number" || reqSeq !== secondPassRequestSeq) return;
         const resp = (await chrome.tabs.sendMessage(tabId, { type: "SCAN_FOR_MEDICAL_TERMS_PASS" }, { frameId: 0 })) as
           | {
               ok?: boolean;
@@ -6504,6 +6521,7 @@ export async function initPopup(): Promise<void> {
               error?: string;
             }
           | undefined;
+        if (reqSeq !== secondPassRequestSeq) return;
         const statusEl = document.getElementById("status");
         const summaryEl = document.getElementById("scan-summary");
         if (summaryEl) summaryEl.hidden = false;
@@ -6608,8 +6626,14 @@ export async function initPopup(): Promise<void> {
           }
         }
       } catch {
-        const statusEl = document.getElementById("status");
-        if (statusEl) statusEl.textContent = t(currentLang, "residue_278");
+        if (reqSeq === secondPassRequestSeq) {
+          const statusEl = document.getElementById("status");
+          if (statusEl) statusEl.textContent = t(currentLang, "residue_278");
+        }
+      } finally {
+        if (reqSeq === secondPassRequestSeq) {
+          setSecondPassBusy(false);
+        }
       }
     })();
   });
@@ -7705,7 +7729,7 @@ export async function initPopup(): Promise<void> {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
     speakAnnouncement(t(current.language, "rules_exported"), current);
   });
 
@@ -8165,7 +8189,7 @@ export async function initPopup(): Promise<void> {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
     speakAnnouncement(t(current.language, "policies_exported"), current);
   });
 
@@ -8331,8 +8355,10 @@ export async function initPopup(): Promise<void> {
         const a = document.createElement("a");
         a.href = url;
         a.download = filename;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
       };
       download(message.jsonl, `governworld-audit-${message.exportedAt.split("T")[0]}.jsonl`, "application/jsonl");
       download(

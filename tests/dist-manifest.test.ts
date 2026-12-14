@@ -99,11 +99,14 @@ describe.skipIf(!existsSync(manifestPath))("built extension package", () => {
     expect(csp).not.toMatch(/script-src[^;]*\bhttps?:/);
   });
 
-  it("does not ship dynamic code evaluation", () => {
+  it("does not ship dynamic code evaluation or raw markdown docs, and shares UI code via ESM chunks", () => {
     for (const script of ["service-worker.js", "content.js", "popup.js", "sidepanel.js"]) {
       const source = readFileSync(join(dist, script), "utf8");
       expect(source, `${script} calls eval`).not.toMatch(/\beval\s*\(/);
       expect(source, `${script} builds functions dynamically`).not.toMatch(/\bnew\s+Function\b/);
     }
+    expect(existsSync(join(dist, "PRIVACY.md"))).toBe(false);
+    expect(existsSync(join(dist, "PERMISSIONS.md"))).toBe(false);
+    expect(existsSync(join(dist, "chunks"))).toBe(true);
   });
 });

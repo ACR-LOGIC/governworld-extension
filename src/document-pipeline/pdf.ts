@@ -37,6 +37,12 @@ export interface RenderedPage {
 const MAX_PIXELS_PER_PAGE = 16_000_000; // ~ 4000x4000
 const MAX_TOTAL_PIXELS = 64_000_000;
 
+/**
+ * Proportional vertical descender slack below the PDF text baseline (`tx[5]`).
+ * Descenders (`g`, `j`, `p`, `q`, `y`) extend ~15–20% below the baseline and
+ * would otherwise clip below fixed 4px padding on large headings (36pt+).
+ */
+const DESCENDER_HEIGHT_MULTIPLIER = 1.18;
 /** Token ceiling, so a pathological text layer cannot grow unbounded. */
 const MAX_TEXT_TOKENS = 20_000;
 
@@ -110,7 +116,7 @@ function tokensFromTextLayer(
         x: tx[4] - slack,
         y: tx[5] - fontHeight,
         width: width + slack * 2,
-        height: fontHeight,
+        height: fontHeight * DESCENDER_HEIGHT_MULTIPLIER,
       },
     });
     // `hasEOL` marks the end of a line. Starting a new line index here is what

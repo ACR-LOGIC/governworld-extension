@@ -1423,21 +1423,12 @@ if (g.__gwRedactionContentLoaded !== true) {
     });
   }
 
-  // SPA navigation (back/forward) ends the page the user covered: manual
-  // covers must not drift onto different content. Reload/close destroy
-  // the document outright; nothing about covers was ever stored.
-  window.addEventListener("popstate", () => {
-    if (manualRedaction.getCovers().length > 0 || manualSelectionRanges.length > 0) {
-      manualSelectionRanges = [];
-      manualRedaction.clear();
-    }
-  });
-
   // Same-document navigation (hash change, back/forward, pushState /
   // replaceState) ends the page the last scan described: masks and counts
-  // from that page must never stand over the new content. Clear first,
-  // then — when rescan-on-navigation is on (the default) and protection
-  // was active on this tab — re-detect and re-mask automatically, with no
+  // from that page must never stand over the new content, and manual
+  // covers must not drift onto different content. Clear first, then —
+  // when rescan-on-navigation is on (the default) and protection was
+  // active on this tab — re-detect and re-mask automatically, with no
   // manual rescan and no Apply step. A deliberate opt-out is respected:
   // the session clears and the page stays honestly unscanned.
   let lastNavigationUrl = "";
@@ -1504,7 +1495,13 @@ if (g.__gwRedactionContentLoaded !== true) {
     }, 200);
     return true;
   };
-  window.addEventListener("popstate", () => invalidateOnNavigation());
+  window.addEventListener("popstate", () => {
+    if (manualRedaction.getCovers().length > 0 || manualSelectionRanges.length > 0) {
+      manualSelectionRanges = [];
+      manualRedaction.clear();
+    }
+    invalidateOnNavigation();
+  });
   window.addEventListener("hashchange", () => invalidateOnNavigation());
   // Best-effort only: this patch lives in the isolated world, so page-world
   // pushState/replaceState calls do not pass through it. The service worker
@@ -1614,6 +1611,17 @@ if (g.__gwRedactionContentLoaded !== true) {
           return;
         }
         const gate = await awaitNameDictionariesReady(5000);
+        // Reload and re-evaluate custom name profiles so any profile created,
+        // edited, or toggled after the initial scan is honored in Pass 2.
+        const freshProfiles = await loadCustomNameProfiles();
+        const profileEval = evaluateProfilesForScan(freshProfiles, {
+          scanNumber: Math.max(2, pageScanCount + 1),
+          url: typeof location !== "undefined" ? location.href : "",
+          documentKind: "web",
+          language: typeof document !== "undefined" ? document.documentElement?.lang || "en" : "en",
+          selectedProfileIds: lastSelectedProfileIds,
+        });
+        activeCustomProfiles = profileEval.activeProfiles;
         // Diff accurately against first-pass spans AND any already-promoted DOM findings.
         const existingSpans: Array<{ start: number; end: number }> = [
           ...lastFirstPassSpans,

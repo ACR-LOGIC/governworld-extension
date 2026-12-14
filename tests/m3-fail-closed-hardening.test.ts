@@ -139,10 +139,11 @@ describe("M3 Fail-Closed Security Hardening", () => {
       expect(configSource).not.toContain("DEFAULT_DEV_API_URL");
     });
 
-    it("removes RFC 8032 test vector from TRUSTED_POLICY_PUBLIC_KEY_JWK and rejects unconfigured/test keys", async () => {
-      expect(TRUSTED_POLICY_PUBLIC_KEY_JWK.x).toBe("");
+    it("pins a live 43-char Ed25519 production key in TRUSTED_POLICY_PUBLIC_KEY_JWK and rejects unconfigured/test keys", async () => {
+      expect(TRUSTED_POLICY_PUBLIC_KEY_JWK.x?.length).toBe(43);
       expect(TRUSTED_POLICY_PUBLIC_KEY_JWK.x).not.toBe(RFC8032_TEST_VECTOR_PUBLIC_X);
-      expect(isTrustedPolicyPublicKeyConfigured()).toBe(false);
+      expect(isTrustedPolicyPublicKeyConfigured()).toBe(true);
+      expect(isTrustedPolicyPublicKeyConfigured({ kty: "OKP", crv: "Ed25519", x: "", key_ops: ["verify"] })).toBe(false);
       expect(isTrustedPolicyPublicKeyConfigured(null)).toBe(false);
       expect(
         isTrustedPolicyPublicKeyConfigured({

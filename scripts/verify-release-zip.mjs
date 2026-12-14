@@ -117,7 +117,7 @@ try {
   const forbiddenArchivePatterns = [
     { label: "internal repo directory", pattern: /^(docs|tests|scripts|repomix|supabase|brand|node_modules|\.git)\//i },
     { label: "brand master asset", pattern: /(^|\/)logo-master\.png$/i },
-    { label: "internal release evidence doc", pattern: /(^|\/)RELEASE_EVIDENCE\.md$/i },
+    { label: "raw markdown doc", pattern: /\.md$/i },
     { label: "internal benchmark output", pattern: /(^|\/)results-[^/]+\.json$/i },
     { label: "sourcemap", pattern: /\.map$/i },
   ];

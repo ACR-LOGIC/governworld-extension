@@ -11,9 +11,12 @@ const JARGON = ["signing key", "Supabase", "127.0.0.1", "Office Coordinator", "e
 
 describe("B9 plain-language managed-mode messages", () => {
   it("unconfigured managed mode fails closed with a plain next step", async () => {
-    // No trusted key is configured in this build (decision pending); the
-    // message must say so in words a clinic admin can act on.
-    const res = await redeemSupabasePairingCode({ code: "12345678" });
+    // When the trusted key is unconfigured, the message must say so in words
+    // a clinic admin can act on.
+    const res = await redeemSupabasePairingCode({
+      code: "12345678",
+      trustedKey: { kty: "OKP", crv: "Ed25519", x: "", key_ops: ["verify"] },
+    });
     expect(res.ok).toBe(false);
     expect(res.pairingState).toBe("local_only");
     expect(res.error).toContain("Managed mode isn't set up yet");

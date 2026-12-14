@@ -53,6 +53,9 @@ jobs:
       - name: Verify Single-Source Version Parity
         run: npm run sync:version:check
 
+      - name: Verify Production Policy Public Key Configured
+        run: node --input-type=module -e 'import { readFileSync } from "node:fs"; const src = readFileSync("src/api/config.ts", "utf8"); const m = /export const TRUSTED_POLICY_PUBLIC_KEY_JWK[\s\S]*?x:\s*"([^"]*)"/.exec(src); if (!m || m[1].length !== 43 || m[1] === "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo") { console.error("Release blocker: TRUSTED_POLICY_PUBLIC_KEY_JWK.x must be a live 43-char base64url Ed25519 public key"); process.exit(1); }'
+
       - name: Verify Release Digests
         run: npm run verify:digests
 

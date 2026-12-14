@@ -613,14 +613,25 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     expect(wizardErr.textContent).toBe(UI_TRANSLATIONS.en.wizard_need_positive);
     (document.getElementById("wizard-cancel-1") as HTMLButtonElement).click();
 
-    // 4. Honest Office Manager pairing failure (strict 8-digit & fail-closed without key)
+    // 4. Honest Office Manager pairing flow (strict 8-digit & pre-pairing consent gate before network)
+    const fetchSpy1 = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy1);
     const pairingInput = document.getElementById("office-pairing-input") as HTMLInputElement;
-    pairingInput.value = "12345678";
+    pairingInput.value = "1234";
     (document.getElementById("office-pair-btn") as HTMLButtonElement).click();
     await flushAsync();
     const officeStatus = document.getElementById("office-manager-status") as HTMLElement;
-    expect(officeStatus.textContent).toContain("Managed mode isn't set up yet");
-    expect(officeStatus.textContent).toContain("Ask your administrator");
+    expect(officeStatus.textContent).toBe(UI_TRANSLATIONS.en.office_err_invalid_code);
+    expect(fetchSpy1).not.toHaveBeenCalled();
+
+    pairingInput.value = "12345678";
+    (document.getElementById("office-pair-btn") as HTMLButtonElement).click();
+    await flushAsync();
+    const consentDlg = document.getElementById("pairing-consent-dialog") as HTMLDialogElement;
+    expect(consentDlg.open).toBe(true);
+    expect(fetchSpy1).not.toHaveBeenCalled();
+    (document.getElementById("pairing-consent-cancel") as HTMLButtonElement).click();
+    expect(consentDlg.open).toBe(false);
     expect(officeStatus.textContent).not.toContain("GovernWorld Medical Practice");
     expect("gw_applied_managed_policy" in localStore).toBe(false);
     expect((document.getElementById("mode-badge") as HTMLElement).textContent).toBe("LOCAL");
@@ -723,14 +734,16 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     expect(consentDialog.getAttribute("aria-modal")).toBe("true");
     expect(document.getElementById("pairing-consent-desc")?.textContent).toContain("cannot unpair this extension yourself");
 
-    // Pre-pairing consent modal blocks pairing until accepted
+    // Pre-pairing consent modal blocks pairing until accepted (zero network before consent)
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     const pairBtn = document.getElementById("office-pair-btn") as HTMLButtonElement;
     tokenInput.value = "12345678";
     pairBtn.click();
     await flushAsync();
-    // Fails precondition cleanly without trusted public key configured -> no modal, no fetch
+    expect(consentDialog.open).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    (document.getElementById("pairing-consent-cancel") as HTMLButtonElement).click();
     expect(consentDialog.open).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
 

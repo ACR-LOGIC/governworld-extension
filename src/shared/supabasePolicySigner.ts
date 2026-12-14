@@ -62,6 +62,7 @@ export interface ManagedPolicySettings {
   confidenceThresholds?: Record<string, number>;
   defaultRedactionStyle?: "blackout" | "whiteout" | "stamp";
   defaultStampText?: string;
+  autoMaskSingleNames?: boolean;
   maxVisibleChars?: number;
   maxNodeChars?: number;
   unlockedFeatures?: string[];
@@ -411,6 +412,13 @@ export function normalizeAndValidatePolicyBody(raw: unknown): {
       throw new PolicyBodyValidationError("Invalid settings.defaultStampText");
     }
     settings.defaultStampText = rawSettings.defaultStampText;
+  }
+
+  if (rawSettings.autoMaskSingleNames !== undefined) {
+    if (typeof rawSettings.autoMaskSingleNames !== "boolean") {
+      throw new PolicyBodyValidationError("Invalid settings.autoMaskSingleNames");
+    }
+    settings.autoMaskSingleNames = rawSettings.autoMaskSingleNames;
   }
 
   if (rawSettings.maxVisibleChars !== undefined) {

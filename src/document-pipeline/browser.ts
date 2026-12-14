@@ -9,6 +9,7 @@ import {
   type OffscreenRequest,
   type OffscreenResponse,
 } from "./contract.js";
+import { deleteDocBytes, getDocBytes } from "../shared/docStore.js";
 
 /**
  * Service-worker-facing pipeline that delegates the actual work to a dedicated
@@ -285,6 +286,7 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         clinicMode: input.clinicMode,
         priorityItems: input.priorityItems,
         previewKeyPrefix: input.previewKeyPrefix,
+        ...(input.ephemeral ? { ephemeral: true } : {}),
       },
       input.previewKeyPrefix
     );
@@ -320,13 +322,27 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         options: effectiveOptions,
         pageOffset: input.pageOffset,
         fileKey: input.previewKeyPrefix,
+        ...(input.expectedDigest ? { expectedDigest: input.expectedDigest } : {}),
       },
       input.previewKeyPrefix
     );
     assertOk(response, "redact");
     if (response.op !== "redact") throw new Error("Unexpected offscreen response.");
+    let outputBytes: Uint8Array;
+    if (typeof response.outputKey === "string" && response.outputKey.length > 0) {
+      const stored = await getDocBytes(response.outputKey);
+      await deleteDocBytes(response.outputKey).catch(() => undefined);
+      if (!stored) {
+        throw new Error("The redacted output bytes are no longer available in local storage.");
+      }
+      outputBytes = new Uint8Array(stored);
+    } else if (typeof response.outputBytes === "string") {
+      outputBytes = base64ToBytes(response.outputBytes);
+    } else {
+      throw new Error("Unexpected offscreen redaction output.");
+    }
     return {
-      outputBytes: base64ToBytes(response.outputBytes),
+      outputBytes,
       outputMimeType: response.outputMimeType,
       outputName: response.outputName,
       pages: input.previewPages,

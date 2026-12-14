@@ -112,8 +112,6 @@ export interface ExtensionDriver {
 const BUNDLE_ENTRIES: Array<{ entry: string; out: string; format: "esm" | "iife" }> = [
   { entry: "src/service-worker/index.ts", out: "service-worker.js", format: "esm" },
   { entry: "src/content/content.ts", out: "content.js", format: "iife" },
-  { entry: "src/popup/entry.ts", out: "popup.js", format: "iife" },
-  { entry: "src/sidepanel/sidepanel.ts", out: "sidepanel.js", format: "iife" },
   { entry: "src/offscreen/offscreen.ts", out: "offscreen.js", format: "esm" },
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
   { entry: "src/popup/review.ts", out: "review.js", format: "iife" },
@@ -165,6 +163,24 @@ export async function buildEphemeralKeyBundle(publicJwk: JsonWebKey): Promise<Ep
       plugins: [ephemeralKeyPlugin],
     });
   }
+
+  await esbuildBuild({
+    bundle: true,
+    sourcemap: false,
+    legalComments: "none",
+    minify: false,
+    target: "chrome116",
+    logLevel: "silent",
+    entryPoints: {
+      popup: join(ROOT, "src/popup/entry.ts"),
+      sidepanel: join(ROOT, "src/sidepanel/sidepanel.ts"),
+    },
+    outdir: outDir,
+    format: "esm",
+    splitting: true,
+    chunkNames: "chunks/[name]-[hash]",
+    plugins: [ephemeralKeyPlugin],
+  });
 
   return {
     dir: outDir,

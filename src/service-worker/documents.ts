@@ -633,8 +633,10 @@ export async function previewDocument(
   selectedProfileIds?: string[],
   /** Maximum pages to process in this pass; full-document uses the count. */
   maxPages = MAX_DOC_PAGES,
-  priorityItems?: import("../shared/priorityItems.js").PriorityItem[]
+  priorityItems?: import("../shared/priorityItems.js").PriorityItem[],
+  options?: { ephemeral?: boolean }
 ): Promise<{ docId: string; pages: DocumentPage[]; pageOffset: number; totalPages: number; truncated: boolean; exceptedCount: number }> {
+  const ephemeral = options?.ephemeral === true;
   // The pipeline runs in an offscreen document (Chromium-only). On browsers
   // without it, say so plainly instead of failing deep in the job queue.
   if (!isDocumentPipelineSupported()) throw new Error(DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE);
@@ -657,7 +659,9 @@ export async function previewDocument(
     selectedProfileIds,
     lastRunByProfile,
   });
-  await recordProfileRunTimestamps(profileEval.activeProfiles.map((p) => p.id));
+  if (!ephemeral) {
+    await recordProfileRunTimestamps(profileEval.activeProfiles.map((p) => p.id));
+  }
 
   const docId = crypto.randomUUID();
   // The cap is applied here, against a real total, so an offset the popup
@@ -671,11 +675,13 @@ export async function previewDocument(
   inFlightFileKeys.add(fileKey);
   let previewed: { pages: DocumentPage[]; truncated: boolean; exceptedCount?: number };
   try {
-    await clearAllFiles();
-    if (cancelledFileKeys.has(fileKey)) {
-      throw new DocumentCancelledError();
+    if (!ephemeral) {
+      await clearAllFiles();
+      if (cancelledFileKeys.has(fileKey)) {
+        throw new DocumentCancelledError();
+      }
+      await storeFile(fileKey, bytes);
     }
-    await storeFile(fileKey, bytes);
     previewed = await pipeline.preview({
       kind,
       bytes,
@@ -700,21 +706,26 @@ export async function previewDocument(
       priorityItems: settings.priorityItemsEnabled ? priorityItems : undefined,
       previewKeyPrefix: fileKey,
       documentKey: fileKey,
+      ephemeral,
     });
     if (cancelledFileKeys.has(fileKey)) {
       throw new DocumentCancelledError();
     }
   } catch (error) {
-    await docDeleteByPrefix(fileKey, { keepRedacted: true }).catch(() => undefined);
-    await clearStagedMarker().catch(() => undefined);
+    await docDeleteByPrefix(fileKey, { keepRedacted: !ephemeral }).catch(() => undefined);
+    if (!ephemeral) {
+      await clearStagedMarker().catch(() => undefined);
+    }
     throw error;
   } finally {
     inFlightFileKeys.delete(fileKey);
   }
   if (cancelledFileKeys.has(fileKey)) {
     cancelledFileKeys.delete(fileKey);
-    await docDeleteByPrefix(fileKey, { keepRedacted: true }).catch(() => undefined);
-    await clearStagedMarker().catch(() => undefined);
+    await docDeleteByPrefix(fileKey, { keepRedacted: !ephemeral }).catch(() => undefined);
+    if (!ephemeral) {
+      await clearStagedMarker().catch(() => undefined);
+    }
     throw new DocumentCancelledError();
   }
   // Confidence thresholds are enforced server-side (here), not in the UI.
@@ -723,6 +734,10 @@ export async function previewDocument(
     findings: p.findings.filter((f) => meetsThreshold(settings, f.category, f.confidence)),
   }));
 
+  if (ephemeral) {
+    await docDeleteByPrefix(fileKey).catch(() => undefined);
+    await docDeleteMetaByPrefix(fileKey).catch(() => undefined);
+  } else {
     sessions.set(docId, {
       docId,
       fileKey,
@@ -732,17 +747,18 @@ export async function previewDocument(
       bytes,
       digest,
       pages,
-    categories: uniqueCategories(pages),
-    pageOffset: pageWindow.offset,
-    // Never claim a total smaller than what was scanned: if the count pass is
-    // missing, the document is exactly as long as the pages that came back.
-    totalPages: Math.max(pageWindow.total, pages.length + pageWindow.offset),
-    pageLimit: effectiveMaxPages,
-    truncated: previewed.truncated === true,
-    exceptedCount: previewed.exceptedCount ?? 0,
-  });
-  setLastDocId(docId);
-  persistSession(sessions.get(docId)!);
+      categories: uniqueCategories(pages),
+      pageOffset: pageWindow.offset,
+      // Never claim a total smaller than what was scanned: if the count pass is
+      // missing, the document is exactly as long as the pages that came back.
+      totalPages: Math.max(pageWindow.total, pages.length + pageWindow.offset),
+      pageLimit: effectiveMaxPages,
+      truncated: previewed.truncated === true,
+      exceptedCount: previewed.exceptedCount ?? 0,
+    });
+    setLastDocId(docId);
+    persistSession(sessions.get(docId)!);
+  }
   return {
     docId,
     pages,
@@ -997,6 +1013,7 @@ export async function redactDocument(
       // The same key the preview staged the bytes under; the offscreen
       // document reads them from the shared store instead of a base64 copy.
       documentKey: session.fileKey,
+      expectedDigest: session.digest,
       enabledCategories: settings.enabledCategories,
       maxPages: session.pageLimit,
       // The same window the findings came from. A different one here paints the

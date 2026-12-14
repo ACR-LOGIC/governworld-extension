@@ -25,8 +25,6 @@ const common = {
 const entries = [
   { entry: "src/service-worker/index.ts", out: "service-worker.js", format: "esm" },
   { entry: "src/content/content.ts", out: "content.js", format: "iife" },
-  { entry: "src/popup/entry.ts", out: "popup.js", format: "iife" },
-  { entry: "src/sidepanel/sidepanel.ts", out: "sidepanel.js", format: "iife" },
   { entry: "src/offscreen/offscreen.ts", out: "offscreen.js", format: "esm" },
   // Print/PDF view. Its own entry so the print path never pulls the popup's
   // controller into the page, and so the page has no scan logic at all.
@@ -46,6 +44,20 @@ for (const { entry, out, format } of entries) {
   });
 }
 
+// Build popup and sidepanel together as ESM with code-splitting so they share
+// a single compiled UI chunk instead of duplicating ~954 KB of JS twice.
+await build({
+  ...common,
+  entryPoints: {
+    popup: join(root, "src/popup/entry.ts"),
+    sidepanel: join(root, "src/sidepanel/sidepanel.ts"),
+  },
+  outdir: outDir,
+  format: "esm",
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
+});
+
 copyFileSync(join(root, "src/popup", "index.html"), join(outDir, "popup.html"));
 copyFileSync(join(root, "src/popup", "popup.css"), join(outDir, "popup.css"));
 copyFileSync(join(root, "src/offscreen", "offscreen.html"), join(outDir, "offscreen.html"));
@@ -62,8 +74,6 @@ copyFileSync(join(root, "manifest.json"), join(outDir, "manifest.json"));
 // Enterprise managed-storage schema declared by the manifest above.
 mkdirSync(join(outDir, "schema"), { recursive: true });
 copyFileSync(join(root, "schema", "policy.json"), join(outDir, "schema", "policy.json"));
-copyFileSync(join(root, "docs/security", "PRIVACY.md"), join(outDir, "PRIVACY.md"));
-copyFileSync(join(root, "docs/security", "PERMISSIONS.md"), join(outDir, "PERMISSIONS.md"));
 
 // Extension icons (generated deterministically via scripts/make-icons.mjs).
 const iconsDir = join(outDir, "icons");

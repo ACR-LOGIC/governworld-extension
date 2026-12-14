@@ -77,7 +77,10 @@ describe("Supabase 8-Digit Pairing Client", () => {
   });
 
   it("fails closed when trusted policy signing key is unconfigured", async () => {
-    const res = await redeemSupabasePairingCode({ code: "12345678" });
+    const res = await redeemSupabasePairingCode({
+      code: "12345678",
+      trustedKey: { kty: "OKP", crv: "Ed25519", x: "", key_ops: ["verify"] },
+    });
     expect(res.ok).toBe(false);
     expect(res.pairingState).toBe("local_only");
     expect(res.error).toContain("Managed mode isn't set up yet");

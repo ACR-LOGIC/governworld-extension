@@ -131,6 +131,8 @@ export interface PreviewInput extends PipelineInput {
    * a base64 page image is far larger than a runtime message may be.
    */
   previewKeyPrefix: string;
+  /** Ephemeral background media scan: skip retaining finding values or persisting preview bitmaps. */
+  ephemeral?: boolean;
 }
 
 /**
@@ -241,16 +243,20 @@ export async function runDocumentPreview(input: PreviewInput, signal?: AbortSign
       if (signal?.aborted) throw new DocumentCancelledError();
 
       // Persist preview and page bitmaps per-page so mid-job cancellation
-      // stops key growth immediately and aborts cleanly.
+      // stops key growth immediately and aborts cleanly. Ephemeral page-media
+      // scans only extract findings and skip staging preview bitmaps.
       const previewKey = previewStoreKey(input.previewKeyPrefix, page.index);
-      await putDocBytes(previewKey, await canvasToThumbnailBytes(page.canvas));
-      if (signal?.aborted) throw new DocumentCancelledError();
-
+      let pageBytes: ArrayBuffer | null = null;
       const pageImageKey = pageImageStoreKey(input.previewKeyPrefix, page.index);
-      const pageBytes = await canvasToPageImageBytes(page.canvas);
-      if (signal?.aborted) throw new DocumentCancelledError();
-      if (pageBytes) await putDocBytes(pageImageKey, pageBytes);
-      if (signal?.aborted) throw new DocumentCancelledError();
+      if (!input.ephemeral) {
+        await putDocBytes(previewKey, await canvasToThumbnailBytes(page.canvas));
+        if (signal?.aborted) throw new DocumentCancelledError();
+
+        pageBytes = await canvasToPageImageBytes(page.canvas);
+        if (signal?.aborted) throw new DocumentCancelledError();
+        if (pageBytes) await putDocBytes(pageImageKey, pageBytes);
+        if (signal?.aborted) throw new DocumentCancelledError();
+      }
 
       grouped.set(page.index, {
         index: page.index,
@@ -284,13 +290,15 @@ export async function runDocumentPreview(input: PreviewInput, signal?: AbortSign
       exceptionRules,
       documentName: input.name,
       exceptedOut,
-      collectValues: collectedValues,
+      ...(input.ephemeral ? {} : { collectValues: collectedValues }),
     });
-    // Latest document only: a new preview replaces retained values wholesale.
-    documentFindingValues.clear();
-    for (const [findingId, value] of collectedValues) {
-      if (documentFindingValues.size >= 5000) break;
-      documentFindingValues.set(`${input.previewKeyPrefix}\n${findingId}`, value);
+    if (!input.ephemeral) {
+      // Latest document only: a new preview replaces retained values wholesale.
+      documentFindingValues.clear();
+      for (const [findingId, value] of collectedValues) {
+        if (documentFindingValues.size >= 5000) break;
+        documentFindingValues.set(`${input.previewKeyPrefix}\n${findingId}`, value);
+      }
     }
     for (const f of findings) {
       const pageIndex = Number(f.nodeId.split(":").pop());
@@ -337,12 +345,15 @@ async function stageRedactedPages(
   pages: LoadedPage[],
   name: string,
   redactedCount: number,
-  fileKey: string
+  fileKey: string,
+  signal?: AbortSignal
 ): Promise<RedactedDocRef | null> {
   try {
     const refs: RedactedPageRef[] = [];
     for (const page of pages) {
+      if (signal?.aborted) return null;
       const png = await canvasToPngBytes(page.canvas);
+      if (signal?.aborted) return null;
       const key = redactedKey(fileKey, page.index);
       await putDocBytes(key, png.buffer as ArrayBuffer);
       refs.push({
@@ -388,9 +399,12 @@ export async function runDocumentRedact(
    * the pixel verification, which checks the canvases it painted, still passes,
    * because the wrong page was correctly redacted.
    */
-  pageOffset = 0
+  pageOffset = 0,
+  signal?: AbortSignal
 ): Promise<RedactOutput> {
-  const { pages, flattenToPdf } = await loadPages(input, maxPages, pageOffset);
+  if (signal?.aborted) throw new DocumentCancelledError();
+  const { pages, flattenToPdf } = await loadPages(input, maxPages, pageOffset, signal);
+  if (signal?.aborted) throw new DocumentCancelledError();
   const boxMap = new Map<number, Rect[]>();
   for (const b of boxes) {
     const existing = boxMap.get(b.pageIndex);
@@ -418,6 +432,7 @@ export async function runDocumentRedact(
   const verifiedPassedKeys = new Set<string>();
   const totals: RegionCoverage = { checked: 0, dark: 0, failures: [], regions: [] };
   for (const page of pages) {
+    if (signal?.aborted) throw new DocumentCancelledError();
     const rects = boxMap.get(page.index);
     if (!rects || rects.length === 0) continue;
     applyBoxes(page.canvas, rects, padding, options);
@@ -436,19 +451,25 @@ export async function runDocumentRedact(
       );
     }
   }
+  if (signal?.aborted) throw new DocumentCancelledError();
   const redactedCount = boxes.reduce((n, b) => n + b.rects.length, 0);
 
   // Stage the redacted pages for the print view. These are the verified pixels,
   // not the source document, so the print view is a pure renderer and cannot
   // itself fail to redact. Written by key rather than inlined: a base64 page
   // image would exceed the runtime message limit.
-  const printRef = await stageRedactedPages(pages, input.name, redactedCount, fileKey);
+  const printRef = await stageRedactedPages(pages, input.name, redactedCount, fileKey, signal);
+  if (signal?.aborted) throw new DocumentCancelledError();
 
   if (flattenToPdf) {
-    const pngs = await Promise.all(
-      pages.map(async (p) => ({ pngBytes: await canvasToPngBytes(p.canvas), widthPt: p.widthPt, heightPt: p.heightPt }))
-    );
+    const pngs: { pngBytes: Uint8Array; widthPt: number; heightPt: number }[] = [];
+    for (const p of pages) {
+      if (signal?.aborted) throw new DocumentCancelledError();
+      pngs.push({ pngBytes: await canvasToPngBytes(p.canvas), widthPt: p.widthPt, heightPt: p.heightPt });
+    }
+    if (signal?.aborted) throw new DocumentCancelledError();
     const outputBytes = await pagesToPdf(pngs);
+    if (signal?.aborted) throw new DocumentCancelledError();
     const base = input.name.replace(/\.(pdf|docx)$/i, "");
     return {
       outputBytes,
@@ -461,11 +482,13 @@ export async function runDocumentRedact(
   }
 
   const outputBytes = await canvasToPngBytes(pages[0].canvas);
+  if (signal?.aborted) throw new DocumentCancelledError();
   const base = input.name.replace(/\.[a-z0-9]+$/i, "");
   // Image output is single-page, so the finished PNG can be re-decoded and
   // checked directly. That is the strongest claim available: these are the exact
   // bytes the browser will write to disk.
   const verification = await verifyEncodedPng(outputBytes, boxMap.get(pages[0].index) ?? [], padding, options);
+  if (signal?.aborted) throw new DocumentCancelledError();
   return {
     outputBytes,
     outputMimeType: "image/png",

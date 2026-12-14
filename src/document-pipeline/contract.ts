@@ -95,6 +95,8 @@ export interface OffscreenPreviewRequest {
    * size limit.
    */
   previewKeyPrefix: string;
+  /** Ephemeral background media scan: skip retaining finding values or persisting preview artifacts. */
+  ephemeral?: boolean;
 }
 
 export interface OffscreenRedactRequest {
@@ -129,6 +131,12 @@ export interface OffscreenRedactRequest {
    * replaces its print pages rather than accumulating stale ones.
    */
   fileKey?: string;
+  /**
+   * Expected SHA-256 hex digest of the staged document bytes, verified inside
+   * offscreen immediately after loading from IndexedDB so replaced/corrupted
+   * bytes cannot be redacted silently.
+   */
+  expectedDigest?: string;
 }
 
 /**
@@ -190,8 +198,13 @@ export interface OffscreenRedactResponse {
   op: "redact";
   jobId: string;
   ok: true;
-  /** Base64-encoded flattened output bytes (extension messaging is JSON-serialized). */
-  outputBytes: string;
+  /**
+   * Store key in the shared IndexedDB document store holding the flattened
+   * output bytes (avoids sending 30–80 MB base64 strings over MessagePort).
+   */
+  outputKey?: string;
+  /** Legacy fallback base64-encoded flattened output bytes. */
+  outputBytes?: string;
   outputMimeType: string;
   outputName: string;
   redactedCount: number;

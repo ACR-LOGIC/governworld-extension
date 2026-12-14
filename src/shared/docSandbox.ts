@@ -529,13 +529,12 @@ export class DocSandbox {
   }
 
   /**
-   * Current state, applying time-based transitions: a 24-hour lockout that
-   * has elapsed returns to the passcode stage for the next cycle (attempt
-   * counters reset; failed cycles are remembered until a successful unlock).
+   * Load config and apply any time-based lockout expiry in one place so
+   * callers never inspect a stale stage snapshot after a 24-hour lockout ends.
    */
-  async getState(): Promise<DocSandboxState> {
+  private async loadNormalizedConfig(): Promise<{ config: DocSandboxConfig | null; now: number }> {
     const config = await this.loadConfig();
-    if (!config) return this.stateFrom(null, false, this.now());
+    if (!config) return { config: null, now: this.now() };
     const now = await this.effectiveNow(config);
     if (config.stage === "locked24h" && typeof config.lockedUntil === "number" && now >= config.lockedUntil) {
       config.stage = "passcode";
@@ -544,6 +543,17 @@ export class DocSandbox {
       config.lockedUntil = undefined;
       await this.saveConfig(config).catch(() => undefined);
     }
+    return { config, now };
+  }
+
+  /**
+   * Current state, applying time-based transitions: a 24-hour lockout that
+   * has elapsed returns to the passcode stage for the next cycle (attempt
+   * counters reset; failed cycles are remembered until a successful unlock).
+   */
+  async getState(): Promise<DocSandboxState> {
+    const { config, now } = await this.loadNormalizedConfig();
+    if (!config) return this.stateFrom(null, false, now);
     const unlocked = (await this.unlockedKey()) !== null;
     return this.stateFrom(config, unlocked, now);
   }
@@ -629,10 +639,10 @@ export class DocSandbox {
 
   /** One passcode attempt. Only counted in the passcode stage. */
   async tryPasscode(passcode: string): Promise<DocSandboxAttemptResult> {
-    const config = await this.loadConfig();
-    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, this.now()) };
-    const now = await this.effectiveNow(config);
-    const state = await this.getState();
+    const { config, now } = await this.loadNormalizedConfig();
+    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, now) };
+    const unlocked = (await this.unlockedKey()) !== null;
+    const state = this.stateFrom(config, unlocked, now);
     if (state.resetRequired) return { ok: false, reason: "reset-required", state };
     if (state.lockedUntil !== null) return { ok: false, reason: "locked24h", state };
     if (config.stage !== "passcode") return { ok: false, reason: "wrong-stage", state };
@@ -659,10 +669,10 @@ export class DocSandbox {
    * third cycle). A correct answer to either question unlocks.
    */
   async tryAnswer(answer: string): Promise<DocSandboxAttemptResult> {
-    const config = await this.loadConfig();
-    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, this.now()) };
-    const now = await this.effectiveNow(config);
-    const state = await this.getState();
+    const { config, now } = await this.loadNormalizedConfig();
+    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, now) };
+    const unlocked = (await this.unlockedKey()) !== null;
+    const state = this.stateFrom(config, unlocked, now);
     if (state.resetRequired) return { ok: false, reason: "reset-required", state };
     if (state.lockedUntil !== null) return { ok: false, reason: "locked24h", state };
     if (config.stage !== "question1" && config.stage !== "question2") {

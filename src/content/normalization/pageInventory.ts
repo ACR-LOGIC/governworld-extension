@@ -15,10 +15,10 @@
  * the single implementation for the whole extension.
  */
 
-import { getAccessibleShadowRoot, isRecordedClosedShadowHost } from "./shadow.js";
+import { getAccessibleShadowRoot, hasClosedShadowCapability, isRecordedClosedShadowHost } from "./shadow.js";
 import { CoverageTelemetry, PerformanceTelemetry } from "../../shared/telemetry.js";
 
-export { getAccessibleShadowRoot, isRecordedClosedShadowHost } from "./shadow.js";
+export { getAccessibleShadowRoot, hasClosedShadowCapability, isRecordedClosedShadowHost } from "./shadow.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -312,13 +312,17 @@ export function runDOMInventoryPass(rootDoc: Document = document): DOMInventoryP
         }
 
         // ── Shadow DOM ────────────────────────────────────────────
+        // Chromium reads closed shadow roots via chrome.dom.openOrClosedShadowRoot.
+        // Note: isRecordedClosedShadowHost() only observes same-realm attachShadow
+        // calls (unit tests / extension pages) — content scripts run in an isolated
+        // JS world and cannot observe main-world closed shadow creation on Firefox/Safari.
         const shadow = getAccessibleShadowRoot(el);
         if (shadow) {
           shadowRoots.push(shadow);
           if (shadow.mode === "open") inv.openShadowRoots++;
           else inv.closedShadowRootsAccessed++;
           walkRoot(shadow, depth + 1);
-        } else if (isRecordedClosedShadowHost(el) || el.hasAttribute("data-closed-shadow-host")) {
+        } else if (!hasClosedShadowCapability() && (isRecordedClosedShadowHost(el) || el.hasAttribute("data-closed-shadow-host"))) {
           inv.closedShadowRootsBlocked = (inv.closedShadowRootsBlocked ?? 0) + 1;
         }
 

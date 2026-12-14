@@ -19,7 +19,7 @@
 // - offscreen: absent on Safari, so Document Studio reports its limitation
 //   through the existing error path (src/shared/platform.ts).
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { inputSwitchPolyfillPlugin, tesseractOfflineOnlyPlugin } from "./lib/esbuild-plugins.mjs";
@@ -43,8 +43,6 @@ const common = {
 const entries = [
   { entry: "src/service-worker/index.ts", out: "service-worker.js", format: "esm" },
   { entry: "src/content/content.ts", out: "content.js", format: "iife" },
-  { entry: "src/popup/entry.ts", out: "popup.js", format: "iife" },
-  { entry: "src/sidepanel/sidepanel.ts", out: "sidepanel.js", format: "iife" },
   { entry: "src/offscreen/offscreen.ts", out: "offscreen.js", format: "esm" },
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
   { entry: "src/popup/review.ts", out: "review.js", format: "iife" },
@@ -60,6 +58,18 @@ for (const { entry, out, format } of entries) {
   });
 }
 
+await build({
+  ...common,
+  entryPoints: {
+    popup: join(root, "src/popup/entry.ts"),
+    sidepanel: join(root, "src/sidepanel/sidepanel.ts"),
+  },
+  outdir: outDir,
+  format: "esm",
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
+});
+
 for (const [from, to] of [
   ["src/popup/index.html", "popup.html"],
   ["src/popup/popup.css", "popup.css"],
@@ -71,8 +81,6 @@ for (const [from, to] of [
   ["src/popup/redact.html", "redact.html"],
   ["src/popup/review.html", "review.html"],
   ["src/popup/review.css", "review.css"],
-  ["docs/security/PRIVACY.md", "PRIVACY.md"],
-  ["docs/security/PERMISSIONS.md", "PERMISSIONS.md"],
 ]) {
   copyFileSync(join(root, ...from.split("/")), join(outDir, to));
 }
@@ -81,6 +89,21 @@ const iconsDir = join(outDir, "icons");
 mkdirSync(iconsDir, { recursive: true });
 for (const size of [16, 32, 48, 128]) {
   copyFileSync(join(root, "icons", `icon-${size}.png`), join(iconsDir, `icon-${size}.png`));
+}
+
+// Live page scanning fetches packaged name and medical dictionaries from assets/.
+const assetsDir = join(outDir, "assets");
+mkdirSync(assetsDir, { recursive: true });
+copyFileSync(
+  join(root, "vendor/name-dictionaries.json"),
+  join(assetsDir, "name-dictionaries.json")
+);
+copyFileSync(
+  join(root, "vendor/medical-dictionary.json"),
+  join(assetsDir, "medical-dictionary.json")
+);
+if (existsSync(join(root, "vendor/medical"))) {
+  cpSync(join(root, "vendor/medical"), join(assetsDir, "medical"), { recursive: true });
 }
 
 // Safari payload manifest: Chromium shape (the packager validates and adapts

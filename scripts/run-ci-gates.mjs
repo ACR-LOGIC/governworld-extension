@@ -72,6 +72,11 @@ try {
     runNode(ESLINT_BIN, ["scripts/", "build.mjs", "src/"]);
     runNode("scripts/sync-sidepanel.mjs", ["--check"]);
     runNode("scripts/sync-version.mjs", ["--check"]);
+    const configSrc = readFileSync(join(ROOT, "src", "api", "config.ts"), "utf8");
+    const keyMatch = /export const TRUSTED_POLICY_PUBLIC_KEY_JWK[\s\S]*?x:\s*"([^"]*)"/.exec(configSrc);
+    if (!keyMatch || keyMatch[1].length !== 43 || keyMatch[1] === "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo") {
+      throw new Error("CI gate failed: TRUSTED_POLICY_PUBLIC_KEY_JWK.x must be a 43-character base64url Ed25519 public key.");
+    }
     runNode("scripts/verify-release-digests.mjs", []);
   }
 

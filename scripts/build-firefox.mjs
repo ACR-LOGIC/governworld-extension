@@ -38,8 +38,6 @@ const common = {
 const entries = [
   { entry: "src/service-worker/index.ts", out: "service-worker.js", format: "esm" },
   { entry: "src/content/content.ts", out: "content.js", format: "iife" },
-  { entry: "src/popup/entry.ts", out: "popup.js", format: "iife" },
-  { entry: "src/sidepanel/sidepanel.ts", out: "sidepanel.js", format: "iife" },
   { entry: "src/offscreen/offscreen.ts", out: "offscreen.js", format: "esm" },
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
   { entry: "src/popup/review.ts", out: "review.js", format: "iife" },
@@ -55,6 +53,18 @@ for (const { entry, out, format } of entries) {
   });
 }
 
+await build({
+  ...common,
+  entryPoints: {
+    popup: join(root, "src/popup/entry.ts"),
+    sidepanel: join(root, "src/sidepanel/sidepanel.ts"),
+  },
+  outdir: outDir,
+  format: "esm",
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
+});
+
 for (const [from, to] of [
   ["src/popup/index.html", "popup.html"],
   ["src/popup/popup.css", "popup.css"],
@@ -66,8 +76,6 @@ for (const [from, to] of [
   ["src/popup/redact.html", "redact.html"],
   ["src/popup/review.html", "review.html"],
   ["src/popup/review.css", "review.css"],
-  ["docs/security/PRIVACY.md", "PRIVACY.md"],
-  ["docs/security/PERMISSIONS.md", "PERMISSIONS.md"],
 ]) {
   copyFileSync(join(root, ...from.split("/")), join(outDir, to));
 }

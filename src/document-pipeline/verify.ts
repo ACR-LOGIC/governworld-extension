@@ -55,7 +55,7 @@ const COVERAGE_TOLERANCE = 8;
  * rule even when the painter applied it correctly, and whiteout boxes counted
  * as covered merely because the page area was already white.
  */
-function configuredFillLuminance(options: RedactionOptions | undefined, isWhiteout: boolean): number {
+function parseConfiguredFillRgb(options: RedactionOptions | undefined): { r: number; g: number; b: number; lum: number } | null {
   const color = options?.fillColor;
   if (typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color)) {
     const hex = color.slice(1);
@@ -63,9 +63,15 @@ function configuredFillLuminance(options: RedactionOptions | undefined, isWhiteo
     const g = parseInt(hex.slice(2, 4), 16);
     const b = parseInt(hex.slice(4, 6), 16);
     if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      return { r, g, b, lum: 0.2126 * r + 0.7152 * g + 0.0722 * b };
     }
   }
+  return null;
+}
+
+function configuredFillLuminance(options: RedactionOptions | undefined, isWhiteout: boolean): number {
+  const parsed = parseConfiguredFillRgb(options);
+  if (parsed) return parsed.lum;
   return isWhiteout ? REDACTION_WHITE_LUMINANCE : REDACTION_DARK_LUMINANCE;
 }
 
@@ -154,6 +160,11 @@ export function verifyCanvasRegions(
   const isStamp = options?.style === "stamp" || Boolean(options?.stampText);
   const minFraction = isStamp ? REDACTION_MIN_STAMP_FRACTION : REDACTION_MIN_DARK_FRACTION;
   const fillLum = configuredFillLuminance(options, isWhiteout);
+  const customFill = parseConfiguredFillRgb(options);
+  const isCustomMidTone =
+    customFill !== null &&
+    !(customFill.r === 0 && customFill.g === 0 && customFill.b === 0) &&
+    !(customFill.r === 255 && customFill.g === 255 && customFill.b === 255);
 
   const coveredFraction = (data: Uint8ClampedArray): number => {
     const pixels = data.length / 4;
@@ -161,10 +172,22 @@ export function verifyCanvasRegions(
     let covered = 0;
     for (let i = 0; i < data.length; i += 4) {
       // eslint-disable-next-line security/detect-object-injection
-      const luminance = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-      // Coverage is established against the configured fill color: blackouts
-      // count pixels at or below it, whiteouts count pixels at or above it.
-      if (isWhiteout) {
+      const pr = data[i];
+      const pg = data[i + 1];
+      const pb = data[i + 2];
+      const luminance = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+      // Coverage is established against the configured fill color: when a
+      // custom non-black/non-white fillColor is set, verify two-sided
+      // proximity to the configured fill so unredacted dark text (lum ~ 0)
+      // or white background (lum ~ 255) cannot falsely pass a mid-tone fill.
+      if (isCustomMidTone && customFill) {
+        const lumMatch = Math.abs(luminance - fillLum) <= COVERAGE_TOLERANCE;
+        const rgbMatch =
+          Math.abs(pr - customFill.r) <= COVERAGE_TOLERANCE * 2 &&
+          Math.abs(pg - customFill.g) <= COVERAGE_TOLERANCE * 2 &&
+          Math.abs(pb - customFill.b) <= COVERAGE_TOLERANCE * 2;
+        if (lumMatch && rgbMatch) covered += 1;
+      } else if (isWhiteout) {
         if (luminance >= fillLum - COVERAGE_TOLERANCE) covered += 1;
       } else if (luminance <= fillLum + COVERAGE_TOLERANCE) {
         covered += 1;

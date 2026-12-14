@@ -91,6 +91,10 @@ export interface DocumentInput {
   clinicMode?: ClinicMode;
   /** Decrypted only in the local extension process; never serialized to telemetry. */
   priorityItems?: readonly PriorityItem[];
+  /** Expected SHA-256 hex digest of the staged document bytes for redaction integrity check. */
+  expectedDigest?: string;
+  /** Ephemeral background media scan: skip retaining finding values or persisting preview artifacts. */
+  ephemeral?: boolean;
 }
 
 export interface DocumentPage {

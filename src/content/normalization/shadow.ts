@@ -17,11 +17,33 @@
  * tests, where `chrome.dom` does not exist.
  */
 
+/**
+ * Same-realm closed-shadow tracker for unit tests and extension-page fixtures.
+ *
+ * IMPORTANT: Content scripts execute in an isolated JS world with their own
+ * `Element.prototype`, separate from the host web page's main world. This hook
+ * therefore CANNOT observe `element.attachShadow({ mode: "closed" })` calls
+ * executed by live web-page scripts — on live pages, closed shadow roots are
+ * accessed exclusively via `chrome.dom.openOrClosedShadowRoot` in Chromium
+ * (and remain undetectable/unreadable on Firefox and Safari). Do not treat
+ * `isRecordedClosedShadowHost()` as a live-page closed-shadow detector.
+ */
 const closedShadowHosts = new WeakSet<Element>();
 let attachShadowHooked = false;
 
+export function hasClosedShadowCapability(): boolean {
+  try {
+    const chromeApi = (globalThis as unknown as {
+      chrome?: { dom?: { openOrClosedShadowRoot?: (el: HTMLElement) => ShadowRoot | null } };
+    }).chrome;
+    return typeof chromeApi?.dom?.openOrClosedShadowRoot === "function";
+  } catch {
+    return false;
+  }
+}
+
 function ensureAttachShadowHook(): void {
-  if (attachShadowHooked) return;
+  if (attachShadowHooked || hasClosedShadowCapability()) return;
   attachShadowHooked = true;
   if (typeof Element !== "undefined" && typeof Element.prototype?.attachShadow === "function") {
     const orig = Element.prototype.attachShadow;
@@ -36,6 +58,11 @@ function ensureAttachShadowHook(): void {
 
 ensureAttachShadowHook();
 
+/**
+ * Test / same-realm helper only: returns true only for closed shadow hosts
+ * created within the current JS realm (e.g. unit tests where `chrome.dom` is
+ * absent). Always returns false for host-page scripts running in the main world.
+ */
 export function isRecordedClosedShadowHost(element: Element): boolean {
   return closedShadowHosts.has(element);
 }

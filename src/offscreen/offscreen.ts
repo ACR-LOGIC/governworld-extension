@@ -4,7 +4,6 @@ import {
   DocumentCancelledError,
   isOffscreenRequest,
   base64ToBytes,
-  bytesToBase64,
   MAX_DOC_PAGES,
 } from "../document-pipeline/contract.js";
 import {
@@ -14,8 +13,13 @@ import {
   getDocumentFindingValue,
 } from "../document-pipeline/impl.js";
 import { resetOcr } from "../document-pipeline/ocr.js";
-import { getDocBytes } from "../shared/docStore.js";
+import { getDocBytes, putDocBytes } from "../shared/docStore.js";
 import { sanitizeErrorForLog } from "../shared/errorSanitizer.js";
+
+async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /**
  * Offscreen document entry point. This page exists only to host pdf.js +
@@ -149,7 +153,7 @@ port.onDisconnect?.addListener(() => {
  * rest wait for a slot. A waiting job that gets cancelled is skipped when it
  * reaches the head of the queue.
  */
-const MAX_CONCURRENT_DOCUMENT_JOBS = 2;
+const MAX_CONCURRENT_DOCUMENT_JOBS = 1;
 let activeJobCount = 0;
 const slotWaiters: Array<{ resolve: () => void }> = [];
 
@@ -216,6 +220,9 @@ function toError(error: unknown): { code: string; userMessage: string } {
   if (lower.includes("canvas") || lower.includes("worker")) {
     return { code: "PIPELINE_UNAVAILABLE", userMessage: "Document processing is unavailable right now." };
   }
+  if (lower.includes("changed since it was previewed")) {
+    return { code: "DOC_MODIFIED", userMessage: "This document has changed since it was previewed. Please re-open it." };
+  }
   return { code: "DOC_ERROR", userMessage: "This document could not be processed." };
 }
 
@@ -248,6 +255,12 @@ port.onMessage.addListener((raw: unknown) => {
   const executeJob = async (): Promise<void> => {
     const bytes = await loadDocumentBytes(raw);
     if (controller.signal.aborted) throw new DocumentCancelledError();
+    if (op === "redact" && typeof raw.expectedDigest === "string" && raw.expectedDigest.length > 0) {
+      const actualDigest = await sha256Hex(bytes);
+      if (actualDigest !== raw.expectedDigest) {
+        throw new Error("This document has changed since it was previewed. Please re-open it.");
+      }
+    }
     if (op === "count") {
       // The cheap pass: a page count the studio shows the user so they can
       // choose which window to scan. Renders nothing, so it fails fast on a
@@ -284,6 +297,7 @@ port.onMessage.addListener((raw: unknown) => {
           clinicMode: raw.clinicMode,
           priorityItems: raw.priorityItems,
           previewKeyPrefix: raw.previewKeyPrefix,
+          ephemeral: raw.ephemeral,
         },
         controller.signal
       );
@@ -313,15 +327,24 @@ port.onMessage.addListener((raw: unknown) => {
       raw.fileKey,
       // The findings were produced for this window; redacting a different one
       // paints the right pages by the wrong address.
-      raw.pageOffset ?? 0
+      raw.pageOffset ?? 0,
+      controller.signal
     );
     if (controller.signal.aborted) throw new DocumentCancelledError();
+    const outputKey = `${raw.fileKey || "redact"}::redacted-output::${jobId}`;
+    await putDocBytes(
+      outputKey,
+      out.outputBytes.buffer.slice(
+        out.outputBytes.byteOffset,
+        out.outputBytes.byteOffset + out.outputBytes.byteLength
+      ) as ArrayBuffer
+    );
     port.postMessage({
       channel: OFFSCREEN_CHANNEL,
       op: "redact",
       jobId,
       ok: true,
-      outputBytes: bytesToBase64(out.outputBytes),
+      outputKey,
       outputMimeType: out.outputMimeType,
       outputName: out.outputName,
       redactedCount: out.redactedCount,
