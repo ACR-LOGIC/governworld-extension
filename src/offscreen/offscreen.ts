@@ -53,7 +53,25 @@ async function loadDocumentBytes(raw: { documentKey?: unknown; bytes?: unknown }
   throw new Error("Document bytes are missing from the request.");
 }
 
-const port = chrome.runtime.connect({ name: OFFSCREEN_CHANNEL });
+const port = (() => {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return chrome.runtime.connect({ name: OFFSCREEN_CHANNEL });
+    } catch (err) {
+      lastError = err;
+      // Back off before retrying so the service worker has time to become ready.
+      const delay = 200 * (attempt + 1);
+      const start = Date.now();
+      while (Date.now() - start < delay) {
+        // Synchronous busy-wait is intentional here: module-scope code cannot
+        // await, and a sleep helper would add a dependency. The delays are
+        // short (200-1000ms total) and only occur on connection failure.
+      }
+    }
+  }
+  throw lastError ?? new Error("Offscreen document could not connect to service worker.");
+})();
 const activeJobs = new Map<string, { controller: AbortController; fileKey?: string }>();
 const activeBlobUrls = new Set<string>();
 

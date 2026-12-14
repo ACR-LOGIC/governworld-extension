@@ -170,6 +170,11 @@ export class GovernWorldApiClient {
     const backoffMs = [100, 300, 700];
     let lastError: ApiErrorDetails | undefined;
 
+    // Jittered backoff prevents thundering herd when multiple extension
+    // instances recover from an outage simultaneously.
+    const sleepWithJitter = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms + Math.floor(Math.random() * 100)));
+
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const requestId = crypto.randomUUID();
       const installationId = await getInstallationId();
@@ -232,8 +237,7 @@ export class GovernWorldApiClient {
           if (response.status >= 500 || response.status === 429) {
             lastError = error;
             if (attempt < maxAttempts - 1) {
-              // eslint-disable-next-line security/detect-object-injection -- numeric retry index into local array
-              await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
+              await sleepWithJitter(backoffMs[attempt]);
               continue;
             }
           }
@@ -259,8 +263,7 @@ export class GovernWorldApiClient {
         };
         // Retry network/timeout failures
         if (attempt < maxAttempts - 1) {
-          // eslint-disable-next-line security/detect-object-injection -- numeric retry index into local array
-          await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
+          await sleepWithJitter(backoffMs[attempt]);
           continue;
         }
         return { ok: false, error: lastError };

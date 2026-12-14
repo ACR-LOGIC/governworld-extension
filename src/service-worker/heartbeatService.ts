@@ -43,6 +43,21 @@ import {
 export const ALARM_NAME_HEARTBEAT = "gw_management_heartbeat";
 export const HEARTBEAT_INTERVAL_MINUTES = 15;
 
+// Circuit breaker for heartbeat failures: after N consecutive failures,
+// skip sending for an extended backoff period to avoid hammering a
+// failing endpoint and draining battery.
+let heartbeatConsecutiveFailures = 0;
+const HEARTBEAT_CIRCUIT_BREAKER_THRESHOLD = 5;
+let heartbeatCircuitOpenUntil = 0;
+const HEARTBEAT_CIRCUIT_BACKOFF_MS = 60 * 60 * 1000; // 1 hour
+
+function recordHeartbeatFailure(): void {
+  heartbeatConsecutiveFailures += 1;
+  if (heartbeatConsecutiveFailures >= HEARTBEAT_CIRCUIT_BREAKER_THRESHOLD) {
+    heartbeatCircuitOpenUntil = Date.now() + HEARTBEAT_CIRCUIT_BACKOFF_MS;
+  }
+}
+
 export interface HeartbeatBrowserInfo {
   name: string;
   version: string;
@@ -359,6 +374,22 @@ export async function recordCleanShutdown(): Promise<void> {
  * If subscription has lapsed, stops network egress while keeping managed policy locked locally.
  */
 export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
+  // Circuit breaker: if too many consecutive failures, skip sending until
+  // the backoff period elapses.
+  if (heartbeatConsecutiveFailures >= HEARTBEAT_CIRCUIT_BREAKER_THRESHOLD) {
+    const now = Date.now();
+    if (now < heartbeatCircuitOpenUntil) {
+      return {
+        mode: "MANAGE",
+        sent: false,
+        status: "error",
+        error: "Heartbeat circuit breaker open — too many consecutive failures.",
+      };
+    }
+    // Backoff elapsed: allow one retry attempt.
+    heartbeatConsecutiveFailures = 0;
+  }
+
   const enrollment = await loadManagementEnrollment();
 
   // INVARIANT: In standalone LOCAL mode, NO heartbeat may ever be sent.
@@ -419,6 +450,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
 
   const session = await loadSupabaseSeatSession();
   if (!session?.token) {
+    recordHeartbeatFailure();
     return {
       mode: "MANAGE",
       sent: false,
@@ -431,6 +463,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
 
   const urlCheck = validateSupabaseUrl(SUPABASE_URL);
   if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+    recordHeartbeatFailure();
     return {
       mode: "MANAGE",
       sent: false,
@@ -442,6 +475,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
   }
 
   if (!isNonZeroUuid(seatId) || !isNonZeroUuid(deviceId) || !isNonZeroUuid(enrollment.organization_id)) {
+    recordHeartbeatFailure();
     return {
       mode: "MANAGE",
       sent: false,
@@ -514,6 +548,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
     }
 
     if (!res.ok) {
+      recordHeartbeatFailure();
       return {
         mode: "MANAGE",
         sent: false,
@@ -534,6 +569,9 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
       browser_family: browserFamily,
     });
 
+    heartbeatConsecutiveFailures = 0;
+    heartbeatCircuitOpenUntil = 0;
+
     return {
       mode: "MANAGE",
       sent: true,
@@ -542,6 +580,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
       strictPayload,
     };
   } catch (err: unknown) {
+    recordHeartbeatFailure();
     const message = err instanceof Error ? err.message : "Heartbeat connection failed";
     return {
       mode: "MANAGE",

@@ -109,7 +109,7 @@ import {
   updatePendingRedactedDownload,
   type DownloadUrlProvider,
 } from "./redactedDownloads.js";
-import { docDeleteFile, docStoreFile } from "../shared/docDb.js";
+import { docDeleteFile, docGetStagedStats, docStoreFile } from "../shared/docDb.js";
 import { ensureOffscreenDocument } from "../document-pipeline/browser.js";
 import {
   FRAME_INJECT_TIMEOUT_MS,
@@ -3421,14 +3421,22 @@ function purgeStagedFilesOnLifecycle(reason: string): void {
   startupPurge = (async () => {
     try {
       const pendingCopies = await loadPendingRedactedDownloads().catch(() => []);
-      if (pendingCopies.length > 0 || (await hasStagedDocument())) {
-        await purgeOrphanedStagedKeys();
-        console.warn(`[governworld] active staged document preserved on ${reason}; orphaned keys purged.`);
-        startupCleanupError = undefined;
-      } else {
+      // Check IndexedDB directly (session-scoped marker expires on restart)
+      // plus the fast-path marker, so a document staged before a restart is not
+      // destroyed by the full-store purge.
+      const stagedStats = await docGetStagedStats().catch(() => ({ keyCount: 0 }));
+      const hasStaged =
+        (await hasStagedDocument()) ||
+        pendingCopies.length > 0 ||
+        stagedStats.keyCount > 0;
+      if (!hasStaged) {
         await clearAllFiles();
         startupCleanupError = undefined;
+        return;
       }
+      await purgeOrphanedStagedKeys();
+      console.warn(`[governworld] active staged document preserved on ${reason}; orphaned keys purged.`);
+      startupCleanupError = undefined;
     } catch (error) {
       startupCleanupError = error;
       console.warn(`[governworld] staged-file purge failed on ${reason}:`, sanitizeErrorForLog(error));
@@ -3502,9 +3510,14 @@ chrome.windows?.onRemoved?.addListener(() => {
 // OAuth callback capture: when the provider redirects to chromiumapp.org,
 // extract the authorization code and state, then close the tab.
 const navigationRescanTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const tabUpdateLocks = new Set<number>();
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "loading") {
+    // Rate limit: skip if a session clear is already in flight for this tab.
+    // Prevents storage.write contention when a user rapidly navigates tabs.
+    if (tabUpdateLocks.has(tabId)) return;
+    tabUpdateLocks.add(tabId);
     // A full navigation supersedes any pending same-document rescan nudge.
     const pendingNudge = navigationRescanTimers.get(tabId);
     if (pendingNudge) {
@@ -3517,18 +3530,22 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     // would stand stale beside possibly-changed content. Clear the stored
     // session on every full load; the URL branch re-clears harmlessly.
     void (async () => {
-      const stale = await readSession(tabId);
-      if (!stale) return;
-      await clearSession(tabId);
-      const settings = await loadSettings().catch(() => null);
-      if (!settings) return;
-      const storedPin = await readPinnedTarget().catch(() => null);
-      if (storedPin?.pinnedTabId === tabId || (!storedPin?.pinnedTabId && tab.active === true)) {
-        notifyPopup({
-          type: "POPUP_STATE",
-          requestId: "navigation-session-cleared",
-          state: buildPopupState(settings, null),
-        });
+      try {
+        const stale = await readSession(tabId);
+        if (!stale) return;
+        await clearSession(tabId);
+        const settings = await loadSettings().catch(() => null);
+        if (!settings) return;
+        const storedPin = await readPinnedTarget().catch(() => null);
+        if (storedPin?.pinnedTabId === tabId || (!storedPin?.pinnedTabId && tab.active === true)) {
+          notifyPopup({
+            type: "POPUP_STATE",
+            requestId: "navigation-session-cleared",
+            state: buildPopupState(settings, null),
+          });
+        }
+      } finally {
+        tabUpdateLocks.delete(tabId);
       }
     })();
     // A new page is not the sign-in page the flag described; the content
@@ -4498,6 +4515,30 @@ const CONTENT_MESSAGE_TYPES = new Set<ExtensionMessage["type"]>([
   "CONTENT_GET_MEDICAL_PACKS",
 ]);
 
+/** Message types that require local document storage and must be blocked when
+ * the startup purge has failed. Non-document operations (settings, audit,
+ * pairing, login mode) proceed even if document storage is unhealthy. */
+const DOCUMENT_DEPENDENT_MESSAGE_TYPES = new Set<ExtensionMessage["type"]>([
+  "POPUP_SCAN",
+  "POPUP_DOC_PREVIEW",
+  "POPUP_DOC_SCAN_NAMES",
+  "POPUP_DOC_SCAN_MEDICAL",
+  "POPUP_DOC_COUNT",
+  "POPUP_DOC_REDACT",
+  "POPUP_DOC_CLEAR",
+  "POPUP_DOC_STATE",
+  "POPUP_APPLY_MASKS",
+  "POPUP_REMOVE_MASKS",
+  "POPUP_MANUAL_REDACT_START",
+  "POPUP_COPY_REDACTED",
+  "POPUP_CLEAR_DATA",
+  "SCAN_PROGRESS",
+  "SCAN_RESULT_CHUNK",
+  "SCAN_RESULT",
+  "COPY_REDACTED_TEXT_RESULT",
+  "CONTENT_ERROR",
+]);
+
 let cachedMedicalDictionary: { terms: string[] } | null = null;
 async function getMedicalDictionaryPayload(): Promise<{ terms: string[] }> {
   if (cachedMedicalDictionary) return cachedMedicalDictionary;
@@ -4644,7 +4685,13 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
   }
 
   const run = async () => {
-    if (startupCleanupError) {
+    // A failed startup purge blocks only document-storage-dependent operations.
+    // Settings, audit, pairing, login-mode, and other non-document operations
+    // proceed so a single cleanup failure does not disable the whole extension.
+    if (
+      startupCleanupError &&
+      DOCUMENT_DEPENDENT_MESSAGE_TYPES.has(msg.type)
+    ) {
       sendResponse({ ok: false, error: "Local document storage cleanup failed." });
       return;
     }

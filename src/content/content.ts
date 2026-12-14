@@ -159,6 +159,11 @@ if (g.__gwRedactionContentLoaded !== true) {
   let mutationObserver: MutationObserverHandle | null = null;
   let pendingMutationBatch: MutationBatch | null = null;
   let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  // Circuit breaker: stop scheduling rescans after N consecutive failures to
+  // prevent a continuously-mutating page (e.g. live chat feed) from blocking
+  // the main thread indefinitely. Resets on any successful rescan.
+  let rescanConsecutiveFailures = 0;
+  const RESCAN_CIRCUIT_BREAKER_THRESHOLD = 5;
   let nextRescanSegId = 0;
   let nextRescanFindingSeq = 0;
   let lastAttrChars = 0;
@@ -2415,115 +2420,122 @@ if (g.__gwRedactionContentLoaded !== true) {
     }
     const settings = currentSettings;
 
-    const affectedNodeIds = getAffectedNodeIds(batch, nodeIds);
-    if (
-      affectedNodeIds.size === 0 &&
-      batch.addedNodes.length === 0 &&
-      batch.mutatedTextNodes.length === 0
-    ) {
-      return;
-    }
-
-    const findingsToRemove = new Set<string>();
-    for (const finding of findings) {
-      if (finding.nodeId && affectedNodeIds.has(finding.nodeId)) {
-        findingsToRemove.add(finding.id);
+    try {
+      const affectedNodeIds = getAffectedNodeIds(batch, nodeIds);
+      if (
+        affectedNodeIds.size === 0 &&
+        batch.addedNodes.length === 0 &&
+        batch.mutatedTextNodes.length === 0
+      ) {
+        rescanConsecutiveFailures = 0;
+        return;
       }
-    }
-    if (findingsToRemove.size > 0) {
-      findings = findings.filter((f) => !findingsToRemove.has(f.id));
-    }
 
-    // Record surviving findings' segment-local offsets so rebuilding `combined`
-    // after splicing keeps surviving mask and copy ranges aligned.
-    const survivingOffsets = new Map<string, { nodeId: string; deltaStart: number; len: number }>();
-    for (const f of findings) {
-      if (f.source !== "attr" && f.nodeId && f.nodeId !== "svg" && f.nodeId !== "video-caption" && !f.nodeId.startsWith("media")) {
-        const oldIdx = segmentIndexById.get(f.nodeId);
-        if (oldIdx !== undefined) {
-          survivingOffsets.set(f.id, {
-            nodeId: f.nodeId,
-            // eslint-disable-next-line security/detect-object-injection
-            deltaStart: f.startOffset - segmentStarts[oldIdx],
-            len: f.endOffset - f.startOffset,
-          });
+      const findingsToRemove = new Set<string>();
+      for (const finding of findings) {
+        if (finding.nodeId && affectedNodeIds.has(finding.nodeId)) {
+          findingsToRemove.add(finding.id);
         }
       }
-    }
+      if (findingsToRemove.size > 0) {
+        findings = findings.filter((f) => !findingsToRemove.has(f.id));
+      }
 
-    const removedIndices: number[] = [];
-    for (const nodeId of affectedNodeIds) {
-      const idx = segmentIndexById.get(nodeId);
-      if (idx !== undefined) {
-        removedIndices.push(idx);
-        nodeIds.delete(nodeId);
-        segmentIndexById.delete(nodeId);
-      }
-    }
-    if (removedIndices.length > 0) {
-      removedIndices.sort((a, b) => b - a);
-      for (const idx of removedIndices) {
-        segments.splice(idx, 1);
-      }
-      segmentIndexById.clear();
-      const rebuilt = buildScanText(segments);
-      segmentStarts = rebuilt.segmentStarts;
-      combined = rebuilt.combined;
-      for (let i = 0; i < segments.length; i++) {
-        // eslint-disable-next-line security/detect-object-injection
-        segmentIndexById.set(segments[i].nodeId, i);
-        // eslint-disable-next-line security/detect-object-injection
-        segments[i].combinedStartOffset = segmentStarts[i];
-        // eslint-disable-next-line security/detect-object-injection
-        segments[i].combinedEndOffset = segmentStarts[i] + segments[i].text.length;
-      }
+      // Record surviving findings' segment-local offsets so rebuilding `combined`
+      // after splicing keeps surviving mask and copy ranges aligned.
+      const survivingOffsets = new Map<string, { nodeId: string; deltaStart: number; len: number }>();
       for (const f of findings) {
-        const saved = survivingOffsets.get(f.id);
-        if (!saved) continue;
-        const newIdx = segmentIndexById.get(saved.nodeId);
-        if (newIdx !== undefined) {
-          // eslint-disable-next-line security/detect-object-injection
-          f.startOffset = segmentStarts[newIdx] + saved.deltaStart;
-          f.endOffset = f.startOffset + saved.len;
+        if (f.source !== "attr" && f.nodeId && f.nodeId !== "svg" && f.nodeId !== "video-caption" && !f.nodeId.startsWith("media")) {
+          const oldIdx = segmentIndexById.get(f.nodeId);
+          if (oldIdx !== undefined) {
+            survivingOffsets.set(f.id, {
+              nodeId: f.nodeId,
+              // eslint-disable-next-line security/detect-object-injection
+              deltaStart: f.startOffset - segmentStarts[oldIdx],
+              len: f.endOffset - f.startOffset,
+            });
+          }
         }
       }
-    }
 
-    const connectedAdded = batch.addedNodes.filter(
-      (n): n is Element | Text =>
-        n.isConnected && (n.nodeType === Node.ELEMENT_NODE || n.nodeType === Node.TEXT_NODE)
-    );
-    for (const node of connectedAdded) {
-      await appendAndDetectNode(node, settings);
-    }
+      const removedIndices: number[] = [];
+      for (const nodeId of affectedNodeIds) {
+        const idx = segmentIndexById.get(nodeId);
+        if (idx !== undefined) {
+          removedIndices.push(idx);
+          nodeIds.delete(nodeId);
+          segmentIndexById.delete(nodeId);
+        }
+      }
+      if (removedIndices.length > 0) {
+        removedIndices.sort((a, b) => b - a);
+        for (const idx of removedIndices) {
+          segments.splice(idx, 1);
+        }
+        segmentIndexById.clear();
+        const rebuilt = buildScanText(segments);
+        segmentStarts = rebuilt.segmentStarts;
+        combined = rebuilt.combined;
+        for (let i = 0; i < segments.length; i++) {
+          // eslint-disable-next-line security/detect-object-injection
+          segmentIndexById.set(segments[i].nodeId, i);
+          // eslint-disable-next-line security/detect-object-injection
+          segments[i].combinedStartOffset = segmentStarts[i];
+          // eslint-disable-next-line security/detect-object-injection
+          segments[i].combinedEndOffset = segmentStarts[i] + segments[i].text.length;
+        }
+        for (const f of findings) {
+          const saved = survivingOffsets.get(f.id);
+          if (!saved) continue;
+          const newIdx = segmentIndexById.get(saved.nodeId);
+          if (newIdx !== undefined) {
+            // eslint-disable-next-line security/detect-object-injection
+            f.startOffset = segmentStarts[newIdx] + saved.deltaStart;
+            f.endOffset = f.startOffset + saved.len;
+          }
+        }
+      }
 
-    // Option (a) for characterData mutations: re-extract and re-detect connected
-    // mutated Text nodes not already covered by an added ancestor node in this batch.
-    const uniqueMutatedTextNodes = new Set(batch.mutatedTextNodes);
-    for (const textNode of uniqueMutatedTextNodes) {
-      if (!textNode.isConnected) continue;
-      const coveredByAdded = connectedAdded.some(
-        (added) => added === textNode || (added.nodeType === Node.ELEMENT_NODE && added.contains(textNode))
+      const connectedAdded = batch.addedNodes.filter(
+        (n): n is Element | Text =>
+          n.isConnected && (n.nodeType === Node.ELEMENT_NODE || n.nodeType === Node.TEXT_NODE)
       );
-      if (coveredByAdded) continue;
-      await appendAndDetectNode(textNode, settings);
-    }
+      for (const node of connectedAdded) {
+        await appendAndDetectNode(node, settings);
+      }
 
-    if (findings.some((f) => f.selected)) {
-      recomputeOverlay(4);
-    } else {
-      overlay?.clear();
-    }
+      // Option (a) for characterData mutations: re-extract and re-detect connected
+      // mutated Text nodes not already covered by an added ancestor node in this batch.
+      const uniqueMutatedTextNodes = new Set(batch.mutatedTextNodes);
+      for (const textNode of uniqueMutatedTextNodes) {
+        if (!textNode.isConnected) continue;
+        const coveredByAdded = connectedAdded.some(
+          (added) => added === textNode || (added.nodeType === Node.ELEMENT_NODE && added.contains(textNode))
+        );
+        if (coveredByAdded) continue;
+        await appendAndDetectNode(textNode, settings);
+      }
 
-    // The URL may have changed under an opt-out while this rescan ran:
-    // never emit (or leave painted) results for a page the user left.
-    if (navigationOptOutPending()) {
-      clearForNavigationOptOut(location.href);
-      return;
+      if (findings.some((f) => f.selected)) {
+        recomputeOverlay(4);
+      } else {
+        overlay?.clear();
+      }
+
+      // The URL may have changed under an opt-out while this rescan ran:
+      // never emit (or leave painted) results for a page the user left.
+      if (navigationOptOutPending()) {
+        clearForNavigationOptOut(location.href);
+        return;
+      }
+      // Notify service worker and popup after every incremental rescan so badge
+      // and findings count stay synchronized with on-page overlay masks (Task P3).
+      void emitScanResult(`rescan_${Date.now()}`);
+
+      rescanConsecutiveFailures = 0;
+    } catch {
+      rescanConsecutiveFailures += 1;
     }
-    // Notify service worker and popup after every incremental rescan so badge
-    // and findings count stay synchronized with on-page overlay masks (Task P3).
-    void emitScanResult(`rescan_${Date.now()}`);
   }
 
   function mergeMutationBatch(existing: MutationBatch | null, incoming: MutationBatch): MutationBatch {
@@ -2589,6 +2601,12 @@ if (g.__gwRedactionContentLoaded !== true) {
       if (mutationDebounceTimer !== null) clearTimeout(mutationDebounceTimer);
       mutationDebounceTimer = setTimeout(() => {
         mutationDebounceTimer = null;
+        if (rescanConsecutiveFailures >= RESCAN_CIRCUIT_BREAKER_THRESHOLD) {
+          // Circuit breaker open: drop the pending batch and stop rescanning
+          // until the page is reloaded or the session is reset.
+          pendingMutationBatch = null;
+          return;
+        }
         if (pendingMutationBatch && sessionId && navigationOptOutPending()) {
           pendingMutationBatch = null;
           clearForNavigationOptOut(location.href);

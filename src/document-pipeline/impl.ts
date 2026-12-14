@@ -309,7 +309,9 @@ export async function runDocumentPreview(input: PreviewInput, signal?: AbortSign
   } catch (error) {
     if (signal?.aborted || error instanceof DocumentCancelledError) {
       await deleteDocBytesByPrefix(input.previewKeyPrefix).catch(() => undefined);
-      throw error instanceof DocumentCancelledError ? error : new DocumentCancelledError();
+      throw error instanceof DocumentCancelledError
+        ? error
+        : new DocumentCancelledError(error instanceof Error ? error.message : String(error));
     }
     throw error;
   }
