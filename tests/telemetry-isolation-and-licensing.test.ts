@@ -537,6 +537,7 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
           .mockResolvedValueOnce({
             ok: false,
             status: 409,
+            headers: new Headers({ "content-type": "application/json" }),
             json: async () => ({
               ok: false,
               code: "DUPLICATE_BROWSER_CONFLICT",
@@ -547,6 +548,7 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
           .mockResolvedValueOnce({
             ok: true,
             status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
             json: async () => ({
               ok: true,
               organisation_id: orgId,

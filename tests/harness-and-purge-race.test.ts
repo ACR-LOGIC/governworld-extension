@@ -40,7 +40,7 @@ describe("housekeeping cannot destroy a document the user is working on", () => 
   it("clears the whole store, so the skip is the only thing protecting it", () => {
     // Documents the reason the guard exists rather than treating it as belt-and-
     // braces: clearAllFiles() is not a targeted delete.
-    expect(documents).toMatch(/clearAllFiles[\s\S]{0,400}docClearFiles\(\)/);
+    expect(documents).toMatch(/clearAllFiles[\s\S]{0,400}docClearFiles\(\{ confirmClearFiles: true \}\)/);
   });
 
   it("keeps the marker across contexts, since the write and the decision differ", () => {

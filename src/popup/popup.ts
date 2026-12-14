@@ -1300,6 +1300,7 @@ export function renderFindings(findings: Finding[]): void {
     const fragment = document.createDocumentFragment();
     const end = Math.min(idx + RENDER_BATCH, findings.length);
     for (; idx < end; idx++) {
+      // eslint-disable-next-line security/detect-object-injection -- numeric loop index into local array
       const finding = findings[idx];
       const reportOnly = finding.source === "attr";
       if (!reportOnly) selectable += 1;

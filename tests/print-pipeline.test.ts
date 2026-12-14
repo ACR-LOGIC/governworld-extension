@@ -98,7 +98,7 @@ describe("the print view cannot redact", () => {
 
   it("awaits image decode before enabling print, so a fast print cannot emit a blank page", () => {
     expect(redactTs).toContain("await img.decode()");
-    expect(redactTs).toMatch(/printBtn\.disabled = true/);
+    expect(redactTs).toMatch(/printBtn\.getAttribute\("aria-disabled"\) === "true"/);
   });
 });
 

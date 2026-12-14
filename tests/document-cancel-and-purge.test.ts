@@ -72,6 +72,7 @@ function createInMemoryIndexedDb(backing: Map<string, unknown>) {
             key,
             value,
             continue: emit,
+            delete: () => { backing.delete(storeKey(storeName, key)); },
           };
           req.onsuccess?.();
         });

@@ -8,7 +8,7 @@
   --bg-inset: #0b1120;
   --surface: #131e33;
   --surface-alt: #162033;
-  --border: #1e293b;
+  --border: #64748b;
   --border-subtle: #1e293b;
   --border-strong: #334155;
   --text: #f1f5f9;
@@ -420,7 +420,8 @@ body[data-reduced-motion="true"] *::after {
   transform: translateY(-1px);
 }
 
-.btn--primary:disabled {
+.btn--primary:disabled,
+.btn--primary[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -442,6 +443,12 @@ body[data-reduced-motion="true"] *::after {
 .btn--ghost:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .btn--sm {

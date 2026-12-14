@@ -301,7 +301,7 @@ function createInMemoryIndexedDb(backing: Map<string, unknown>) {
             return;
           }
           const [key, value] = entries[idx++]!;
-          req.result = { key, value, continue: emit };
+          req.result = { key, value, continue: emit, delete: () => { backing.delete(storeKey(storeName, key)); }, update: (v: unknown) => { backing.set(storeKey(storeName, key), v); return mkReq(() => key); } };
           req.onsuccess?.();
         });
       };
