@@ -29,7 +29,7 @@ import { ALL_CATEGORIES, DEFAULT_SETTINGS, normalizeSettings } from "../src/shar
 import { validateMessage } from "../src/shared/messages.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = (p: string) => readFileSync(join(extRoot, p), "utf8");
+const read = (p: string) => readFileSync(join(extRoot, p), "utf8").replace(/\r\n/g, "\n");
 
 const JOSE: PriorityItem = {
   id: "p-jose", label: "Name", value: "Jose", enabled: true, matchMode: "exact", action: "mask",

@@ -852,7 +852,6 @@ export function coverageIsReduced(settings: CoverageReductionSettings): Coverage
     // default settings omit it, and its absence is not reduced checking.
     // Counting it would make every default scan report partial coverage.
     if (c === "custom") continue;
-    // eslint-disable-next-line security/detect-object-injection
     if (!settings.enabledCategories.includes(c)) disabledCategories.push(c);
     // eslint-disable-next-line security/detect-object-injection
     const t = settings.confidenceThresholds?.[c] ?? 0;

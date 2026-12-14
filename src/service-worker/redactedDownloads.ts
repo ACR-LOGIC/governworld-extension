@@ -81,7 +81,6 @@ export function sanitizeRedactedFilename(filename: string, mimeType: string): st
   const base = (filename || "")
     .split(/[\\/]/)
     .pop()!
-    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "-")
     .replace(/\.(pdf|docx|png|jpe?g|webp)$/i, "")
     .replace(/^-+|-+$/g, "")

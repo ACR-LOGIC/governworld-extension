@@ -53,7 +53,7 @@ describe("measureSyncRounds + slowed fixture", () => {
   };
 
   it("records wall and CPU samples across rounds", () => {
-    const r = measureSyncRounds(work(400_000), { rounds: 2, perRound: 3 });
+    const r = measureSyncRounds(work(4_000_000), { rounds: 2, perRound: 3 });
     expect(r.samples).toHaveLength(6);
     expect(r.cpuSamples).toHaveLength(6);
     expect(r.roundWallP50s).toHaveLength(2);

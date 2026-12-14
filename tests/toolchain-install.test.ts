@@ -35,7 +35,9 @@ describe("fresh-checkout toolchain install", () => {
         join(extRoot, "package-lock.json"),
         join(dir, "package-lock.json"),
       );
-      const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+      // npm.cmd is a Windows batch file; spawnSync cannot execute it directly
+      // (EINVAL). Use `npm`, which Windows resolves via PATHEXT on all platforms.
+      const npm = "npm";
       const out = execFileSync(
         npm,
         [
@@ -45,7 +47,7 @@ describe("fresh-checkout toolchain install", () => {
           "--no-audit",
           "--no-fund",
         ],
-        { cwd: dir, encoding: "utf8", timeout: 60_000 },
+        { cwd: dir, encoding: "utf8", timeout: 60_000, shell: true },
       );
       expect(out).toMatch(/added \d+ packages/);
     } finally {

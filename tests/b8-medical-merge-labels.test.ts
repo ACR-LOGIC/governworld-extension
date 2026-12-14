@@ -26,7 +26,7 @@ import { isMedicalEntityType, type WorkerMessage } from "../src/shared/types.js"
 import { ALL_CATEGORIES } from "../src/shared/settings.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = (p: string) => readFileSync(join(extRoot, p), "utf8");
+const read = (p: string) => readFileSync(join(extRoot, p), "utf8").replace(/\r\n/g, "\n");
 
 describe("B8: medical findings are labelled by entity type, in every locale", () => {
   it("display label is never the MRN label for dictionary entity types", () => {

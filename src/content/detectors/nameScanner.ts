@@ -532,7 +532,6 @@ export function detectTieredBareNames(
       // The dictionary surname after an unknown first name must not be
       // lowercase: "Baseline clear" is prose (adjective), not a person.
       // "Zorvanna torres" lowercase-surname is a documented limit.
-      // eslint-disable-next-line security/detect-object-injection
       if (nameIdx.length >= 2 && tokens[nameIdx[1]].casing === "lower") return null;
       // eslint-disable-next-line security/detect-object-injection
       const hasDictSurname = nameIdx.slice(1).some((k) => isLastNameEntry(tokens[k].norm));

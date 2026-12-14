@@ -24,9 +24,10 @@ import { UI_TRANSLATIONS, t } from "../src/shared/i18n.js";
 import { normalizeRedactionOptions } from "../src/shared/messages.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const popupTs = readFileSync(join(root, "src/popup/popup.ts"), "utf8");
-const popupHtml = readFileSync(join(root, "src/popup/index.html"), "utf8");
-const workerTs = readFileSync(join(root, "src/service-worker/index.ts"), "utf8");
+const norm = (p: string) => readFileSync(join(root, p), "utf8").replace(/\r\n/g, "\n");
+const popupTs = norm("src/popup/popup.ts");
+const popupHtml = norm("src/popup/index.html");
+const workerTs = norm("src/service-worker/index.ts");
 const LOCALES = ["en", "es", "fr", "de", "ja", "pt", "zh"] as const;
 
 describe("Item 8.1 pinning / Always-On", () => {
