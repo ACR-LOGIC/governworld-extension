@@ -64,7 +64,7 @@ describe("V7 paired audit access", () => {
   });
 
   it("clearAuditLogIfAllowed clears log and checkpoint when unpaired", async () => {
-    const cleared = await clearAuditLogIfAllowed(auditAccessForPairingStatus("local_only"));
+    const cleared = await clearAuditLogIfAllowed(auditAccessForPairingStatus("local_only"), { confirmClearAudit: true });
     expect(cleared).toBe(true);
     expect(mockStorage[AUDIT_KEY]).toBeUndefined();
     expect(mockStorage[AUDIT_CHECKPOINT_KEY]).toBeUndefined();
@@ -79,7 +79,7 @@ describe("V7 paired audit access", () => {
     }
     const popup = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
     // Delete is re-checked against pairing at click time, not just disabled.
-    expect(popup).toContain("clearAuditLogIfAllowed(await currentAuditAccess())");
+    expect(popup).toContain("clearAuditLogIfAllowed(await currentAuditAccess(), { confirmClearAudit: true })");
     expect(popup).toContain("refreshAuditAccessControls");
     // Sending reuses the signed export; no automatic egress path is added.
     expect(popup).toContain('audit_send_admin_instruction');

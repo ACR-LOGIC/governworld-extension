@@ -232,6 +232,7 @@ export class GovernWorldApiClient {
           if (response.status >= 500 || response.status === 429) {
             lastError = error;
             if (attempt < maxAttempts - 1) {
+              // eslint-disable-next-line security/detect-object-injection -- numeric retry index into local array
               await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
               continue;
             }
@@ -258,6 +259,7 @@ export class GovernWorldApiClient {
         };
         // Retry network/timeout failures
         if (attempt < maxAttempts - 1) {
+          // eslint-disable-next-line security/detect-object-injection -- numeric retry index into local array
           await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
           continue;
         }

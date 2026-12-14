@@ -284,7 +284,7 @@ describe("UI/UX Redesign Static Layout & Hygiene Contracts", () => {
     expect(coverageBlock).toContain('switchSettingsPage("privacy")');
 
     // V7: clear goes through the pairing gate, which removes both keys.
-    expect(popupTs).toContain("clearAuditLogIfAllowed(await currentAuditAccess())");
+    expect(popupTs).toContain("clearAuditLogIfAllowed(await currentAuditAccess(), { confirmClearAudit: true })");
     expect(popupTs).not.toContain('"audit_log"');
     expect(popupTs).not.toContain("GovernWorld Medical Practice");
     expect(popupTs).not.toMatch(/\bwindow\.confirm\s*\(/);

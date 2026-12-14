@@ -145,7 +145,7 @@ async function load(): Promise<void> {
 }
 
 printBtn?.addEventListener("click", () => {
-  if (!manifest) return;
+  if (!manifest || printBtn.getAttribute("aria-disabled") === "true") return;
   // window.print() opens Chrome's own print dialog, where "Save as PDF" is one
   // of the destinations. It is the only print path available to an extension
   // without new permissions: chrome.printing is policy-gated for enterprises, and
@@ -155,7 +155,7 @@ printBtn?.addEventListener("click", () => {
 });
 
 pdfBtn?.addEventListener("click", () => {
-  if (!manifest) return;
+  if (!manifest || pdfBtn.getAttribute("aria-disabled") === "true") return;
   say("Use the print dialog and choose “Save as PDF” as the destination.");
   window.print();
 });
