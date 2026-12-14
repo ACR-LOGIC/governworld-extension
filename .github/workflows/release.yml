@@ -123,7 +123,8 @@ jobs:
             mv "$PWD/dist.crx" "$CRX_FILE"
             rm -f "$TMP_PEM"
           else
-            echo "::warning::CRX packing skipped — CRX_PRIVATE_KEY secret is not configured. No placeholder CRX generated."
+            echo "::error::CRX packing blocked — CRX_PRIVATE_KEY secret is not configured. Release will not include a signed CRX."
+            exit 1
           fi
 
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
