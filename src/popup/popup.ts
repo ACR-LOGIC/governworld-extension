@@ -8610,10 +8610,10 @@ export async function initPopup(): Promise<void> {
           delivered,
         });
       };
-      if ((message as any).outputBytesBase64 && (message as any).outputMimeType) {
+      if (message.outputBytesBase64 && message.outputMimeType) {
         try {
-          const b64 = (message as any).outputBytesBase64 as string;
-          const mime = (message as any).outputMimeType as string;
+          const b64 = message.outputBytesBase64;
+          const mime = message.outputMimeType;
           const binary = atob(b64);
           const bytes = new Uint8Array(binary.length);
           // eslint-disable-next-line security/detect-object-injection
