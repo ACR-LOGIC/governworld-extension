@@ -13,8 +13,9 @@ import type { LocationRule } from "./locationAwareWizard.js";
  *
  * Privacy invariants enforced here:
  *   - Raw example text is NEVER stored in a CustomPattern.
- *   - Contribution payloads strip identity and timestamp fields.
- *   - Community tokens live in chrome.storage.session (not at rest).
+ *   - Custom patterns are local-only unless the user expressly shares a rule
+ *     through the separate, workspace-authorized Share Rule gateway submission.
+ *   - Submission payloads strip identity and timestamp fields.
  */
 
 export type CustomPatternCategory = FindingCategory | "custom";

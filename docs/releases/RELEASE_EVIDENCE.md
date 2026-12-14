@@ -435,9 +435,11 @@ distributable.
    - Detection is not exhaustive. A determined format can evade it. Stated in the
      Terms, the privacy policy, and the in-app notice.
    - No independent third-party security assessment exists.
-   - Community rules are inert: both network paths refuse, and the pack verifier
-     is tree-shaken out of the shipped bundle, so the trust model carries no
-     runtime risk today.
+   - Community rules were inert at that sign-off: both network paths refused,
+     and the pack verifier was tree-shaken out of the shipped bundle.
+     Superseded 2026-12-12: community rule packs were removed entirely
+     (retrieval, feed origins, UI, handlers, and verifier deleted); see
+     `docs/community-trust-model.md`.
 3. ~~Commit approval → generate ZIP from that exact commit → record artifact
    SHA-256 here.~~ **Done** at `c273fd0`; ZIP + tar.gz + `release/SHA256SUMS`,
    both carrying an identical 28-file payload, both checksums re-verified
