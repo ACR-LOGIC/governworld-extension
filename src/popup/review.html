@@ -112,6 +112,7 @@
         <footer class="review__actions">
           <p class="review__status" id="action-status" role="status" aria-live="polite"></p>
           <button type="button" class="btn btn--ghost" id="close">Close</button>
+          <button type="button" class="btn btn--ghost" id="print" data-i18n="doc_print_btn">Print / Save as PDF…</button>
           <button type="button" class="btn btn--primary" id="redact" commandfor="confirm" command="show-modal">Redact &amp; download</button>
         </footer>
       </aside>
@@ -123,6 +124,15 @@
       <div class="review__row review__row--end">
         <button type="button" class="btn btn--ghost btn--sm" id="confirm-cancel" commandfor="confirm" command="close">Cancel</button>
         <button type="button" class="btn btn--primary btn--sm" id="confirm-go">I understand — download redacted</button>
+      </div>
+    </dialog>
+
+    <dialog id="print-verify-dialog" class="dialog" aria-modal="true" aria-labelledby="print-verify-title">
+      <h3 id="print-verify-title" data-i18n="dialog_verify_title">Please Verify Your Work</h3>
+      <p id="print-verify-desc" class="footnote" data-i18n="verify_desc_document">Review the redacted document before it is exported. Deterministic detection can miss sensitive information, and GovernWorld does not use AI to read documents. You remain responsible for the final check. To cover anything missed, cancel, add a manual black box, then export again.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn--ghost btn--sm" id="print-verify-dismiss" data-i18n="verify_cancel_export">Cancel export</button>
+        <button type="button" class="btn btn--primary btn--sm" id="print-verify-understood" data-i18n="dialog_verify_understood">I understand.</button>
       </div>
     </dialog>
 

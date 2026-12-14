@@ -15,6 +15,8 @@ import { resolveStagedCrypto } from "../shared/docSandbox.js";
 import { evaluateComplianceScore } from "../shared/complianceScore.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
+import { openDialogSafely, verifyDescKey } from "./uxBlockers.js";
+import { ensureDocSandboxReady } from "./docSandboxUi.js";
 import type { DocKind, DocPageMeta, Finding, FindingCategory, Rect, RedactionStyle, RedactionOptions } from "../shared/types.js";
 import { createFindingMenu } from "./findingMenu.js";
 import { documentScopeKeyForName } from "../shared/findingExceptions.js";
@@ -99,6 +101,10 @@ const dom = {
   actionStatus: el<HTMLParagraphElement>("action-status"),
   close: el<HTMLButtonElement>("close"),
   redact: el<HTMLButtonElement>("redact"),
+  print: el<HTMLButtonElement>("print"),
+  printVerifyDialog: el<HTMLDialogElement>("print-verify-dialog"),
+  printVerifyDismiss: el<HTMLButtonElement>("print-verify-dismiss"),
+  printVerifyUnderstood: el<HTMLButtonElement>("print-verify-understood"),
   confirm: el<HTMLDialogElement>("confirm"),
   confirmGo: el<HTMLButtonElement>("confirm-go"),
 };
@@ -690,7 +696,47 @@ function stepZoomIn(): void {
   setZoom(above ?? MAX_ZOOM);
 }
 
+function requestPrintVerification(): Promise<boolean> {
+  const dialog = dom.printVerifyDialog;
+  const dismiss = dom.printVerifyDismiss;
+  const understood = dom.printVerifyUnderstood;
+  const desc = document.getElementById("print-verify-desc");
+  if (!dialog || !dismiss || !understood) return Promise.resolve(false);
+  if (desc) desc.textContent = t(reviewLang, verifyDescKey("document"));
+  dismiss.textContent = t(reviewLang, "verify_cancel_export");
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (approved: boolean): void => {
+      if (settled) return;
+      settled = true;
+      dismiss.removeEventListener("click", onDismiss);
+      understood.removeEventListener("click", onUnderstood);
+      dialog.removeEventListener("cancel", onDismiss);
+      if (dialog.open) dialog.close();
+      resolve(approved);
+    };
+    const onDismiss = (): void => finish(false);
+    const onUnderstood = (): void => finish(true);
+    dismiss.addEventListener("click", onDismiss);
+    understood.addEventListener("click", onUnderstood);
+    dialog.addEventListener("cancel", onDismiss);
+    if (!openDialogSafely(dialog)) {
+      finish(false);
+    }
+  });
+}
+
 function wire(): void {
+  dom.print?.addEventListener("click", async () => {
+    if (!session) return;
+    if (!(await ensureDocSandboxReady(reviewLang))) return;
+    if (!(await requestPrintVerification())) return;
+    await chrome.runtime.sendMessage({
+      type: "POPUP_DOC_PRINT",
+      requestId: crypto.randomUUID(),
+      fileKey: session.fileKey,
+    });
+  });
   dom.zoomOut?.addEventListener("click", stepZoomOut);
   dom.zoomIn?.addEventListener("click", stepZoomIn);
   dom.zoomFit?.addEventListener("click", () => {
