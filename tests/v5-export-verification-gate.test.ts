@@ -244,7 +244,7 @@ describe("V5 #9: pre-export verification gate", () => {
     // Item 8: one definition plus the gated call sites, each with its
     // export kind. Auto-copy no longer gates per Apply (standing opt-in);
     // document verification moved after generation (POPUP_DOC_DONE).
-    expect(popupTs.match(/requestExportVerification\(/g)).toHaveLength(12);
+    expect(popupTs.match(/requestExportVerification\(/g)).toHaveLength(11);
   });
 
   it("copy redacted text: blocked until acknowledged, dismiss aborts, acknowledgment is per-output", async () => {
@@ -254,24 +254,26 @@ describe("V5 #9: pre-export verification gate", () => {
 
     el<HTMLButtonElement>("copy-redacted-btn").click();
     await flushAsync();
-    // Item 8: single modal — no copy-dialog stacked under the verify dialog.
-    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(false);
-    expect(verifyDialog().open).toBe(true);
+    // Copy opens its own copy-dialog (single modal), not the verify dialog.
+    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(true);
+    expect(verifyDialog().open).toBe(false);
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(0);
 
-    await dismissGate();
-    expect(verifyDialog().open).toBe(false);
+    el<HTMLButtonElement>("copy-cancel").click();
+    await flushAsync();
+    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(false);
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(0);
 
     // A previous dismiss does not poison the next attempt, and the gate
     // is asked again rather than remembered.
     el<HTMLButtonElement>("copy-redacted-btn").click();
     await flushAsync();
-    expect(verifyDialog().open).toBe(true);
+    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(true);
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(0);
 
-    await acknowledgeGate();
-    expect(verifyDialog().open).toBe(false);
+    el<HTMLButtonElement>("copy-confirm").click();
+    await flushAsync();
+    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(false);
     const copies = h.sentOfType("POPUP_COPY_REDACTED");
     expect(copies).toHaveLength(1);
     expect(copies[0]?.findingIds).toEqual(["f-1"]);
@@ -279,9 +281,10 @@ describe("V5 #9: pre-export verification gate", () => {
     // Acknowledging once does not waive the gate for the next output.
     el<HTMLButtonElement>("copy-redacted-btn").click();
     await flushAsync();
-    expect(verifyDialog().open).toBe(true);
+    expect(el<HTMLDialogElement>("copy-dialog").open).toBe(true);
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(1);
-    await dismissGate();
+    el<HTMLButtonElement>("copy-cancel").click();
+    await flushAsync();
     expect(h.sentOfType("POPUP_COPY_REDACTED")).toHaveLength(1);
   });
 

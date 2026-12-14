@@ -68,6 +68,8 @@ export interface PageInventory {
   closedShadowRootsBlocked?: number;
   sameOriginIframes: number;
   crossOriginIframes: number;
+  /** True when the DOM walk hit the node cap and stopped early. */
+  domScanTruncated?: boolean;
   images: {
     total: number;
     visible: number;
@@ -100,6 +102,10 @@ export interface DOMInventoryPassResult {
   shadowRoots: ShadowRoot[];
   durationMs: number;
 }
+
+// Maximum DOM nodes scanned in a single inventory pass before stopping.
+// Protects the main thread from pathological pages (tens of thousands of nodes).
+export const DOM_SCAN_NODE_CAP = 5_000;
 
 // ---------------------------------------------------------------------------
 // Visibility classification
@@ -235,6 +241,7 @@ export function runDOMInventoryPass(rootDoc: Document = document): DOMInventoryP
     closedShadowRootsBlocked: 0,
     sameOriginIframes: 0,
     crossOriginIframes: 0,
+    domScanTruncated: false,
     images: { total: 0, visible: 0, dataOrBlob: 0, cssBackgrounds: 0, inlineSvgs: 0 },
     canvases: 0,
     videos: { total: 0, withTracks: 0, visible: 0 },
@@ -285,9 +292,15 @@ export function runDOMInventoryPass(rootDoc: Document = document): DOMInventoryP
     const ownerDoc = root instanceof Document ? root : root.ownerDocument ?? document;
     const walker = ownerDoc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let node: Node | null = walker.currentNode;
+    let nodesScanned = 0;
 
     while (node) {
       if (node instanceof Element) {
+        nodesScanned += 1;
+        if (nodesScanned > DOM_SCAN_NODE_CAP) {
+          inv.domScanTruncated = true;
+          break;
+        }
         const el = node;
         const tag = el.tagName.toLowerCase();
         const visibility = computeElementVisibility(el);

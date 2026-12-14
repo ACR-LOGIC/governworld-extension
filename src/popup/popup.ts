@@ -1286,141 +1286,163 @@ export function renderFindings(findings: Finding[]): void {
     if (copyBtn) copyBtn.disabled = findings.length === 0 || selectedCount === 0;
   };
 
+  // Progressive rendering: build findings in batches and yield to the main
+  // thread between batches via requestAnimationFrame, so a page with hundreds
+  // of findings doesn't block the UI on a single synchronous DOM build.
+  const RENDER_BATCH = 50;
   let selected = 0;
   let selectable = 0;
-  const fragment = document.createDocumentFragment();
-  for (const finding of findings) {
-    const reportOnly = finding.source === "attr";
-    if (!reportOnly) selectable += 1;
-    if (finding.selected) selected += 1;
-    const item = el("li", "finding");
-    if (reportOnly) {
-      item.classList.add("finding--report-only");
-    } else {
-      item.classList.add("finding--interactive");
-      if (finding.selected) item.classList.add("finding--selected");
-    }
-    const categoryText = getDisplayCategoryLabel(currentLang, finding.category, finding.entityType);
-    item.dataset.searchText = `${categoryText} ${finding.category} ${finding.entityType ?? ""} ${finding.preview} ${finding.contextPreview ?? ""}`.toLowerCase();
+  let idx = 0;
+  list.replaceChildren();
 
-    let check: HTMLInputElement | null = null;
-    if (!reportOnly) {
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.className = "finding__check";
-      checkbox.value = finding.id;
-      checkbox.checked = finding.selected;
-      checkbox.setAttribute("aria-checked", finding.selected ? "true" : "false");
-      checkbox.setAttribute("aria-label", `Select ${getDisplayCategoryLabel(currentLang, finding.category, finding.entityType)} finding`);
-      checkbox.addEventListener("change", () => {
-        checkbox.setAttribute("aria-checked", checkbox.checked ? "true" : "false");
-        item.classList.toggle("finding--selected", checkbox.checked);
-        const checked = [...list.querySelectorAll("input[type='checkbox']:checked")].map(
-          (c) => (c as HTMLInputElement).value
+  function renderBatch(): void {
+    if (!list) return;
+    const fragment = document.createDocumentFragment();
+    const end = Math.min(idx + RENDER_BATCH, findings.length);
+    for (; idx < end; idx++) {
+      const finding = findings[idx];
+      const reportOnly = finding.source === "attr";
+      if (!reportOnly) selectable += 1;
+      if (finding.selected) selected += 1;
+      const item = el("li", "finding");
+      if (reportOnly) {
+        item.classList.add("finding--report-only");
+      } else {
+        item.classList.add("finding--interactive");
+        if (finding.selected) item.classList.add("finding--selected");
+      }
+      const categoryText = getDisplayCategoryLabel(currentLang, finding.category, finding.entityType);
+      item.dataset.searchText = `${categoryText} ${finding.category} ${finding.entityType ?? ""} ${finding.preview} ${finding.contextPreview ?? ""}`.toLowerCase();
+
+      let check: HTMLInputElement | null = null;
+      if (!reportOnly) {
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "finding__check";
+        checkbox.value = finding.id;
+        checkbox.checked = finding.selected;
+        checkbox.setAttribute("aria-checked", finding.selected ? "true" : "false");
+        checkbox.setAttribute("aria-label", `Select ${getDisplayCategoryLabel(currentLang, finding.category, finding.entityType)} finding`);
+        checkbox.addEventListener("change", () => {
+          checkbox.setAttribute("aria-checked", checkbox.checked ? "true" : "false");
+          item.classList.toggle("finding--selected", checkbox.checked);
+          const checked = [...list.querySelectorAll("input[type='checkbox']:checked")].map(
+            (c) => (c as HTMLInputElement).value
+          );
+          updateSelectionControls(checked.length);
+          void sendMessage({ type: "POPUP_APPLY_MASKS", requestId: requestId(), findingIds: checked });
+        });
+        item.addEventListener("click", (e) => {
+          if (e.target === checkbox) return;
+          checkbox.checked = !checkbox.checked;
+          checkbox.dispatchEvent(new Event("change"));
+        });
+        check = checkbox;
+      }
+
+      const main = el("div", "finding__main");
+      const head = el("div", "finding__head");
+      const category = el("div", "finding__category", categoryText);
+      head.append(category);
+      if (finding.entityType && finding.entityType !== finding.category) {
+        const entityBadge = el("span", "finding__badge-attr", finding.entityType.toUpperCase());
+        head.append(entityBadge);
+      }
+      if (reportOnly) {
+        const attrBadge = el(
+          "span",
+          "finding__badge-attr",
+          `Attribute${finding.attribute ? ` · ${finding.attribute}` : ""} — report only`
         );
-        updateSelectionControls(checked.length);
-        void sendMessage({ type: "POPUP_APPLY_MASKS", requestId: requestId(), findingIds: checked });
-      });
-      item.addEventListener("click", (e) => {
-        if (e.target === checkbox) return;
-        checkbox.checked = !checkbox.checked;
-        checkbox.dispatchEvent(new Event("change"));
-      });
-      check = checkbox;
-    }
+        head.append(attrBadge);
+      } else {
+        const severity = el("span", "finding__severity", confidenceLabel(finding.confidence));
+        severity.dataset.level = confidenceLabel(finding.confidence).toLowerCase();
+        head.append(severity);
+      }
+      // A3: every finding not hidden on the page is labelled left-visible
+      // with its reason — a name must never just stay readable unexplained.
+      const leftVisibleKey = leftVisibleLabelKey(finding);
+      if (leftVisibleKey) {
+        const visibleBadge = el("span", "finding__badge-attr", t(currentLang, leftVisibleKey));
+        visibleBadge.dataset.leftVisible = finding.leftVisibleReason ?? "deselected";
+        head.append(visibleBadge);
+      }
+      const preview = el("div", "finding__preview", finding.preview);
+      const meta = el("div", "finding__meta");
+      const confidence = el("span", "finding__confidence", `${Math.round(finding.confidence * 100)}% confidence`);
+      meta.append(confidence);
+      if (finding.contextPreview) {
+        const ctxSpan = el("span", "finding__confidence", `Context: ${finding.contextPreview}`);
+        meta.append(ctxSpan);
+      }
+      if (finding.category === "possible_name" && finding.parsedName) {
+        const detail = el("div", "finding__name-detail", nameDetailText(finding.parsedName));
+        meta.append(detail);
+      }
+      main.append(head, preview, meta);
 
-    const main = el("div", "finding__main");
-    const head = el("div", "finding__head");
-    const category = el("div", "finding__category", categoryText);
-    head.append(category);
-    if (finding.entityType && finding.entityType !== finding.category) {
-      const entityBadge = el("span", "finding__badge-attr", finding.entityType.toUpperCase());
-      head.append(entityBadge);
+      item.classList.add("finding--has-menu");
+      const menu = createFindingMenu({
+        lang: currentLang,
+        category: finding.category,
+        preview: finding.preview,
+        surface: "page",
+        scopeKey: pageScopeKeyForUrl(lastState?.pinnedTarget?.url ?? currentWebTabUrl),
+        getValue: () => fetchPageFindingValue(finding.id),
+        onStatus: setFindingMenuStatus,
+        onCreateProfile: openProfileCreation,
+        onRuleSaved: () => {
+          // The rule applies from the next scan/paste; this finding is no
+          // longer selected for masking and the exception is disclosed.
+          if (check?.checked) {
+            check.checked = false;
+            check.dispatchEvent(new Event("change"));
+          }
+          void renderExceptionRules();
+        },
+      });
+      if (check) item.append(check, main, menu);
+      else {
+        main.style.paddingLeft = "0";
+        item.append(main, menu);
+      }
+      fragment.appendChild(item);
     }
-    if (reportOnly) {
-      const attrBadge = el(
-        "span",
-        "finding__badge-attr",
-        `Attribute${finding.attribute ? ` · ${finding.attribute}` : ""} — report only`
-      );
-      head.append(attrBadge);
+    list.appendChild(fragment);
+
+    if (idx < findings.length) {
+      requestAnimationFrame(renderBatch);
     } else {
-      const severity = el("span", "finding__severity", confidenceLabel(finding.confidence));
-      severity.dataset.level = confidenceLabel(finding.confidence).toLowerCase();
-      head.append(severity);
+      finishRender();
     }
-    // A3: every finding not hidden on the page is labelled left-visible
-    // with its reason — a name must never just stay readable unexplained.
-    const leftVisibleKey = leftVisibleLabelKey(finding);
-    if (leftVisibleKey) {
-      const visibleBadge = el("span", "finding__badge-attr", t(currentLang, leftVisibleKey));
-      visibleBadge.dataset.leftVisible = finding.leftVisibleReason ?? "deselected";
-      head.append(visibleBadge);
-    }
-    const preview = el("div", "finding__preview", finding.preview);
-    const meta = el("div", "finding__meta");
-    const confidence = el("span", "finding__confidence", `${Math.round(finding.confidence * 100)}% confidence`);
-    meta.append(confidence);
-    if (finding.contextPreview) {
-      const ctxSpan = el("span", "finding__confidence", `Context: ${finding.contextPreview}`);
-      meta.append(ctxSpan);
-    }
-    if (finding.category === "possible_name" && finding.parsedName) {
-      const detail = el("div", "finding__name-detail", nameDetailText(finding.parsedName));
-      meta.append(detail);
-    }
-    main.append(head, preview, meta);
+  };
 
-    item.classList.add("finding--has-menu");
-    const menu = createFindingMenu({
-      lang: currentLang,
-      category: finding.category,
-      preview: finding.preview,
-      surface: "page",
-      scopeKey: pageScopeKeyForUrl(lastState?.pinnedTarget?.url ?? currentWebTabUrl),
-      getValue: () => fetchPageFindingValue(finding.id),
-      onStatus: setFindingMenuStatus,
-      onCreateProfile: openProfileCreation,
-      onRuleSaved: () => {
-        // The rule applies from the next scan/paste; this finding is no
-        // longer selected for masking and the exception is disclosed.
-        if (check?.checked) {
-          check.checked = false;
-          check.dispatchEvent(new Event("change"));
-        }
-        void renderExceptionRules();
-      },
-    });
-    if (check) item.append(check, main, menu);
-    else {
-      main.style.paddingLeft = "0";
-      item.append(main, menu);
+  const finishRender = (): void => {
+    if (filterBar) {
+      const showFilter = findings.length > 3;
+      filterBar.hidden = !showFilter;
+      if (!showFilter && filterInput) filterInput.value = "";
     }
-    fragment.appendChild(item);
-  }
-  list.replaceChildren(fragment);
+    if (filterInput && filterInput.value) {
+      applyFindingsFilter(filterInput.value);
+    }
 
-  if (filterBar) {
-    const showFilter = findings.length > 3;
-    filterBar.hidden = !showFilter;
-    if (!showFilter && filterInput) filterInput.value = "";
-  }
-  if (filterInput && filterInput.value) {
-    applyFindingsFilter(filterInput.value);
-  }
+    updateSelectionControls(selected);
+    const hasFindings = findings.length > 0;
+    const toggleAllBtn = document.getElementById("toggle-all-findings-btn") as HTMLButtonElement | null;
+    const exportFindingsBtn = document.getElementById("export-findings-btn") as HTMLButtonElement | null;
+    const undoMasksBtn = document.getElementById("undo-masks-btn") as HTMLButtonElement | null;
+    const removeMasksBtn = document.getElementById("remove-masks-btn") as HTMLButtonElement | null;
+    const exportMenu = document.getElementById("export-format-menu") as HTMLElement | null;
+    if (toggleAllBtn) toggleAllBtn.disabled = selectable === 0;
+    if (exportFindingsBtn) exportFindingsBtn.disabled = !hasFindings;
+    if (undoMasksBtn) undoMasksBtn.disabled = !hasFindings;
+    if (removeMasksBtn) removeMasksBtn.disabled = !hasFindings;
+    if (!hasFindings && exportMenu) exportMenu.hidden = true;
+  };
 
-  updateSelectionControls(selected);
-  const hasFindings = findings.length > 0;
-  const toggleAllBtn = document.getElementById("toggle-all-findings-btn") as HTMLButtonElement | null;
-  const exportFindingsBtn = document.getElementById("export-findings-btn") as HTMLButtonElement | null;
-  const undoMasksBtn = document.getElementById("undo-masks-btn") as HTMLButtonElement | null;
-  const removeMasksBtn = document.getElementById("remove-masks-btn") as HTMLButtonElement | null;
-  const exportMenu = document.getElementById("export-format-menu") as HTMLElement | null;
-  if (toggleAllBtn) toggleAllBtn.disabled = selectable === 0;
-  if (exportFindingsBtn) exportFindingsBtn.disabled = !hasFindings;
-  if (undoMasksBtn) undoMasksBtn.disabled = !hasFindings;
-  if (removeMasksBtn) removeMasksBtn.disabled = !hasFindings;
-  if (!hasFindings && exportMenu) exportMenu.hidden = true;
+  renderBatch();
 }
 
 /**
