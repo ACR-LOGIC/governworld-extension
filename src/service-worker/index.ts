@@ -3857,6 +3857,13 @@ if (chrome.storage?.onChanged) {
       }
     } else if (area === "managed") {
       void syncSiteProtection();
+    } else if (
+      area === "local" &&
+      (changes.checkoutGuardEnforcement || changes.parentalControlEnforcement)
+    ) {
+      // Enabling/disabling Checkout Guard or Parental Control changes
+      // whether the always-on registration is wanted.
+      void syncSiteProtection();
     }
   });
 }

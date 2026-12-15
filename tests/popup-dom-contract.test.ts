@@ -13,7 +13,8 @@ const read = (p: string) => readFileSync(join(extRoot, p), "utf8");
 
 const POPUP = read("src/popup/index.html");
 const SIDE = read("src/sidepanel/sidepanel.html");
-const TS = read("src/popup/popup.ts") + "\n" + read("src/popup/findingMenu.ts");
+const TS =
+  read("src/popup/popup.ts") + "\n" + read("src/popup/findingMenu.ts") + "\n" + read("src/popup/familyGuardUi.ts");
 const CSS = read("src/popup/popup.css");
 const SIDE_CSS = read("src/sidepanel/sidepanel.css");
 

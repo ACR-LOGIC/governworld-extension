@@ -14,6 +14,23 @@ there is no v0.6.0 GitHub release or tag, and the Chrome Web Store listing
 is still v0.5.1. Changes merged since v0.5.1 (Chrome Web Store listing
 live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
 
+- **Checkout Guard + Parental Control (Dec 15, 2026):** two buttons in
+  My Logic → Create Personal Logic → More Tools, next to Export/Import
+  Rules, each opening its own panel. Checkout Guard saves only each card's
+  first 4 + last 4 digits (never the full number; the panel explains why
+  both halves matter), encrypted at rest with the document-sandbox crypto
+  pattern, and blocks the pay/process step at checkouts using a saved card
+  until a code is entered — first save creates + confirms the code, opening
+  the panel asks for it, and every change + Save asks again. Disabling
+  never deletes saved digits; an optional toggle watches for the card
+  pattern on any site. Parental Control blocks only sites that label
+  themselves mature (standard rating labels) — no age setting, no content
+  classification of its own, and the panel states plainly that unlabeled
+  sites may not be blocked. Both are free, local-only, collect no data, and
+  need granted site access to cover pages uninvited (the panel says when
+  protection is not active yet). Block overlays offer return, code entry,
+  and code-confirmed "do not block this site again." Spanish UI complete
+  for both panels. No family/team sync in this build.
 - **Spanish OCR reads and redacts Spanish documents:** the bilingual OCR
   option is now Spanish-first (`spa+eng`, was `eng+spa`) — measured on a
   Spanish intake page, the old order dropped diacritics and Spanish-only
