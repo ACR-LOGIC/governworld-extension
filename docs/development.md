@@ -45,6 +45,17 @@ The codebase includes an extensive automated test suite covering all detection a
 
 ---
 
+## Troubleshooting Common Issues
+
+- **`npm ci` fails:** Ensure you are using Node.js 22.13+ and npm 10+. Check with `node --version` and `npm --version`. If using a version manager (nvm, fnm), run `nvm use` or `fnm use` to switch to the correct version.
+- **OCR asset missing error:** The build verifies that all `BUNDLED_OCR_LANGUAGES` traineddata files exist in `vendor/tessdata/`. If a language file is missing, add it or remove the language from `src/shared/ocrLanguages.ts`, then retry.
+- **TypeScript typecheck fails:** GovernWorld uses the TS6 compatibility alias (`@typescript/typescript6@6.0.2`), not the native TS7 compiler. `typescript-eslint` does not yet support TS 7. Do not point `typescript` at the native package until typescript-eslint states TS 7 support.
+- **Sidepanel drift check fails:** The sidepanel is generated from the popup sources. Run `npm run sync:sidepanel` to regenerate `src/sidepanel/sidepanel.html` and `src/sidepanel/sidepanel.css` from the popup, then re-run `npm run sync:sidepanel:check`.
+- **Version parity check fails:** `package.json` is the single source of truth for the version. Run `npm run sync:version` to synchronize `package-lock.json`, both manifests, `src/api/config.ts`, `src/popup/privacy.html`, and `README.md`, then re-run `npm run sync:version:check`.
+- **Tests fail in CI:** The suite uses `maxWorkers: 2`. On CPU-starved machines, timing-sensitive tests (benchmark gates G1-G9) may fail. Run tests individually with `npx vitest run <test-file>` to isolate flaky tests.
+
+---
+
 ## Security & Tamper Resistance
 
 - **Signed Audit Trail:** Every scan, mask application, document export, and policy change generates an ECDSA P-256 signed audit record stored locally. On a paired (MANAGE) install the audit log cannot be deleted locally; **Send audit log to administrator** downloads the signed export for you to attach to an email (nothing is sent automatically). Unpaired installs can delete it.

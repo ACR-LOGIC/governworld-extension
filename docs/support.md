@@ -19,7 +19,7 @@ If GovernWorld saves you time or protects your sensitive workflows, you can supp
   </a>
 </p>
 
-You can also contribute by submitting new regex/checksum patterns, opening issues, or contributing code as outlined in [CONTRIBUTING.md](CONTRIBUTING.md).
+You can also contribute by submitting new regex/checksum patterns, opening issues, or contributing code as outlined in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ---
 

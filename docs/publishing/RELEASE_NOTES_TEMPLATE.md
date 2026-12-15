@@ -25,4 +25,8 @@ Compare the result to the hash in the table — or to `SHA256SUMS.txt` attached 
 
 - <one line per merged PR since the last tag — real titles only, no invented entries>
 
+**Example:**
+- `fix(paste-guard): intercept programmatic fetch submissions on AI chat SPAs`
+- `feat(ocr): add spa+eng bilingual recognition for scanned documents`
+
 **Full Changelog:** <link to the tag comparison>

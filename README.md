@@ -70,6 +70,8 @@ npm test
 npm run build
 ```
 
+Run CI hard gates (`npm run gates:ci`, G1–G9) and browser verification (`npm run verify:browser`) before submitting changes.
+
 Builds: `npm run build` (Chromium `dist/`), `npm run build:firefox`, `npm run build:safari`. Full commands, testing, and security detail: [docs/development.md](docs/development.md).
 
 ## License
