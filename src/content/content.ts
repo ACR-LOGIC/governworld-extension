@@ -32,6 +32,7 @@ import { createManualRedaction } from "./manualRedaction.js";
 import type { OverlayController, OverlayRect } from "./overlay.js";
 import { coalesceMaskRects, maskUnitBounds } from "../shared/maskUnits.js";
 import { initPasteGuard } from "./pasteGuard.js";
+import { initFamilyGuard } from "./familyGuard.js";
 import { showToast } from "./toast.js";
 import { validateContentMessage } from "./messageValidation.js";
 import { DEFAULT_FINDINGS_CHUNK_BYTES, chunkFindingsByByteBudget } from "../shared/messageValidationCore.js";
@@ -90,6 +91,7 @@ if (g.__gwRedactionContentLoaded !== true) {
     window.innerHeight <= 1;
   if (!isTinyTrackingFrame) {
     initPasteGuard();
+    initFamilyGuard();
   }
 
   const DEFAULT_SESSION_TIMEOUT_MS = 15 * 60 * 1000;

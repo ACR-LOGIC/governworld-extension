@@ -12,6 +12,7 @@ import {
   docSandboxLockButtonVisible,
 } from "./docSandboxUi.js";
 import { docSandboxString } from "./docSandboxStrings.js";
+import { initFamilyGuardUi } from "./familyGuardUi.js";
 import { docStoreFile, docDeleteByPrefix, docGetStagedStats, getStagedFileKey, markDocumentStaged, clearStagedMarker } from "../shared/docDb.js";
 import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.js";
 import {
@@ -4124,6 +4125,7 @@ export async function initPopup(): Promise<void> {
   uiLanguage = settings.language;
   applyUiLanguage(settings.language);
   applyAccessibilitySettings(settings);
+  initFamilyGuardUi(() => currentLang);
   await refreshProtectionStatus();
   await refreshReviewTelemetry();
 

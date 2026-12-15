@@ -14,6 +14,10 @@ import {
   readGuardArmed,
 } from "../shared/guardArmedTabs.js";
 import { injectContentScriptAllFrames } from "./frameScanner.js";
+import {
+  CHECKOUT_GUARD_ENFORCEMENT_KEY,
+  PARENTAL_CONTROL_ENFORCEMENT_KEY,
+} from "../shared/familyGuardCore.js";
 
 /**
  * Always-on distribution, owned by the service worker.
@@ -70,6 +74,24 @@ async function isRegistered(): Promise<boolean> {
   }
 }
 
+/** True when Checkout Guard or Parental Control enforcement is enabled. */
+export async function familyGuardEnforcementEnabled(): Promise<boolean> {
+  try {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return false;
+    const raw = await chrome.storage.local.get([
+      CHECKOUT_GUARD_ENFORCEMENT_KEY,
+      PARENTAL_CONTROL_ENFORCEMENT_KEY,
+    ]);
+    // eslint-disable-next-line security/detect-object-injection -- constant storage keys
+    const checkout = raw[CHECKOUT_GUARD_ENFORCEMENT_KEY] as { enabled?: unknown } | undefined;
+    // eslint-disable-next-line security/detect-object-injection -- constant storage keys
+    const parental = raw[PARENTAL_CONTROL_ENFORCEMENT_KEY] as { enabled?: unknown } | undefined;
+    return checkout?.enabled === true || parental?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Reconcile the persisted registration with the resolved protection mode.
  * Safe to call on startup, settings change, managed-policy change, and
@@ -85,7 +107,15 @@ export async function syncSiteProtection(): Promise<void> {
     const effective = resolveEffectiveProtection(settings, policy);
     const s = scripting();
     if (!s) return;
-    if (shouldRegisterAlwaysOn(effective.mode, capability)) {
+    // Checkout Guard / Parental Control need the content script present on
+    // pages nobody invoked GovernWorld on, so an enabled guard is a second,
+    // independent reason to keep the same registration — still only with
+    // granted site access, never assumed.
+    const familyGuardEnabled = await familyGuardEnforcementEnabled();
+    const wantRegistration =
+      shouldRegisterAlwaysOn(effective.mode, capability) ||
+      (familyGuardEnabled && capability.canRegisterContentScripts && capability.siteAccessGranted);
+    if (wantRegistration) {
       // Already registered (the common case on every worker wake): registering
       // the same id again throws a duplicate-id error. The persisted
       // registration is what re-arms the guard on reload in always-on mode,

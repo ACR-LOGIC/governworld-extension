@@ -362,10 +362,126 @@
           <div class="overflow-menu__body">
             <button id="export-custom-rules-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="export_rules_btn">Export Rules</button>
             <button id="import-custom-rules-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="import_rules_btn">Import Rules</button>
+            <button id="checkout-guard-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="checkout_guard_btn">Checkout Guard</button>
+            <button id="parental-control-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="parental_control_btn">Parental Control</button>
           </div>
         </details>
         <input id="import-custom-rules-file" type="file" accept=".json,application/json" class="visually-hidden" aria-label="Import rules file" />
       </div>
+
+      <dialog id="checkout-guard-dialog" class="dialog dialog--large family-guard-dialog" aria-modal="true" aria-labelledby="checkout-guard-title">
+        <h3 id="checkout-guard-title" data-i18n="checkout_guard_title">Checkout Guard</h3>
+        <div id="cg-unlock-view" hidden>
+          <p class="footnote" data-i18n="family_guard_enter_code_open">Enter your code to open these settings.</p>
+          <div class="form-row">
+            <label for="cg-unlock-code" data-i18n="family_guard_code_label">Code</label>
+            <input id="cg-unlock-code" type="password" autocomplete="off" />
+          </div>
+          <p id="cg-unlock-error" class="footnote family-guard-error" role="alert" hidden></p>
+          <div class="dialog-actions">
+            <button id="cg-unlock-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+            <button id="cg-unlock-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_open_btn">Open</button>
+          </div>
+        </div>
+        <div id="cg-form-view" hidden>
+          <p class="footnote" data-i18n="checkout_guard_desc"></p>
+          <h4 data-i18n="checkout_guard_cards_label">Your cards — first 4 and last 4 digits only</h4>
+          <p class="footnote" data-i18n="checkout_guard_cards_why"></p>
+          <div id="cg-cards"></div>
+          <button id="cg-add-card-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="checkout_guard_add_card">+ Add another card</button>
+          <label class="toggle-row">
+            <input id="cg-enabled-toggle" type="checkbox" />
+            <span data-i18n="checkout_guard_enabled">Checkout Guard on</span>
+          </label>
+          <p class="footnote" data-i18n="checkout_guard_enabled_hint"></p>
+          <label class="toggle-row">
+            <input id="cg-watch-any-toggle" type="checkbox" />
+            <span data-i18n="checkout_guard_watch_any">Also watch for my card pattern on any site, not only at checkout</span>
+          </label>
+          <p class="footnote" data-i18n="checkout_guard_watch_any_hint"></p>
+          <h4 data-i18n="family_guard_whitelist_label">Sites that are not blocked</h4>
+          <p id="cg-whitelist-empty" class="footnote" data-i18n="family_guard_whitelist_empty"></p>
+          <ul id="cg-whitelist" class="findings-list"></ul>
+          <p class="footnote" data-i18n="checkout_guard_limits"></p>
+          <div id="cg-create-code-fields" hidden>
+            <div class="form-row">
+              <label for="cg-create-code" data-i18n="family_guard_create_code">Create a code</label>
+              <input id="cg-create-code" type="password" autocomplete="new-password" />
+            </div>
+            <div class="form-row">
+              <label for="cg-confirm-code" data-i18n="family_guard_confirm_code">Confirm code</label>
+              <input id="cg-confirm-code" type="password" autocomplete="new-password" />
+            </div>
+            <p class="footnote" data-i18n="family_guard_code_hint"></p>
+          </div>
+          <div id="cg-save-code-field" class="form-row" hidden>
+            <label for="cg-save-code" data-i18n="family_guard_save_code_label">Enter your code again to save</label>
+            <input id="cg-save-code" type="password" autocomplete="off" />
+          </div>
+          <p id="cg-error" class="footnote family-guard-error" role="alert" hidden></p>
+          <p id="cg-status" class="footnote" role="status" aria-live="polite" hidden></p>
+          <div id="cg-access-warning" hidden>
+            <p class="footnote" data-i18n="family_guard_site_access_needed"></p>
+            <button id="cg-grant-access-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_grant_access_btn">Grant site access</button>
+          </div>
+          <div class="dialog-actions">
+            <button id="cg-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+            <button id="cg-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_save_btn">Save</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="parental-control-dialog" class="dialog dialog--large family-guard-dialog" aria-modal="true" aria-labelledby="parental-control-title">
+        <h3 id="parental-control-title" data-i18n="parental_control_title">Parental Control</h3>
+        <div id="pc-unlock-view" hidden>
+          <p class="footnote" data-i18n="family_guard_enter_code_open">Enter your code to open these settings.</p>
+          <div class="form-row">
+            <label for="pc-unlock-code" data-i18n="family_guard_code_label">Code</label>
+            <input id="pc-unlock-code" type="password" autocomplete="off" />
+          </div>
+          <p id="pc-unlock-error" class="footnote family-guard-error" role="alert" hidden></p>
+          <div class="dialog-actions">
+            <button id="pc-unlock-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+            <button id="pc-unlock-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_open_btn">Open</button>
+          </div>
+        </div>
+        <div id="pc-form-view" hidden>
+          <p class="footnote" data-i18n="parental_control_desc"></p>
+          <label class="toggle-row">
+            <input id="pc-enabled-toggle" type="checkbox" />
+            <span data-i18n="parental_control_enabled">Parental Control on</span>
+          </label>
+          <p class="footnote" data-i18n="parental_control_enabled_hint"></p>
+          <h4 data-i18n="family_guard_whitelist_label">Sites that are not blocked</h4>
+          <p id="pc-whitelist-empty" class="footnote" data-i18n="family_guard_whitelist_empty"></p>
+          <ul id="pc-whitelist" class="findings-list"></ul>
+          <p class="footnote" data-i18n="parental_control_limits"></p>
+          <div id="pc-create-code-fields" hidden>
+            <div class="form-row">
+              <label for="pc-create-code" data-i18n="family_guard_create_code">Create a code</label>
+              <input id="pc-create-code" type="password" autocomplete="new-password" />
+            </div>
+            <div class="form-row">
+              <label for="pc-confirm-code" data-i18n="family_guard_confirm_code">Confirm code</label>
+              <input id="pc-confirm-code" type="password" autocomplete="new-password" />
+            </div>
+            <p class="footnote" data-i18n="family_guard_code_hint"></p>
+          </div>
+          <div id="pc-save-code-field" class="form-row" hidden>
+            <label for="pc-save-code" data-i18n="family_guard_save_code_label">Enter your code again to save</label>
+            <input id="pc-save-code" type="password" autocomplete="off" />
+          </div>
+          <p id="pc-error" class="footnote family-guard-error" role="alert" hidden></p>
+          <p id="pc-status" class="footnote" role="status" aria-live="polite" hidden></p>
+          <div id="pc-access-warning" hidden>
+            <p class="footnote" data-i18n="family_guard_site_access_needed"></p>
+            <button id="pc-grant-access-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_grant_access_btn">Grant site access</button>
+          </div>
+          <div class="dialog-actions">
+            <button id="pc-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+            <button id="pc-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_save_btn">Save</button>
+          </div>
+        </div>
+      </dialog>
       <div class="custom-patterns-section">
         <h3 data-i18n="my_custom_patterns">Personal Logic</h3>
         <p id="no-custom-patterns" class="footnote" data-i18n="no_custom_patterns">No personal logic yet. Create your first rule.</p>
