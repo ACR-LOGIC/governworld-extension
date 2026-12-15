@@ -1377,4 +1377,72 @@ describe("Paste Guard - Locked Vault Disclosure (Item 4)", () => {
 
     teardown();
   });
+
+  describe("Architectural limitations (documented, not bugs)", () => {
+    it("fetch/XHR prompt submission bypasses paste guard interception", () => {
+      // Content scripts cannot intercept page-initiated fetch() or XHR calls.
+      // An SPA that submits prompt data via fetch() on Enter will bypass the
+      // paste guard entirely. This is a documented MV3 architectural limitation;
+      // the guard covers UI events (paste, beforeinput, keydown, submit, click,
+      // drop, change, focus, blur) but not network-level submission.
+      const doc = createMockDocument();
+      const target = createMockElement("input", { type: "text" });
+      doc.body.appendChild(target);
+
+      const teardown = initPasteGuard(doc);
+
+      // Simulate a page that submits via fetch() when Enter is pressed:
+      // no paste event fires, so the guard never sees the SSN.
+      const preventDefault = vi.fn();
+      const keydownEvent = {
+        type: "keydown",
+        target,
+        key: "Enter",
+        preventDefault,
+        stopPropagation: vi.fn(),
+        stopImmediatePropagation: vi.fn(),
+      };
+      doc.dispatchEvent(keydownEvent);
+
+      // No paste guard dialog opens because no paste/beforeinput event occurred.
+      expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+      expect(preventDefault).not.toHaveBeenCalled();
+
+      teardown();
+    });
+
+    it("plain contenteditable without role=textbox is not intercepted for paste", () => {
+      // isPromptOrSendableInput only returns true for contenteditable elements
+      // that have role="textbox" or prompt-like aria-label/placeholder, or are
+      // inside a chat/prompt/composer element. A plain div[contenteditable]
+      // without these attributes is not intercepted.
+      const doc = createMockDocument();
+      const div = doc.createElement("div");
+      div.setAttribute("contenteditable", "true");
+      div.setAttribute("role", "group"); // not "textbox"
+      doc.body.appendChild(div);
+
+      const teardown = initPasteGuard(doc);
+
+      const preventDefault = vi.fn();
+      const pasteEvent = {
+        type: "paste",
+        target: div,
+        clipboardData: {
+          getData: (type: string) => (type === "text/plain" ? "Customer SSN is 219-09-9999." : ""),
+        },
+        preventDefault,
+        stopPropagation: vi.fn(),
+      };
+
+      div.dispatchEvent(pasteEvent);
+
+      // No paste guard dialog opens because the plain contenteditable is not
+      // recognized as a prompt/sendable input.
+      expect(doc.getElementById("__governworld-paste-guard-host")).toBeNull();
+      expect(preventDefault).not.toHaveBeenCalled();
+
+      teardown();
+    });
+  });
 });

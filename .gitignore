@@ -28,12 +28,6 @@ recordings/
 .playwright/
 test-results/
 
-# Local-only tests that read untracked internal docs (kept off GitHub; run
-# locally only, not part of CI on a fresh clone).
-tests/store-readiness.test.ts
-tests/claims-accuracy.test.ts
-tests/invocation-surfaces.test.ts
-
 # Environment and secrets
 .env
 .env.*

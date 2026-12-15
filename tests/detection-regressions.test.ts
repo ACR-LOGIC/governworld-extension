@@ -557,4 +557,77 @@ describe("Evasion resistance: normalization is wired into detection", () => {
     ).toEqual([]);
     expect(values("Patient name\nJane", "possible_name")).toEqual([]);
   });
+
+  describe("Detection baseline snapshot (regression guard)", () => {
+    // Baseline snapshot of expected detection results for key categories.
+    // Any change to detectors that reduces recall below these baselines will
+    // fail this test, preventing silent regressions in detection coverage.
+    const BASELINE: Record<FindingCategory, string[]> = {
+      payment_card: ["4111111111111111"],
+      ssn: ["219-09-9999"],
+      uk_nhs: ["943 476 5919"],
+      aadhaar: ["2222 3333 4444"],
+      pan_india: ["ABCDE1234F"],
+      australian_tfn: ["123456782"],
+      cpf: ["11144477735"],
+      npi: ["1234567893"],
+      dea: ["AB1234563"],
+      mbi: ["1EG4TE5MK73"],
+      secrets: ["sk-1234567890abcdef1234567890"],
+      email: ["test.user@example.test"],
+      phone: ["(555) 234-5678"],
+      dob: ["1984-03-14"],
+      medical_record_number: ["44219-A"],
+      member_id: ["M123456789"],
+      address: ["742 Evergreen Terrace, Springfield, IL 62704"],
+      custom: [],
+      possible_name: ["Jane Doe"],
+      canadian_sin: [],
+      ip_address: [],
+      username: [],
+      bank_account: [],
+      financial: [],
+    };
+
+    const snapshotText = [
+      "Patient Name: Jane Doe",
+      "DOB: 1984-03-14",
+      "SSN: 219-09-9999",
+      "SIN: 123 456 782",
+      "MRN: 44219-A",
+      "Phone: (555) 234-5678",
+      "Email: test.user@example.test",
+      "Card: 4111111111111111",
+      "NHS: 943 476 5919",
+      "Aadhaar: 2222 3333 4444",
+      "PAN: ABCDE1234F",
+      "TFN: 123456782",
+      "CPF: 11144477735",
+      "NPI: 1234567893",
+      "DEA: AB1234563",
+      "MBI: 1EG4TE5MK73",
+      "Key: sk-1234567890abcdef1234567890",
+      "Member ID: M123456789",
+      "Address: 742 Evergreen Terrace, Springfield, IL 62704",
+      "IP: 8.8.8.8",
+      "User: jdoe",
+      "Bank: 1234567890",
+      "SWIFT: CHASUS33",
+    ].join("\n");
+
+    it("baseline: all expected categories are detected in the snapshot text", () => {
+      for (const [category, expectedValues] of Object.entries(BASELINE)) {
+        const found = values(snapshotText, category as FindingCategory);
+        for (const expected of expectedValues) {
+          expect(found).toContain(expected);
+        }
+      }
+    });
+
+    it("baseline: no unexpected categories appear in clean text", () => {
+      const cleanText = "The clinic opens at nine in the morning and closes at five.";
+      const found = run(cleanText);
+      expect(found.length).toBe(0);
+    });
+  });
 });

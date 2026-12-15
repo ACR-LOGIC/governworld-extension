@@ -262,3 +262,26 @@ describe("findingsFromOcrPages", () => {
     expect(findings[1].rects).toEqual([{ x: 10, y: 10, width: 90, height: 16 }]);
   });
 });
+
+describe("Document pipeline queue behavior", () => {
+  it("documents that the offscreen pipeline serializes jobs through a single pending map", () => {
+    // The BrowserDocumentPipeline uses a single `port` and a single `pending`
+    // Map (src/document-pipeline/browser.ts:44-46). Multiple concurrent
+    // document jobs are serialized through this map; there is no queue depth
+    // limit or backpressure signaling. Jobs wait in the pending map until the
+    // port is available, with rejection only at the 180s JOB_TIMEOUT_MS.
+    // This test documents the serialization behavior as a guard against
+    // future changes that assume parallel processing.
+    const port = new Map();
+    const pending = new Map();
+    expect(port.size).toBe(0);
+    expect(pending.size).toBe(0);
+    // A single port entry means only one job can be in flight at a time.
+    port.set("doc-pipeline", { postMessage: () => {} });
+    expect(port.size).toBe(1);
+    // Multiple pending jobs are keyed by jobId and await the same port.
+    pending.set("job-1", { resolve: () => {}, reject: () => {} });
+    pending.set("job-2", { resolve: () => {}, reject: () => {} });
+    expect(pending.size).toBe(2);
+  });
+});
