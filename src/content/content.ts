@@ -163,6 +163,7 @@ if (g.__gwRedactionContentLoaded !== true) {
   // prevent a continuously-mutating page (e.g. live chat feed) from blocking
   // the main thread indefinitely. Resets on any successful rescan.
   let rescanConsecutiveFailures = 0;
+  let rescanBreakerNotified = false;
   const RESCAN_CIRCUIT_BREAKER_THRESHOLD = 5;
   let nextRescanSegId = 0;
   let nextRescanFindingSeq = 0;
@@ -207,6 +208,8 @@ if (g.__gwRedactionContentLoaded !== true) {
     // user covered by hand. They clear on reload/navigation/close, or
     // via Remove All.
     pendingMutationBatch = null;
+    rescanConsecutiveFailures = 0;
+    rescanBreakerNotified = false;
     nextRescanSegId = 0;
     nextRescanFindingSeq = 0;
     lastAttrChars = 0;
@@ -794,7 +797,10 @@ if (g.__gwRedactionContentLoaded !== true) {
         // "All frames scanned" lie over a frame that never finished.
         read: iframeResult.framesFullyRead,
       },
-      canonical.truncated
+      // The inventory walk hitting its node cap means frames/media/shadow
+      // roots past the cap were never catalogued: coverage is incomplete
+      // even when the text extraction itself was not truncated.
+      canonical.truncated || inventory?.domScanTruncated === true
     );
 
     canonical.coverage = setDynamicContentMonitored(canonical.coverage);
@@ -1172,7 +1178,10 @@ if (g.__gwRedactionContentLoaded !== true) {
           unresolvedRegions: remainingUnresolved,
           deferredMediaCount,
           visibleChars: combined.length,
-          truncated: effectiveTruncated,
+          // Inventory truncation alone must not read as full coverage:
+          // media/frames/shadow roots past the node cap were never
+          // catalogued, even when every text window was scanned.
+          truncated: effectiveTruncated || inventory.domScanTruncated === true,
           customPatternsPartiallyScanned,
         });
       } else if (effectiveTruncated) {
@@ -1192,10 +1201,13 @@ if (g.__gwRedactionContentLoaded !== true) {
         count: incompleteWindows.length,
         detail: incompleteWindows.map((w) => `Window ${w.windowIndex}: ${w.reason}`).join("; "),
       });
-    } else if (effectiveTruncated) {
+    } else if (effectiveTruncated || inventory?.domScanTruncated === true) {
       coverageWarnings.push({
         cause: "truncated",
         count: 1,
+        ...(inventory?.domScanTruncated === true && !effectiveTruncated
+          ? { detail: "Page inventory stopped at the DOM node cap; media, frames, or shadow roots past the cap were not catalogued." }
+          : {}),
       });
     }
     if ((inventory?.crossOriginIframes ?? 0) > 0) {
@@ -2428,6 +2440,7 @@ if (g.__gwRedactionContentLoaded !== true) {
         batch.mutatedTextNodes.length === 0
       ) {
         rescanConsecutiveFailures = 0;
+        rescanBreakerNotified = false;
         return;
       }
 
@@ -2533,8 +2546,38 @@ if (g.__gwRedactionContentLoaded !== true) {
       void emitScanResult(`rescan_${Date.now()}`);
 
       rescanConsecutiveFailures = 0;
+      rescanBreakerNotified = false;
     } catch {
       rescanConsecutiveFailures += 1;
+      if (
+        rescanConsecutiveFailures >= RESCAN_CIRCUIT_BREAKER_THRESHOLD &&
+        !rescanBreakerNotified
+      ) {
+        // The breaker must not stop silently: from here new page content is
+        // no longer checked, so say so once — toast on the page, coverage
+        // downgraded to partial with the reason named, result re-emitted so
+        // the popup/badge agree. A manual scan (session reset) re-arms it.
+        rescanBreakerNotified = true;
+        lastCoverageStatus = "PARTIALLY_SCANNED";
+        lastCoverageWarnings = [
+          ...(lastCoverageWarnings ?? []).filter(
+            (w) => !(w.cause === "incomplete_window" && (w.detail ?? "").includes("Mutation rescan stopped"))
+          ),
+          {
+            cause: "incomplete_window",
+            count: 1,
+            detail: `Mutation rescan stopped after ${RESCAN_CIRCUIT_BREAKER_THRESHOLD} consecutive failures; new page content is not being checked. Run Scan this page again.`,
+          },
+        ];
+        showToast({
+          title: "GovernWorld — Live checking stopped",
+          message:
+            "Automatic checking of new page content stopped after repeated failures. Run Scan this page again to re-check this page.",
+          level: "warning",
+          durationMs: 8000,
+        });
+        void emitScanResult(`rescan_breaker_${Date.now()}`);
+      }
     }
   }
 

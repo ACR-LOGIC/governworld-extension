@@ -2397,7 +2397,8 @@ function renderCoverage(state: PopupState): void {
             detail: w.detail || "",
           });
         } else if (w.cause === "truncated") {
-          li.textContent = t(currentLang, "coverage_warn_truncated");
+          li.textContent =
+            t(currentLang, "coverage_warn_truncated") + (w.detail ? ` ${w.detail}` : "");
         } else if (w.cause === "cross_origin_iframe") {
           li.textContent = t(currentLang, "coverage_warn_cross_origin_iframe", {
             count: String(w.count),
