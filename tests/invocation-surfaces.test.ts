@@ -25,7 +25,7 @@
 // The assertions below are deliberately narrow. They check the CONTRACT, not
 // the implementation, so a rewrite that keeps the contract passes.
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,6 +33,11 @@ import { isAuditAction, AUDIT_ACTIONS } from "../src/shared/audit.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => readFileSync(join(extRoot, p), "utf8");
+// CHROMEWEBSTORE.md is local-only store copy: deliberately untracked and
+// gitignored (see .gitignore), zipped into the store package at release
+// time, never pushed to GitHub. It does not need to be on GitHub. When
+// present locally it is checked; in CI only its assertion skips.
+const present = (files: string[]) => files.filter((file) => existsSync(join(extRoot, file)));
 
 const chromium = JSON.parse(read("manifest.json")) as {
   commands?: Record<string, { suggested_key?: Record<string, string>; description?: string }>;
@@ -211,7 +216,7 @@ describe("a context-menu action cannot fail silently", () => {
 
   it("does not claim to mask an element it never masks", () => {
     expect(WORKER).not.toContain("Mask selected text / element");
-    for (const doc of ["README.md", "docs/security/PERMISSIONS.md", "CHROMEWEBSTORE.md", "docs/publishing/STORE_DESCRIPTION.md"]) {
+    for (const doc of present(["README.md", "docs/security/PERMISSIONS.md", "CHROMEWEBSTORE.md", "docs/publishing/STORE_DESCRIPTION.md"])) {
       expect(read(doc), `${doc} still claims element masking`).not.toContain("Mask selected text / element");
     }
   });

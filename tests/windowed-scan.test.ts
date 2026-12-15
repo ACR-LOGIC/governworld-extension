@@ -140,7 +140,16 @@ describe("P6 / D4 — Chunked Windowed Full-Page Scanning", () => {
     expect(finalMsg.stats.totalFindings).toBe(300);
     expect(finalMsg.stats.windowsScanned).toBe(finalMsg.stats.windowsTotal);
     expect(finalMsg.stats.windowsTotal).toBeGreaterThanOrEqual(3);
-    expect(finalMsg.stats.coverageStatus).toBe("FULLY_SCANNED");
+    // Every text window scanned (truncated stays false), but the 5,000-node
+    // inventory cap means media/frames/shadow past the cap were never
+    // catalogued on this 10,000-node page: coverage is honestly partial,
+    // with the reason named, not FULLY_SCANNED.
+    expect(finalMsg.stats.coverageStatus).toBe("PARTIALLY_SCANNED");
+    expect(
+      finalMsg.stats.coverageWarnings?.some(
+        (w) => w.cause === "truncated" && (w.detail ?? "").includes("DOM node cap")
+      )
+    ).toBe(true);
 
     const delivered: Finding[] = [];
     for (const c of chunks) {
