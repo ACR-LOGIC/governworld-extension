@@ -58,6 +58,7 @@ repomix-output.xml
 repomix/output/
 .vercel
 .env*
+!.env.example
 supabase/
 
 # Internal agent / security docs — local only, never public.
