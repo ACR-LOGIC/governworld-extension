@@ -369,6 +369,27 @@
         <input id="import-custom-rules-file" type="file" accept=".json,application/json" class="visually-hidden" aria-label="Import rules file" />
       </div>
 
+      <dialog id="recovery-education-dialog" class="dialog dialog--large family-guard-dialog" aria-modal="true" aria-labelledby="recovery-education-title">
+        <h3 id="recovery-education-title" data-i18n="family_guard_recovery_title">Save your recovery key</h3>
+        <div class="recovery-education-body">
+          <p class="footnote" data-i18n="family_guard_recovery_body_line1">Before your code and recovery key are created, read this carefully. There is no “forgot password” reset and no one can recover this for you.</p>
+          <p class="footnote" data-i18n="family_guard_recovery_body_line2">Your settings are encrypted with AES-256-GCM. The encryption key is derived from your code — the code itself is never stored. The recovery key is the only backup. It is never stored by this extension or anywhere else.</p>
+          <p class="footnote" data-i18n="family_guard_recovery_body_line3">Without both your code and your recovery key, your settings stay locked forever. The only way out is removing and reinstalling the extension, which wipes your saved first4/last4 card digits and protection settings. No full card number is ever stored, so nothing about your cards is exposed — but your protection settings are gone.</p>
+          <p class="footnote recovery-education-warning" data-i18n="family_guard_recovery_body_line4">Save the recovery key in a secure, reliable place right after you see it — a password manager, a printed copy, or somewhere only you can reach. If you lose both the code and the recovery key, there is no recovery.</p>
+        </div>
+        <div class="form-row recovery-education-check">
+          <label class="check">
+            <input type="checkbox" id="recovery-education-agree" />
+            <span data-i18n="family_guard_recovery_agree">I understand: if I lose my code and recovery key, nothing can be recovered.</span>
+          </label>
+        </div>
+        <p id="recovery-education-error" class="footnote family-guard-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="recovery-education-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+          <button id="recovery-education-continue-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_recovery_continue">Continue</button>
+        </div>
+      </dialog>
+
       <dialog id="checkout-guard-dialog" class="dialog dialog--large family-guard-dialog" aria-modal="true" aria-labelledby="checkout-guard-title">
         <h3 id="checkout-guard-title" data-i18n="checkout_guard_title">Checkout Guard</h3>
         <div id="cg-unlock-view" hidden>
@@ -378,6 +399,36 @@
             <input id="cg-unlock-code" type="password" autocomplete="off" />
           </div>
           <p id="cg-unlock-error" class="footnote family-guard-error" role="alert" hidden></p>
+          <button id="cg-forgot-code-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_forgot_code">Forgot your code?</button>
+          <div id="cg-recovery-reset-view" hidden>
+            <p class="footnote" data-i18n="family_guard_recovery_desc">Enter your recovery key to reset your code.</p>
+            <div class="form-row">
+              <label for="cg-recovery-key" data-i18n="family_guard_recovery_key_label">Recovery key</label>
+              <input id="cg-recovery-key" type="text" autocomplete="off" />
+            </div>
+            <p id="cg-recovery-error" class="footnote family-guard-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button id="cg-recovery-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+              <button id="cg-recovery-verify-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_recovery_verify">Use recovery key</button>
+            </div>
+          </div>
+          <div id="cg-recovery-new-code-view" hidden>
+            <p class="footnote" data-i18n="family_guard_recovery_new_code_desc">Recovery key accepted. Set a new code.</p>
+            <div class="form-row">
+              <label for="cg-recovery-new-code" data-i18n="family_guard_create_code">Create a code</label>
+              <input id="cg-recovery-new-code" type="password" autocomplete="new-password" />
+            </div>
+            <div class="form-row">
+              <label for="cg-recovery-confirm-code" data-i18n="family_guard_confirm_code">Confirm code</label>
+              <input id="cg-recovery-confirm-code" type="password" autocomplete="new-password" />
+            </div>
+            <p class="footnote" data-i18n="family_guard_code_hint"></p>
+            <p id="cg-recovery-new-error" class="footnote family-guard-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button id="cg-recovery-back-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Back</button>
+              <button id="cg-recovery-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_save_btn">Save new code</button>
+            </div>
+          </div>
           <div class="dialog-actions">
             <button id="cg-unlock-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
             <button id="cg-unlock-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_open_btn">Open</button>
@@ -385,6 +436,14 @@
         </div>
         <div id="cg-form-view" hidden>
           <p class="footnote" data-i18n="checkout_guard_desc"></p>
+          <div id="cg-recovery-key-banner" class="recovery-key-banner" hidden>
+            <p class="footnote" data-i18n="family_guard_recovery_key_saved">Your recovery key — save it somewhere safe. It is the only way to reset your code if you forget it.</p>
+            <div class="form-row">
+              <label for="cg-recovery-key-display" data-i18n="family_guard_recovery_key_label">Recovery key</label>
+              <input id="cg-recovery-key-display" type="text" readonly />
+            </div>
+            <button id="cg-copy-recovery-key" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_copy_recovery_key">Copy recovery key</button>
+          </div>
           <h4 data-i18n="checkout_guard_cards_label">Your cards — first 4 and last 4 digits only</h4>
           <p class="footnote" data-i18n="checkout_guard_cards_why"></p>
           <div id="cg-cards"></div>
@@ -418,6 +477,30 @@
             <label for="cg-save-code" data-i18n="family_guard_save_code_label">Enter your code again to save</label>
             <input id="cg-save-code" type="password" autocomplete="off" />
           </div>
+          <div id="cg-change-code-trigger" hidden>
+            <button id="cg-change-code-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_change_code">Change code</button>
+          </div>
+          <div id="cg-change-code-view" hidden>
+            <p class="footnote" data-i18n="family_guard_change_code_desc">Enter your current code, then a new code.</p>
+            <div class="form-row">
+              <label for="cg-change-current-code" data-i18n="family_guard_code_label">Current code</label>
+              <input id="cg-change-current-code" type="password" autocomplete="off" />
+            </div>
+            <div class="form-row">
+              <label for="cg-change-new-code" data-i18n="family_guard_create_code">New code</label>
+              <input id="cg-change-new-code" type="password" autocomplete="new-password" />
+            </div>
+            <div class="form-row">
+              <label for="cg-change-confirm-code" data-i18n="family_guard_confirm_code">Confirm new code</label>
+              <input id="cg-change-confirm-code" type="password" autocomplete="new-password" />
+            </div>
+            <p class="footnote" data-i18n="family_guard_code_hint"></p>
+            <p id="cg-change-code-error" class="footnote family-guard-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button id="cg-change-code-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+              <button id="cg-change-code-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_save_btn">Save new code</button>
+            </div>
+          </div>
           <p id="cg-error" class="footnote family-guard-error" role="alert" hidden></p>
           <p id="cg-status" class="footnote" role="status" aria-live="polite" hidden></p>
           <div id="cg-access-warning" hidden>
@@ -439,6 +522,36 @@
             <input id="pc-unlock-code" type="password" autocomplete="off" />
           </div>
           <p id="pc-unlock-error" class="footnote family-guard-error" role="alert" hidden></p>
+          <button id="pc-forgot-code-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_forgot_code">Forgot your code?</button>
+          <div id="pc-recovery-reset-view" hidden>
+            <p class="footnote" data-i18n="family_guard_recovery_desc">Enter your recovery key to reset your code.</p>
+            <div class="form-row">
+              <label for="pc-recovery-key" data-i18n="family_guard_recovery_key_label">Recovery key</label>
+              <input id="pc-recovery-key" type="text" autocomplete="off" />
+            </div>
+            <p id="pc-recovery-error" class="footnote family-guard-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button id="pc-recovery-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+              <button id="pc-recovery-verify-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_recovery_verify">Use recovery key</button>
+            </div>
+          </div>
+          <div id="pc-recovery-new-code-view" hidden>
+            <p class="footnote" data-i18n="family_guard_recovery_new_code_desc">Recovery key accepted. Set a new code.</p>
+            <div class="form-row">
+              <label for="pc-recovery-new-code" data-i18n="family_guard_create_code">Create a code</label>
+              <input id="pc-recovery-new-code" type="password" autocomplete="new-password" />
+            </div>
+            <div class="form-row">
+              <label for="pc-recovery-confirm-code" data-i18n="family_guard_confirm_code">Confirm code</label>
+              <input id="pc-recovery-confirm-code" type="password" autocomplete="new-password" />
+            </div>
+            <p class="footnote" data-i18n="family_guard_code_hint"></p>
+            <p id="pc-recovery-new-error" class="footnote family-guard-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button id="pc-recovery-back-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Back</button>
+              <button id="pc-recovery-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_save_btn">Save new code</button>
+            </div>
+          </div>
           <div class="dialog-actions">
             <button id="pc-unlock-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
             <button id="pc-unlock-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_open_btn">Open</button>
@@ -446,6 +559,14 @@
         </div>
         <div id="pc-form-view" hidden>
           <p class="footnote" data-i18n="parental_control_desc"></p>
+          <div id="pc-recovery-key-banner" class="recovery-key-banner" hidden>
+            <p class="footnote" data-i18n="family_guard_recovery_key_saved">Your recovery key — save it somewhere safe. It is the only way to reset your code if you forget it.</p>
+            <div class="form-row">
+              <label for="pc-recovery-key-display" data-i18n="family_guard_recovery_key_label">Recovery key</label>
+              <input id="pc-recovery-key-display" type="text" readonly />
+            </div>
+            <button id="pc-copy-recovery-key" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_copy_recovery_key">Copy recovery key</button>
+          </div>
           <label class="toggle-row">
             <input id="pc-enabled-toggle" type="checkbox" />
             <span data-i18n="parental_control_enabled">Parental Control on</span>
@@ -469,6 +590,30 @@
           <div id="pc-save-code-field" class="form-row" hidden>
             <label for="pc-save-code" data-i18n="family_guard_save_code_label">Enter your code again to save</label>
             <input id="pc-save-code" type="password" autocomplete="off" />
+          </div>
+          <div id="pc-change-code-trigger" hidden>
+            <button id="pc-change-code-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_change_code">Change code</button>
+          </div>
+          <div id="pc-change-code-view" hidden>
+            <p class="footnote" data-i18n="family_guard_change_code_desc">Enter your current code, then a new code.</p>
+            <div class="form-row">
+              <label for="pc-change-current-code" data-i18n="family_guard_code_label">Current code</label>
+              <input id="pc-change-current-code" type="password" autocomplete="off" />
+            </div>
+            <div class="form-row">
+              <label for="pc-change-new-code" data-i18n="family_guard_create_code">New code</label>
+              <input id="pc-change-new-code" type="password" autocomplete="new-password" />
+            </div>
+            <div class="form-row">
+              <label for="pc-change-confirm-code" data-i18n="family_guard_confirm_code">Confirm new code</label>
+              <input id="pc-change-confirm-code" type="password" autocomplete="new-password" />
+            </div>
+            <p class="footnote" data-i18n="family_guard_code_hint"></p>
+            <p id="pc-change-code-error" class="footnote family-guard-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button id="pc-change-code-cancel-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="family_guard_cancel_btn">Cancel</button>
+              <button id="pc-change-code-save-btn" class="btn btn--primary btn--sm" type="button" data-i18n="family_guard_save_btn">Save new code</button>
+            </div>
           </div>
           <p id="pc-error" class="footnote family-guard-error" role="alert" hidden></p>
           <p id="pc-status" class="footnote" role="status" aria-live="polite" hidden></p>

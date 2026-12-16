@@ -147,6 +147,10 @@ function createPanel<T extends { enabled: boolean; whitelist: string[] }>(input:
   const storage = chromeStorage();
   let configured = false;
   let whitelist: string[] = [];
+  /** Recovery key held in memory during a reset flow, cleared after use or cancel. */
+  let recoveryKeyForReset: string | null = null;
+  /** Change-code flow: the current code verified before switching to a new one. */
+  let changeCodeCurrent: string | null = null;
 
   const renderWhitelist = (): void => {
     els.whitelistList.replaceChildren();
@@ -178,6 +182,8 @@ function createPanel<T extends { enabled: boolean; whitelist: string[] }>(input:
     renderWhitelist();
     els.createFields.hidden = configured;
     els.saveCodeField.hidden = !configured;
+    const changeTrigger = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-trigger`);
+    if (changeTrigger) changeTrigger.hidden = !configured;
     els.unlockView.hidden = true;
     els.formView.hidden = false;
     showError(els.error, null);
@@ -217,6 +223,51 @@ function createPanel<T extends { enabled: boolean; whitelist: string[] }>(input:
     await showForm(result.config);
   };
 
+  /**
+   * Show the pre-setup recovery-key education modal. Resolves true when the
+   * user checks "I understand" and clicks Continue; false on cancel.
+   */
+  const showRecoveryEducation = (): Promise<boolean> =>
+    new Promise((resolve) => {
+      const dialog = els.dialog.querySelector<HTMLDialogElement>("#recovery-education-dialog");
+      const agree = els.dialog.querySelector<HTMLInputElement>("#recovery-education-agree");
+      const continueBtn = els.dialog.querySelector<HTMLButtonElement>("#recovery-education-continue-btn");
+      const cancelBtn = els.dialog.querySelector<HTMLButtonElement>("#recovery-education-cancel-btn");
+      const errorEl = els.dialog.querySelector<HTMLElement>("#recovery-education-error");
+      if (!dialog || !agree || !continueBtn || !cancelBtn || !errorEl) {
+        resolve(false);
+        return;
+      }
+      showError(errorEl, null);
+      agree.checked = false;
+      continueBtn.disabled = true;
+      const cleanup = (): void => {
+        dialog.close();
+        continueBtn.removeEventListener("click", onContinue);
+        cancelBtn.removeEventListener("click", onCancel);
+        agree.removeEventListener("change", onAgreeChange);
+      };
+      const onAgreeChange = (): void => {
+        continueBtn.disabled = !agree.checked;
+      };
+      const onContinue = (): void => {
+        if (!agree.checked) {
+          showError(errorEl, t(input.getLang(), "family_guard_recovery_agree_required"));
+          return;
+        }
+        cleanup();
+        resolve(true);
+      };
+      const onCancel = (): void => {
+        cleanup();
+        resolve(false);
+      };
+      continueBtn.addEventListener("click", onContinue);
+      cancelBtn.addEventListener("click", onCancel);
+      agree.addEventListener("change", onAgreeChange);
+      if (typeof dialog.showModal === "function") dialog.showModal();
+    });
+
   const save = async (): Promise<void> => {
     showError(els.error, null);
     showStatus(els.status, null);
@@ -236,10 +287,25 @@ function createPanel<T extends { enabled: boolean; whitelist: string[] }>(input:
         showError(els.error, t(input.getLang(), "family_guard_code_mismatch"));
         return;
       }
-      await input.vault.setup(code, read.config);
+      // Before creating the vault and showing the recovery key, make sure the
+      // user understands there is no password-reset path — by design.
+      const agreed = await showRecoveryEducation();
+      if (!agreed) return;
+      const { recoveryKey } = await input.vault.setup(code, read.config);
       configured = true;
       els.createFields.hidden = true;
       els.saveCodeField.hidden = false;
+      const changeTrigger = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-trigger`);
+      if (changeTrigger) changeTrigger.hidden = false;
+      // Show the recovery key once — it is the only way to reset a forgotten code.
+      const banner = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-key-banner`);
+      const display = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-recovery-key-display`);
+      if (banner && display) {
+        display.value = recoveryKey;
+        banner.hidden = false;
+        display.focus();
+        display.select();
+      }
     } else {
       code = els.saveCode.value;
       const result = await input.vault.save(code, read.config);
@@ -288,6 +354,176 @@ function createPanel<T extends { enabled: boolean; whitelist: string[] }>(input:
       );
       if (granted) els.accessWarning.hidden = true;
     })();
+  });
+
+  // Copy the displayed recovery key to the clipboard (shown once after setup).
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-copy-recovery-key`)?.addEventListener("click", async () => {
+    const display = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-recovery-key-display`);
+    if (!display) return;
+    try {
+      await navigator.clipboard.writeText(display.value);
+      showStatus(els.status, t(input.getLang(), "family_guard_recovery_key_copied"));
+    } catch {
+      showStatus(els.status, t(input.getLang(), "family_guard_recovery_key_copy_failed"));
+    }
+  });
+
+  // Forgot code? -> show recovery-key reset view.
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-forgot-code-btn`)?.addEventListener("click", () => {
+    els.unlockView.hidden = true;
+    showError(els.error, null);
+    const resetView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-reset-view`);
+    if (resetView) resetView.hidden = false;
+    const recoveryKeyInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-recovery-key`);
+    recoveryKeyInput?.focus();
+  });
+
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-cancel-btn`)?.addEventListener("click", () => {
+    const resetView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-reset-view`);
+    if (resetView) resetView.hidden = true;
+    els.unlockView.hidden = false;
+    recoveryKeyForReset = null;
+  });
+
+  // Verify the recovery key, then offer to set a new code.
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-verify-btn`)?.addEventListener("click", async () => {
+    const recoveryKeyInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-recovery-key`);
+    const errorEl = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-error`);
+    if (!recoveryKeyInput || !errorEl) return;
+    showError(errorEl, null);
+    const result = await input.vault.unlockWithRecovery(recoveryKeyInput.value);
+    if (!result.ok) {
+      showError(
+        errorEl,
+        t(input.getLang(), result.reason === "locked-out" ? "family_guard_locked_out" : "family_guard_wrong_code"),
+      );
+      recoveryKeyInput.value = "";
+      recoveryKeyInput.focus();
+      return;
+    }
+    recoveryKeyForReset = recoveryKeyInput.value;
+    const resetView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-reset-view`);
+    const newCodeView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-new-code-view`);
+    if (resetView) resetView.hidden = true;
+    if (newCodeView) newCodeView.hidden = false;
+    const newCodeInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-recovery-new-code`);
+    newCodeInput?.focus();
+  });
+
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-back-btn`)?.addEventListener("click", () => {
+    const newCodeView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-new-code-view`);
+    if (newCodeView) newCodeView.hidden = true;
+    const resetView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-reset-view`);
+    if (resetView) resetView.hidden = false;
+  });
+
+  // Save the new code after a successful recovery-key verification.
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-save-btn`)?.addEventListener("click", async () => {
+    const newCodeInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-recovery-new-code`);
+    const confirmInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-recovery-confirm-code`);
+    const errorEl = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-new-error`);
+    if (!newCodeInput || !confirmInput || !errorEl || !recoveryKeyForReset) return;
+    showError(errorEl, null);
+    if (!isAcceptableCode(newCodeInput.value)) {
+      showError(errorEl, t(input.getLang(), "family_guard_code_too_short"));
+      return;
+    }
+    if (newCodeInput.value !== confirmInput.value) {
+      showError(errorEl, t(input.getLang(), "family_guard_code_mismatch"));
+      return;
+    }
+    const result = await input.vault.recoverAndReset(recoveryKeyForReset, newCodeInput.value);
+    if (!result.ok) {
+      showError(
+        errorEl,
+        t(input.getLang(), result.reason === "locked-out" ? "family_guard_locked_out" : "family_guard_wrong_code"),
+      );
+      return;
+    }
+    // Re-write the enforcement record so the block overlay accepts the new code.
+    await input.writeEnforcement(storage, newCodeInput.value, result.config);
+    recoveryKeyForReset = null;
+    newCodeInput.value = "";
+    confirmInput.value = "";
+    const newCodeView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-recovery-new-code-view`);
+    if (newCodeView) newCodeView.hidden = true;
+    els.unlockView.hidden = false;
+    showStatus(els.status, t(input.getLang(), "family_guard_saved"));
+  });
+
+  // Change code: show the change-code view.
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-btn`)?.addEventListener("click", () => {
+    const formView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-form-view`);
+    const changeView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-view`);
+    if (formView) formView.hidden = true;
+    if (changeView) changeView.hidden = false;
+    const currentInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-change-current-code`);
+    currentInput?.focus();
+  });
+
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-cancel-btn`)?.addEventListener("click", () => {
+    const formView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-form-view`);
+    const changeView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-view`);
+    if (changeView) changeView.hidden = true;
+    if (formView) formView.hidden = false;
+    const currentInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-change-current-code`);
+    const newInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-change-new-code`);
+    const confirmInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-change-confirm-code`);
+    const errorEl = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-error`);
+    if (currentInput) currentInput.value = "";
+    if (newInput) newInput.value = "";
+    if (confirmInput) confirmInput.value = "";
+    if (errorEl) showError(errorEl, null);
+    changeCodeCurrent = null;
+  });
+
+  // Save the new code after verifying the current one.
+  els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-save-btn`)?.addEventListener("click", async () => {
+    const currentInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-change-current-code`);
+    const newInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-change-new-code`);
+    const confirmInput = els.dialog.querySelector<HTMLInputElement>(`#${input.prefix}-change-confirm-code`);
+    const errorEl = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-error`);
+    if (!currentInput || !newInput || !confirmInput || !errorEl) return;
+    showError(errorEl, null);
+    if (!isAcceptableCode(newInput.value)) {
+      showError(errorEl, t(input.getLang(), "family_guard_code_too_short"));
+      return;
+    }
+    if (newInput.value !== confirmInput.value) {
+      showError(errorEl, t(input.getLang(), "family_guard_code_mismatch"));
+      return;
+    }
+    // Verify the current code first.
+    const unlockResult = await input.vault.unlock(currentInput.value);
+    if (!unlockResult.ok) {
+      showError(
+        errorEl,
+        t(input.getLang(), unlockResult.reason === "locked-out" ? "family_guard_locked_out" : "family_guard_wrong_code"),
+      );
+      currentInput.value = "";
+      currentInput.focus();
+      return;
+    }
+    // Re-wrap the vault key under the new code.
+    const result = await input.vault.changeCode(currentInput.value, newInput.value);
+    if (!result.ok) {
+      showError(
+        errorEl,
+        t(input.getLang(), result.reason === "locked-out" ? "family_guard_locked_out" : "family_guard_wrong_code"),
+      );
+      return;
+    }
+    // Re-write the enforcement record so the block overlay accepts the new code.
+    await input.writeEnforcement(storage, newInput.value, result.config);
+    changeCodeCurrent = null;
+    currentInput.value = "";
+    newInput.value = "";
+    confirmInput.value = "";
+    const changeView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-change-code-view`);
+    const formView = els.dialog.querySelector<HTMLElement>(`#${input.prefix}-form-view`);
+    if (changeView) changeView.hidden = true;
+    if (formView) formView.hidden = false;
+    showStatus(els.status, t(input.getLang(), "family_guard_saved"));
   });
 
   return { open };

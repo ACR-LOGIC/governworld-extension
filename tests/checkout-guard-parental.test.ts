@@ -3,6 +3,7 @@
 // settings vault, code flow, and enforcement records.
 import { describe, expect, it } from "vitest";
 import {
+  CHECKOUT_GUARD_VAULT_KEY,
   countCheckoutSignals,
   detectMatureLabel,
   evaluateAnySiteWatch,
@@ -268,5 +269,133 @@ describe("settings vault and code flow", () => {
     const parental = await writeParentalEnforcement(storage, "parent-code-9", { enabled: true, whitelist: [] }, 1000);
     expect(JSON.stringify(parental)).not.toContain("parent-code-9");
     expect(await verifyCode("parent-code-9", parental.verifier)).toBe(true);
+  });
+
+  describe("recovery key — local-only password reset", () => {
+    it("setup returns a recovery key that is never stored plaintext", async () => {
+      const backing = new Map<string, unknown>();
+      const vault = checkoutVault(memoryStorage(backing), FAST);
+      const { recoveryKey } = await vault.setup("setup-code-12345678", {
+        enabled: true,
+        watchAnySite: false,
+        cards: [{ first4: "4111", last4: "4242" }],
+        whitelist: [],
+      });
+      expect(typeof recoveryKey).toBe("string");
+      expect(recoveryKey.length).toBeGreaterThan(0);
+      const stored = JSON.stringify([...backing.values()]);
+      expect(stored).not.toContain(recoveryKey);
+      expect(stored).not.toContain("4111");
+      expect(stored).not.toContain("4242");
+      expect(stored).not.toContain("setup-code-12345678");
+    });
+
+    it("unlockWithRecovery accepts the saved recovery key and rejects a wrong one", async () => {
+      const backing = new Map<string, unknown>();
+      const vault = checkoutVault(memoryStorage(backing), FAST);
+      const { recoveryKey } = await vault.setup("setup-code-12345678", {
+        enabled: true,
+        watchAnySite: false,
+        cards: [{ first4: "4111", last4: "4242" }],
+        whitelist: [],
+      });
+
+      const ok = await vault.unlockWithRecovery(recoveryKey);
+      expect(ok.ok).toBe(true);
+      if (ok.ok) expect(ok.config.cards).toEqual([{ first4: "4111", last4: "4242" }]);
+
+      const wrong = await vault.unlockWithRecovery("not-the-recovery-key");
+      expect(wrong.ok).toBe(false);
+    });
+
+    it("recoverAndReset resets the code using the recovery key", async () => {
+      const backing = new Map<string, unknown>();
+      const vault = checkoutVault(memoryStorage(backing), FAST);
+      const { recoveryKey } = await vault.setup("old-code-12345678", {
+        enabled: true,
+        watchAnySite: false,
+        cards: [{ first4: "4111", last4: "4242" }],
+        whitelist: ["shop.example.com"],
+      });
+
+      // Old code no longer works (simulate forgetting it).
+      expect((await vault.unlock("old-code-12345678")).ok).toBe(true);
+
+      // Reset using the recovery key.
+      const reset = await vault.recoverAndReset(recoveryKey, "new-code-87654321");
+      expect(reset.ok).toBe(true);
+      if (reset.ok) {
+        expect(reset.config.cards).toEqual([{ first4: "4111", last4: "4242" }]);
+        expect(reset.config.whitelist).toEqual(["shop.example.com"]);
+      }
+
+      // New code works; old code does not.
+      expect((await vault.unlock("new-code-87654321")).ok).toBe(true);
+      expect((await vault.unlock("old-code-12345678")).ok).toBe(false);
+
+      // Recovery key is still valid for future resets.
+      const again = await vault.unlockWithRecovery(recoveryKey);
+      expect(again.ok).toBe(true);
+    });
+
+    it("recoverAndReset fails when no recovery key was created at setup", async () => {
+      const backing = new Map<string, unknown>();
+      // Simulate an older vault record without recoveryWrap by inserting directly.
+      const storage = memoryStorage(backing);
+      const vault = checkoutVault(storage, FAST);
+      await vault.setup("legacy-code-12345678", {
+        enabled: true,
+        watchAnySite: false,
+        cards: [{ first4: "4111", last4: "4242" }],
+        whitelist: [],
+      });
+
+      // The vault now has a recovery key (created by setup above). To test the
+      // no-recovery-key path, we strip recoveryWrap from the stored record.
+      const raw = (await storage.get(CHECKOUT_GUARD_VAULT_KEY)) as Record<string, unknown>;
+      const withoutRecovery = { ...raw, recoveryWrap: undefined };
+      await storage.set(CHECKOUT_GUARD_VAULT_KEY, withoutRecovery);
+
+      const result = await vault.recoverAndReset("any-recovery-key", "new-code-87654321");
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe("not-configured");
+    });
+
+    it("changeCode verifies the current code before switching", async () => {
+      const backing = new Map<string, unknown>();
+      const vault = checkoutVault(memoryStorage(backing), FAST);
+      await vault.setup("old-code-12345678", {
+        enabled: true,
+        watchAnySite: false,
+        cards: [{ first4: "4111", last4: "4242" }],
+        whitelist: [],
+      });
+
+      // Wrong current code fails.
+      const wrong = await vault.changeCode("wrong-code-12345678", "new-code-87654321");
+      expect(wrong.ok).toBe(false);
+
+      // Correct current code succeeds.
+      const changed = await vault.changeCode("old-code-12345678", "new-code-87654321");
+      expect(changed.ok).toBe(true);
+
+      // New code works; old code does not.
+      expect((await vault.unlock("new-code-87654321")).ok).toBe(true);
+      expect((await vault.unlock("old-code-12345678")).ok).toBe(false);
+    });
+
+    it("changeCode rejects too-short new codes", async () => {
+      const backing = new Map<string, unknown>();
+      const vault = checkoutVault(memoryStorage(backing), FAST);
+      await vault.setup("old-code-12345678", {
+        enabled: true,
+        watchAnySite: false,
+        cards: [{ first4: "4111", last4: "4242" }],
+        whitelist: [],
+      });
+      await expect(
+        vault.changeCode("old-code-12345678", "short"),
+      ).rejects.toThrow("Code is too short.");
+    });
   });
 });
