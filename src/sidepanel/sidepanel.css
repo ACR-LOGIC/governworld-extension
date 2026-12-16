@@ -851,6 +851,49 @@ body[data-reduced-motion="true"] *::after {
   padding: 6px 8px;
 }
 
+/* Recovery key banner shown right after setup — the key is high entropy and
+   must be copied/saved once; it is never stored plaintext by the extension. */
+.recovery-key-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: rgba(34, 211, 238, 0.10);
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  border-radius: var(--radius-sm);
+}
+.recovery-key-banner input[type="text"][readonly] {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  background: var(--bg);
+  color: var(--accent);
+}
+
+/* Recovery education modal classes */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.recovery-education-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.recovery-education-check {
+  margin-top: 4px;
+}
+.recovery-education-warning {
+  color: var(--warning);
+  font-size: 10.5px;
+}
+
 .toggle-row {
   display: flex;
   align-items: center;

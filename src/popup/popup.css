@@ -871,6 +871,29 @@ body[data-reduced-motion="true"] *::after {
   color: var(--accent);
 }
 
+/* Recovery education modal classes */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.recovery-education-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.recovery-education-check {
+  margin-top: 4px;
+}
+.recovery-education-warning {
+  color: var(--warning);
+  font-size: 10.5px;
+}
+
 .toggle-row {
   display: flex;
   align-items: center;
