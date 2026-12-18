@@ -1,9 +1,10 @@
 # GovernWorld Data Authority — Chrome Web Store Readiness
 
 Status of the store-submission materials for the local-first redaction
-extension. The listing is live at v0.5.1; v0.6.0 is prepared on `main`
-with GitHub release and store upload on hold pending final release checks
-(see the v0.6.0 pre-upload items at the end of the checklist). All user-facing copy uses **synthetic examples only**; no real
+extension. The listing is live at v0.5.1; v0.6.0 release prep completed
+December 17, 2026 (license v1.0 merged, docs synced, fresh screenshots
+captured from the 0.6.0 build) and is ready for store upload pending the
+remaining pre-upload items at the end of the checklist. All user-facing copy uses **synthetic examples only**; no real
 PII/PHI appears in screenshots, listing copy, or disclosures.
 
 **Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.**
@@ -151,10 +152,12 @@ text, exactly 1280x800 PNG (`npm run capture:store` validates PNG IHDR).
       mask blocks show a short white label (e.g. `[SSN]`, `[DOB]`,
       `[API KEY]`) identifying what was covered. Off by default.
 - [x] **Release v0.4.0 packaging & CI pipeline:** Automated via `.github/workflows/release.yml` on tag `v0.4.0` (verified locally via `npm run build:all` and `node scripts/verify-release-zip.mjs <zip> --check-only`; historical `2597aec` v0.2.0 submission record preserved in `RELEASE_EVIDENCE.md`).
-- [x] **v0.6.0 screenshots refreshed 2026-12-12:** five 1280x800 images
-      reflecting the current UI in `release/screenshots/` (inventory in
-      `NOTES.md`). Capture script document-studio step still fails in the
-      headless environment; 04–05 are real-UI brochure-session captures.
+- [x] **v0.6.0 screenshots refreshed 2026-12-17:** new 1280x800 set
+      captured from the actual 0.6.0 build, including Checkout Guard and
+      Parental Control panels (see NOTES with the capture set).
+- [x] **v0.6.0 docs synced 2026-12-17:** CHANGELOG finalized for 0.6.0;
+      STORE_DESCRIPTION adds Checkout Guard, Parental Control, and the
+      why-free three-tier section; license v1.0 merged (PR #140).
 - [ ] **v0.6.0 promo video:** file checked (1920x1080, 37.5s); YouTube
       upload + listing URL pending Andres's go and end-card tagline call
       (see `STORE_VIDEO.md`).
@@ -191,4 +194,4 @@ submission targets standalone local-only operation.
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 17, 2026
