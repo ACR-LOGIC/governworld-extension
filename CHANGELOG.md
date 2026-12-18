@@ -14,6 +14,15 @@ there is no v0.6.0 GitHub release or tag, and the Chrome Web Store listing
 is still v0.5.1. Changes merged since v0.5.1 (Chrome Web Store listing
 live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
 
+- **License change (Dec 17, 2026):** from v0.6.0 onward, GovernWorld Data
+  Authority is source-available under the GovernWorld Data Authority
+  License v1.0 (see `LICENSE`): free for personal, non-commercial use as a
+  single user; commercial use — including team, managed, or organization
+  use — requires a separate commercial license, and the license does not
+  convert to any other license at any date. Versions up to v0.5.x remain
+  under Business Source License 1.1; that historical text is preserved in
+  `LICENSE-BSL-1.1-v0.5.txt`.
+
 - **Checkout Guard + Parental Control (Dec 15, 2026):** two buttons in
   My Logic → Create Personal Logic → More Tools, next to Export/Import
   Rules, each opening its own panel. Checkout Guard saves only each card's

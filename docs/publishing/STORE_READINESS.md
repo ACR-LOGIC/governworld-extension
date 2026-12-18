@@ -81,7 +81,7 @@ text, exactly 1280x800 PNG (`npm run capture:store` validates PNG IHDR).
 - [x] Single-purpose description aligned with actual behavior.
 - [x] Privacy policy updated (`PRIVACY.md` & `privacy.html`, versioned v2.4.0)
       alongside `legal.html` Terms & Conditions (v2.2.0) reflecting standalone
-      local operation and BSL 1.1 source-available licensing, with support
+      local operation and GovernWorld Data Authority License v1.0 source-available licensing, with support
       contact and published at the canonical URL.
 - [x] Permission justification drafted (`PERMISSIONS.md`).
 - [x] Listing description finalized in `STORE_DESCRIPTION.md` to match the
