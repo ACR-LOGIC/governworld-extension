@@ -138,8 +138,8 @@ values, but using it does not by itself make you or your organization HIPAA or
 otherwise compliant. You remain responsible for your compliance obligations.
 Source-available under the GovernWorld Data Authority License v1.0 — free for
 personal, non-commercial use as a single user; team, managed, or organization
-use is commercial use and requires a separate commercial license (not an
-OSI-approved open-source licence).
+use is commercial use and requires a separate commercial license
+(not an OSI-approved open-source licence).
 
 ## Single purpose
 
