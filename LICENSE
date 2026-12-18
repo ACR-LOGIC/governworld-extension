@@ -1,34 +1,65 @@
-Business Source License 1.1 for GovernWorld Extension
+GovernWorld Data Authority License v1.0
 
-Licensee: Andres Chavez Ramirez (ACR-LOGIC)
+Copyright © 2026 Andres Chavez Ramirez (ACR LOGIC). All rights reserved.
 
-GOVERNMENT USE PERMITTED: This License is granted for government use, official business, and internal company use.
+This license governs the GovernWorld Data Authority browser extension and its source code (the "Software"), from version 0.6.0 onward. Versions previously released under other terms remain under those terms.
 
-CHANGE DATE: After November 13, 2030, the code will transition to Apache License 2.0.
+1. Definitions
 
-TERMS:
+- **"Licensor"** means Andres Chavez Ramirez (ACR LOGIC).
+- **"Software"** means the GovernWorld Data Authority extension, including its source code, documentation, and assets, except third-party components identified in Section 11.
+- **"You"** means any person or entity exercising rights under this license.
+- **"Non-Commercial Use"** means use by an individual for personal purposes, education, research, or evaluation, not directed toward commercial advantage or monetary compensation, and not use within or on behalf of a business, organization, or government entity beyond the free single-user scope described in Section 3.
+- **"Commercial Use"** means any use that is not Non-Commercial Use, including: selling, licensing, or distributing the Software for a fee; offering the Software or a derivative as a hosted, SaaS, or managed service; bundling the Software with a paid product or service; providing paid services whose primary value is the Software; and use within a business or organization in a managed, team, or enterprise capacity.
 
-You are granted permission to use this software for the following purposes:
+2. Source-available, not open source
 
-1. Personal use for software development and testing
-2. Educational use in academic institutions and computer science courses
-3. Internal company development and testing for internal applications
-4. Government agency and official business purposes
+The Software is source-available. It is not open source and is not licensed under any Open Source Initiative approved license. No rights are granted except as expressly stated in this license.
 
-CONDITIONS:
+3. Grant — Non-Commercial Use
 
-You may not:
+Subject to this license, the Licensor grants You a worldwide, royalty-free, non-exclusive, non-transferable license to use, copy, and modify the Software solely for Non-Commercial Use. Individual end users may install and use the Software free of charge for personal use, including through browser extension stores, in accordance with this license.
 
-1. Use this software to create products that compete with ACR-LOGIC's offering
-2. Resell, sublicense, or distribute the software to external parties
-3. Extract source code and modify for external distribution
-4. Use the software in commercial hosting or SaaS offerings
-5. Modify or create derivative works without express written permission
+4. Commercial Use requires a separate license
 
-For commercial licensing inquiries, contact: founder@acrlogic.com
+Commercial Use is not permitted under this license. Commercial Use requires a separate written commercial license from the Licensor, which may include paid seat-based tiers for teams and separately negotiated enterprise terms. Contact the Licensor to obtain a commercial license.
 
-CHANGES:
+5. Redistribution
 
-Version 1.1 added Change Date requirement and commercial use restrictions.
+You may redistribute unmodified copies of the Software for Non-Commercial Use only, provided You include this license and all copyright and attribution notices, and do not charge a fee. You may not redistribute modified versions, except to share modifications back with the Licensor under Section 8.
 
-Original License: (c) 2024 ACR-LOGIC
+6. No rebranding; trademarks
+
+You may not rebrand, white-label, or present the Software or any derivative as your own product. This license grants no rights in the names "GovernWorld," "GovernWorld Data Authority," or "ACR LOGIC," or in any logos or trademarks of the Licensor. You may not remove or alter copyright, license, or attribution notices.
+
+7. No circumvention of paid features
+
+You may not circumvent, disable, or bypass licensing, seat, pairing, or payment mechanisms in the Software, or use the Software in a managed or team capacity without the applicable commercial license.
+
+8. Contributions
+
+If You submit contributions to the Software, You license them under this license and grant the Licensor a perpetual, worldwide, royalty-free right to use, modify, sublicense, and commercially license Your contributions as part of the Software. You represent that You have the right to submit them.
+
+9. Patents
+
+The Licensor grants You a patent license, for Non-Commercial Use only, under patent claims necessarily infringed by the Software as provided by the Licensor. If You institute patent litigation alleging the Software infringes, all rights under this license terminate.
+
+10. No warranty; limitation of liability
+
+THE SOFTWARE IS PROVIDED "AS IS," WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE, TO THE MAXIMUM EXTENT PERMITTED BY LAW.
+
+11. Third-party components
+
+Third-party components included in or with the Software remain under their respective licenses, which govern those components only and do not grant rights in the Software as a whole.
+
+12. Termination
+
+Your rights under this license terminate automatically if You breach any of its terms. Upon termination You must stop using and distributing the Software. Sections 2, 6, 10, and 13 survive termination.
+
+13. No automatic conversion
+
+This license does not convert to any other license at any date. The Licensor may offer the Software under separate commercial or other terms at the Licensor's sole discretion.
+
+14. Governing law
+
+This license is governed by the laws of the State of Texas, United States, without regard to conflict-of-law rules.

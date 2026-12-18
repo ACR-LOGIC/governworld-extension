@@ -11,7 +11,7 @@
 - **Canonical URL:** `https://governworld.acrlogic.com/chrome-extension-privacy`
 - **Support:** `https://github.com/ACR-LOGIC/governworld-extension/issues`
 
-> **Policy notice:** This Privacy Policy describes the data handling of the GovernWorld Data Authority extension (`v0.6.0`) across standalone `LOCAL` zero-egress mode and optional organizational `MANAGE` pairing, matching its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside [`src/popup/legal.html`](../../src/popup/legal.html) and [`LICENSE`](../../LICENSE) (BSL 1.1).
+> **Policy notice:** This Privacy Policy describes the data handling of the GovernWorld Data Authority extension (`v0.6.0`) across standalone `LOCAL` zero-egress mode and optional organizational `MANAGE` pairing, matching its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside [`src/popup/legal.html`](../../src/popup/legal.html) and [`LICENSE`](../../LICENSE) (GovernWorld Data Authority License v1.0).
 
 ---
 

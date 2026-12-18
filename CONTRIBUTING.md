@@ -8,7 +8,7 @@ Thank you for your interest in contributing to GovernWorld Data Authority! We we
 
 ## 💛 Free for Non-Commercial Use, Local-First & Community Supported
 
-GovernWorld is built on an uncompromising commitment to privacy and **Business Source License 1.1 (BSL 1.1)** source-available licensing (free for personal, educational, academic, government, and internal non-commercial use; transitions to Apache License 2.0 on November 13, 2030):
+GovernWorld is built on an uncompromising commitment to privacy and **GovernWorld Data Authority License v1.0** source-available licensing (free for personal, non-commercial use as a single user; team, managed, or organization use is commercial use and requires a separate commercial license; no automatic conversion to any other license):
 * **Local processing by default:** All scanning, OCR, pattern matching, and document flattening happen on your local device, and protected content never leaves it during local scanning and redaction.
 * **Zero Data Monetization:** We never sell, track, monetize, or transmit user data or document contents.
 * **Free Non-Commercial Access:** Every core protection capability is free for non-commercial use without paywalls (commercial hosting/resale requires a commercial license from `founder@acrlogic.com`).

@@ -101,7 +101,8 @@ describe("legal.html (Terms & Conditions)", () => {
   });
 
   it("distinguishes the source-available GovernWorld licence from its open-source dependencies", () => {
-    expect(legalText).toMatch(/Business Source License 1\.1 \(BSL 1\.1\)/);
+    expect(legalText).toMatch(/GovernWorld Data Authority License v1\.0/);
+    expect(legalText).not.toMatch(/Business Source License|BSL 1\.1/);
     expect(legalText).not.toMatch(/GovernWorld Source-Available Community License/);
     expect(legalText).toMatch(/not an OSI-approved open-source licence/i);
   });
