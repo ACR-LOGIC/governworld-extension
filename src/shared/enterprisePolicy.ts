@@ -347,9 +347,10 @@ export async function loadEnterprisePolicy(options?: LoadEnterprisePolicyOptions
   }
 
   // 3. Fail-closed for enrolled/paired managed seats when signed policy payload is missing
+  const rawEnrollmentEntry = Object.getOwnPropertyDescriptor(stored, STORAGE_KEY_ENROLLMENT)?.value;
   const enrolledManaged =
-    isRecord(stored[STORAGE_KEY_ENROLLMENT]) &&
-    (stored[STORAGE_KEY_ENROLLMENT] as Record<string, unknown>).management_mode === "MANAGE";
+    isRecord(rawEnrollmentEntry) &&
+    rawEnrollmentEntry.management_mode === "MANAGE";
   const pairedManaged =
     pairingState.status === "paired" || pairingState.status === "paired_offline";
   if (enrolledManaged || pairedManaged) {
