@@ -228,6 +228,7 @@ describe("Section 3: Managed Policy Receiving & Cryptographic Verification", () 
       },
       policy_version: overrides.policy_version ?? 1,
       schema_version: overrides.schema_version ?? "2026-03",
+      ...(overrides.composition_hash !== undefined ? { composition_hash: overrides.composition_hash } : {}),
       effective_at: overrides.effective_at ?? "2026-03-01T00:00:00Z",
       expires_at: overrides.expires_at ?? "2027-03-01T00:00:00Z",
       created_at: overrides.created_at ?? "2026-03-01T00:00:00Z",
@@ -384,5 +385,65 @@ describe("Section 3: Managed Policy Receiving & Cryptographic Verification", () 
     expect(serialized).not.toContain("history");
     expect(serialized).not.toContain("page");
     expect(serialized).not.toContain("clipboard");
+  });
+
+  it("fails closed when an enrolled MANAGE seat has no applied signed policy", async () => {
+    const store = new Map<string, unknown>();
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      storage: {
+        local: {
+          get: async (keys: string | string[]) => {
+            const list = Array.isArray(keys) ? keys : [keys];
+            const out: Record<string, unknown> = {};
+            for (const k of list) {
+              if (store.has(k)) out[k] = store.get(k);
+            }
+            return out;
+          },
+          set: async (obj: Record<string, unknown>) => {
+            for (const [k, v] of Object.entries(obj)) store.set(k, v);
+          },
+        },
+      },
+    };
+    try {
+      await saveManagementEnrollment({
+        ...enrollment,
+        management_mode: "MANAGE",
+      });
+      const policy = await loadEnterprisePolicy({ trustedKey: testKeyPair.publicKey });
+      expect(policy.managed).toBe(true);
+      expect(policy.valid).toBe(false);
+      expect(policy.protectionMode).toBe("always-on");
+      expect(policy.networkDestinationPolicy).toBe("disabled");
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
+    }
+  });
+
+  it("binds optional composition_hash into canonical JSON and rejects tampered hash", async () => {
+    const hash = "a".repeat(64);
+    const envelope = await createSignedEnvelope({ composition_hash: hash });
+    const ok = await verifyAndValidateManagedPolicy(
+      envelope,
+      enrollment,
+      null,
+      new Date("2026-03-01T00:00:00Z").getTime(),
+      testKeyPair.publicKey,
+    );
+    expect(ok.valid).toBe(true);
+    expect(managedPolicyToEnterprisePolicy(ok.policy!).compositionHash).toBe(hash);
+
+    const tampered = { ...envelope, composition_hash: "b".repeat(64) };
+    const bad = await verifyAndValidateManagedPolicy(
+      tampered,
+      enrollment,
+      null,
+      new Date("2026-03-01T00:00:00Z").getTime(),
+      testKeyPair.publicKey,
+    );
+    expect(bad.valid).toBe(false);
+    expect(bad.code).toBe("SIGNATURE_INVALID");
   });
 });

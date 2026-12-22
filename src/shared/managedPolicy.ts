@@ -67,6 +67,8 @@ export interface ManagedPolicyEnvelope {
   created_at: string;   // ISO 8601
   nonce: string;        // Cryptographic nonce to prevent replay attacks
   policy_hash: string;  // SHA-256 hex digest of canonical rules + settings
+  /** Optional GovernWorld runtime composition hash bound to this policy envelope. */
+  composition_hash?: string;
   rules: PolicyRule[];
   settings: ManagedPolicySettings;
   /** Base64-encoded 64-byte Ed25519 signature. */
@@ -156,7 +158,7 @@ export function canonicalizeManagedPolicySettings(settings: ManagedPolicySetting
 export function canonicalizeManagedPolicyEnvelope(
   envelope: Omit<ManagedPolicyEnvelope, "policy_signature" | "signature_algorithm">,
 ): string {
-  return JSON.stringify({
+  const base: Record<string, unknown> = {
     created_at: envelope.created_at,
     effective_at: envelope.effective_at,
     expires_at: envelope.expires_at ?? null,
@@ -175,7 +177,16 @@ export function canonicalizeManagedPolicyEnvelope(
       employee_id: envelope.target.employee_id ?? "*",
       organization_id: envelope.target.organization_id,
     },
-  });
+  };
+  if (envelope.composition_hash !== undefined) {
+    base.composition_hash = envelope.composition_hash.toLowerCase();
+  }
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(base).sort()) {
+    // eslint-disable-next-line security/detect-object-injection
+    sorted[key] = base[key];
+  }
+  return JSON.stringify(sorted);
 }
 
 /**
@@ -504,6 +515,7 @@ export function managedPolicyToEnterprisePolicy(envelope: ManagedPolicyEnvelope)
     coordinatorOrigin: envelope.organization_id,
     organizationName: envelope.organization_name || envelope.organization_id,
     policyVersion: envelope.policy_version,
+    ...(envelope.composition_hash ? { compositionHash: envelope.composition_hash } : {}),
   };
 }
 

@@ -70,6 +70,8 @@ export interface EnterprisePolicy {
   coordinatorOrigin?: string;
   organizationName?: string;
   policyVersion?: number;
+  /** Optional GovernWorld runtime composition hash bound to this policy envelope. */
+  compositionHash?: string;
 }
 
 export const NO_ENTERPRISE_POLICY: EnterprisePolicy = {
@@ -342,6 +344,16 @@ export async function loadEnterprisePolicy(options?: LoadEnterprisePolicyOptions
     } catch {
       return { ...FAIL_CLOSED_ENTERPRISE_POLICY };
     }
+  }
+
+  // 3. Fail-closed for enrolled/paired managed seats when signed policy payload is missing
+  const enrolledManaged =
+    isRecord(stored[STORAGE_KEY_ENROLLMENT]) &&
+    (stored[STORAGE_KEY_ENROLLMENT] as Record<string, unknown>).management_mode === "MANAGE";
+  const pairedManaged =
+    pairingState.status === "paired" || pairingState.status === "paired_offline";
+  if (enrolledManaged || pairedManaged) {
+    return { ...FAIL_CLOSED_ENTERPRISE_POLICY };
   }
 
   return { ...NO_ENTERPRISE_POLICY };
