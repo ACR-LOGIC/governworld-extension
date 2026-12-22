@@ -1,0 +1,39 @@
+Historical license text — applies only to GovernWorld Data Authority
+versions up to and including v0.5.x, which were released under these terms.
+From v0.6.0 onward, the GovernWorld Data Authority License v1.0 in LICENSE
+applies. Copies of v0.5.x already distributed remain under the terms below.
+
+Business Source License 1.1 for GovernWorld Extension
+
+Licensee: Andres Chavez Ramirez (ACR-LOGIC)
+
+GOVERNMENT USE PERMITTED: This License is granted for government use, official business, and internal company use.
+
+CHANGE DATE: After November 13, 2030, the code will transition to Apache License 2.0.
+
+TERMS:
+
+You are granted permission to use this software for the following purposes:
+
+1. Personal use for software development and testing
+2. Educational use in academic institutions and computer science courses
+3. Internal company development and testing for internal applications
+4. Government agency and official business purposes
+
+CONDITIONS:
+
+You may not:
+
+1. Use this software to create products that compete with ACR-LOGIC's offering
+2. Resell, sublicense, or distribute the software to external parties
+3. Extract source code and modify for external distribution
+4. Use the software in commercial hosting or SaaS offerings
+5. Modify or create derivative works without express written permission
+
+For commercial licensing inquiries, contact: founder@acrlogic.com
+
+CHANGES:
+
+Version 1.1 added Change Date requirement and commercial use restrictions.
+
+Original License: (c) 2024 ACR-LOGIC

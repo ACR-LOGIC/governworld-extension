@@ -12,6 +12,16 @@ viewing and the documents you open — processed locally on your device.
 
 ## Full description
 
+**Why is this free?**
+
+I'm Andres Chavez Ramirez, founder of ACR LOGIC. GovernWorld is a data governance and enforcement platform — not just this extension. There are three tiers, and I want them clear:
+
+1. This extension, free for single users. Local-first, no account, no hidden servers, no tracking. You verify it works on your own machine, with your own data.
+2. Paid seats, extension only. Small teams that want visibility pay per seat. That tier does not track employees or their history.
+3. The GovernWorld ecosystem. The bigger project — endpoint, proxy, APIs, connectors, agents, and tools, with this extension as one checkpoint. That is where GovernWorld is going — built with hospitals, law firms, government agencies, and large enterprises in mind.
+
+I made the extension free for credibility and validation. It is the fastest way to get GovernWorld out there: test it, see it work, see a small part of the bigger project hold on your own machine before anyone trusts the full system.
+
 **GovernWorld Data Authority** finds sensitive values in the visible text of the
 page you are viewing and in the PDF, image, and Word files you open, then lets
 you cover them up:
@@ -68,6 +78,22 @@ you cover them up:
   does not track employees or their history. This extension is one
   governance checkpoint of the larger GovernWorld ecosystem. The Spanish UI
   translation is complete.
+- **Checkout Guard.** Save only each card's first 4 and last 4 digits —
+  never the full number — encrypted on your device. At a checkout using a
+  saved card, the pay step is blocked until you enter your code (minimum
+  8 characters). A one-time recovery key is shown at setup; keep it safe,
+  it is never stored in plaintext. Disabling never deletes saved digits,
+  and an optional toggle watches for the card pattern on any site. Free
+  for single users, local-only, no data collected. It needs granted site
+  access to cover pages uninvited, and the panel says plainly when
+  protection is not active yet. Visible-signal detection: some checkout
+  layouts (for example cross-origin payment frames or one-click flows)
+  may not be caught.
+- **Parental Control.** Parent-discretion blocking with your own code:
+  it acts only on sites that label themselves mature using standard
+  rating labels. There is no age setting and no content classification
+  by GovernWorld, so unlabeled sites may not be blocked — the panel says
+  so plainly. Free for single users, local-only, no data collected.
 - **Copy redacted text.** Get a copy of the page text with sensitive values
   replaced by solid blocks, after your explicit confirmation.
 - **Preset policies.** Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS,
@@ -136,8 +162,9 @@ you cover them up:
 **A note on compliance & licensing.** This extension helps you redact sensitive
 values, but using it does not by itself make you or your organization HIPAA or
 otherwise compliant. You remain responsible for your compliance obligations.
-Source-available under Business Source License 1.1 (BSL 1.1) — free for
-personal, educational, academic, government, and internal non-commercial use
+Source-available under the GovernWorld Data Authority License v1.0 — free for
+personal, non-commercial use as a single user; team, managed, or organization
+use is commercial use and requires a separate commercial license
 (not an OSI-approved open-source licence).
 
 ## Single purpose
@@ -176,4 +203,4 @@ See `PERMISSIONS.md` for the full justification.
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 17, 2026

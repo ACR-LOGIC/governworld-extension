@@ -311,7 +311,7 @@ try {
     await shoot(popup, "04-document-studio", `Document review: local OCR found ${docCount} on an image`);
   }
 
-  // 5. Settings / About: responsive 2-column layout, BSL 1.1 licence credits & sponsorship card.
+  // 5. Settings / About: responsive 2-column layout, GovernWorld License v1.0 credits & sponsorship card.
   await popup.bringToFront();
   await clearModals();
   await popup.click("#tab-btn-settings");
@@ -332,7 +332,7 @@ try {
     }
   });
   await sleep(500);
-  await shoot(popup, "05-settings-about", "Settings / About: diagnostics, legal links, BSL 1.1 credits & sponsorship support");
+  await shoot(popup, "05-settings-about", "Settings / About: diagnostics, legal links, GovernWorld License v1.0 credits & sponsorship support");
 
   if (emitted.length > MAX_SHOTS) {
     throw new Error(`${emitted.length} screenshots emitted; the store accepts at most ${MAX_SHOTS}`);

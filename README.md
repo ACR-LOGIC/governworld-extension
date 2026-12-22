@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ACR-LOGIC/governworld-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/ACR-LOGIC/governworld-extension/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/Version-0.6.0-blue.svg)](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan)
-[![License](https://img.shields.io/badge/License-BSL--1.1%20Source--Available-orange.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-GovernWorld%20v1.0%20Source--Available-orange.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Extension-Manifest%20V3-green.svg)](manifest.json)
 [![Local-First](https://img.shields.io/badge/Architecture-Local--First-brightgreen.svg)](docs/guide/privacy-architecture.md)
 [![Browser Support](https://img.shields.io/badge/Browser-Chrome%20%7C%20Edge-blue.svg)](docs/install/README.md)
@@ -79,7 +79,7 @@ Builds: `npm run build` (Chromium `dist/`), `npm run build:firefox`, `npm run bu
 
 Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 
-GovernWorld Data Authority is **source-available** under **Business Source License 1.1 (BSL 1.1)** ([LICENSE](LICENSE)): free for personal, educational, academic, government, and internal non-commercial company use, transitioning to Apache License 2.0 after November 13, 2030. Commercial use, redistribution, resale, hosting, SaaS offerings, or competing products require a separate commercial license from Andres Chavez Ramirez (`founder@acrlogic.com`). This is not an open-source (OSI-approved) license.
+GovernWorld Data Authority is **source-available** under the **GovernWorld Data Authority License v1.0** ([LICENSE](LICENSE)), from v0.6.0 onward: free for personal, non-commercial use as a single user. Commercial use — including team, managed, or organization use, redistribution of modified versions, resale, hosting, SaaS offerings, or competing products — requires a separate commercial license from Andres Chavez Ramirez (`founder@acrlogic.com`). This license does not convert to any other license at any date, and it is not an open-source (OSI-approved) license. Versions up to v0.5.x were released under Business Source License 1.1; that historical text is preserved in [LICENSE-BSL-1.1-v0.5.txt](LICENSE-BSL-1.1-v0.5.txt) and still governs copies of those versions.
 
 ---
 

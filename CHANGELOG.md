@@ -4,15 +4,22 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
-Nothing beyond the 0.6.0 changes below. The 0.6.0 changes are merged to `main` and held from
-publication: no GitHub release and no Chrome Web Store upload yet.
+Nothing yet beyond 0.6.0.
 
-## [0.6.0] - Unreleased (on hold)
+## [0.6.0] - 2026-12-17
 
-Version 0.6.0 is the version in code on `main`. It has not been published:
-there is no v0.6.0 GitHub release or tag, and the Chrome Web Store listing
-is still v0.5.1. Changes merged since v0.5.1 (Chrome Web Store listing
-live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
+Release prepared December 17, 2026 for Chrome Web Store submission
+(store listing still v0.5.1 until review completes; no GitHub release or
+tag for v0.6.0 yet). Changes since v0.5.1:
+
+- **License change (Dec 17, 2026):** from v0.6.0 onward, GovernWorld Data
+  Authority is source-available under the GovernWorld Data Authority
+  License v1.0 (see `LICENSE`): free for personal, non-commercial use as a
+  single user; commercial use — including team, managed, or organization
+  use — requires a separate commercial license, and the license does not
+  convert to any other license at any date. Versions up to v0.5.x remain
+  under Business Source License 1.1; that historical text is preserved in
+  `LICENSE-BSL-1.1-v0.5.txt`.
 
 - **Checkout Guard + Parental Control (Dec 15, 2026):** two buttons in
   My Logic → Create Personal Logic → More Tools, next to Export/Import
@@ -31,6 +38,14 @@ live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
   protection is not active yet). Block overlays offer return, code entry,
   and code-confirmed "do not block this site again." Spanish UI complete
   for both panels. No family/team sync in this build.
+- **Recovery key, change-code, stronger minimum code (Dec 15-16, 2026):**
+  Checkout Guard / Parental Control setup now shows a one-time recovery
+  key with an education step (the key is never stored in plaintext), a
+  forgot-code reset path using that key, and a change-code flow. Minimum
+  code length raised from 4 to 8. Vaults created before this change have
+  no recovery key until the code is changed.
+- **`.env.example` (Dec 16, 2026):** placeholder-only template documenting
+  required environment variables for local development; no values.
 - **Spanish OCR reads and redacts Spanish documents:** the bilingual OCR
   option is now Spanish-first (`spa+eng`, was `eng+spa`) — measured on a
   Spanish intake page, the old order dropped diacritics and Spanish-only
@@ -69,7 +84,7 @@ live at v0.5.1, updated 2026-12-01; no GitHub release or tag for v0.5.1):
   off value is switched on one time — check the setting once if you had
   turned it off before.
 
-- **Store-readiness and docs truth (#128, #129, `59b83c4`):** #128 (main `423407c`) cleaned stale community-pack language, bumped the privacy notice to v2.5.0, and refreshed store screenshots; #129 (main `2548c61`) recorded the community packs decided-and-removed truth in the trust model; `59b83c4` fixed the test harness and source hygiene for publish readiness. Publishing remains held: no GitHub release, no tag, and no Chrome Web Store upload for 0.6.0.
+- **Store-readiness and docs truth (#128, #129, `59b83c4`):** #128 (main `423407c`) cleaned stale community-pack language, bumped the privacy notice to v2.5.0, and refreshed store screenshots; #129 (main `2548c61`) recorded the community packs decided-and-removed truth in the trust model; `59b83c4` fixed the test harness and source hygiene for publish readiness. 
 - **Docs restructure + safety generalization (Dec 14, 2026):** README is now a lean front door (what it is, key features, install, pricing, links); all prior detail relocated verbatim into `docs/guide/`, `docs/install/` (per-browser Chrome/Chromium/Firefox/Safari pages at their real maturity), `docs/users/` (free single-user vs. managed users), `docs/development.md`, and `docs/support.md` — nothing deleted. Public docs no longer print the Supabase project URL; they refer generically to the pinned pairing origin declared in the manifest (runtime code/manifest unchanged, pairing unaffected). LICENSE and in-app legal/popup contact email corrected to `founder@acrlogic.com` (factual fix only; license terms unchanged).
 - **Three-dot findings menu (#116):** every finding offers **Add to profile** and **Never block** (page-only or general scope, exact value or category, justification required). Exact values are stored only as SHA-256 hashes with a masked preview, local only; excepted counts are disclosed and never counted as protected; rules are viewable/removable in Settings.
 - **Document sandbox passcode lock (#117):** first-upload setup with passcode and two security questions; staged documents encrypted at rest (AES-256-GCM); locks after 5 minutes idle or browser close; five wrong attempts move to security questions, then a 24-hour lockout for up to three cycles, then reset wipes staged copies only (original untouched).
