@@ -595,9 +595,30 @@ export async function loadSettings(): Promise<Settings> {
   if (typeof chrome === "undefined" || !chrome?.storage?.local) {
     return { ...DEFAULT_SETTINGS };
   }
-  const raw = await chrome.storage.local.get(SETTINGS_KEY);
+  const raw = await chrome.storage.local.get([
+    SETTINGS_KEY,
+    "gw_applied_managed_policy",
+    "governworld.device.pin",
+  ]);
   // eslint-disable-next-line security/detect-object-injection
-  return normalizeSettings(raw[SETTINGS_KEY]);
+  const settings = normalizeSettings(raw[SETTINGS_KEY]);
+  // F-55: A verified signed policy (managed envelope or device pin) is
+  // authoritative over local user preferences for enforced scanner categories.
+  const managed = raw["gw_applied_managed_policy"] as
+    | { settings?: { enforcedCategories?: unknown } }
+    | undefined;
+  const devicePin = raw["governworld.device.pin"] as
+    | { policy?: { enabledCategories?: unknown } }
+    | undefined;
+  const policyCategories = Array.isArray(managed?.settings?.enforcedCategories)
+    ? managed.settings.enforcedCategories
+    : Array.isArray(devicePin?.policy?.enabledCategories)
+      ? devicePin.policy.enabledCategories
+      : undefined;
+  if (policyCategories) {
+    return { ...settings, enabledCategories: policyCategories.filter(isCategory) };
+  }
+  return settings;
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
