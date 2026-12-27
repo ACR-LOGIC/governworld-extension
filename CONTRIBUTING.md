@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to GovernWorld Data Authority! We welcome community contributions, bug reports, feature enhancements, and community sponsorship.
 
-**Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-operations)
+**Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-ramirez)
 
 ---
 

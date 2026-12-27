@@ -13,7 +13,7 @@
 
 By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtime governance for data, actions, and destinations. Outcomes are allow, allow with rules, allow with strict conditions or redaction, or block — blocking is one user- or policy-chosen option, not the default posture. This extension is one governance checkpoint of the larger GovernWorld ecosystem (endpoint, proxy, MCPs/tools), not the whole project.
 
-**Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [Extension privacy notice](https://governworld.acrlogic.com/chrome-extension-privacy) · [GitHub org](https://github.com/ACR-LOGIC) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-operations) · Business phone: (210) 588-0891
+**Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [Extension privacy notice](https://governworld.acrlogic.com/chrome-extension-privacy) · [GitHub org](https://github.com/ACR-LOGIC) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-ramirez) · Business phone: (210) 588-0891
 
 ## Key features
 

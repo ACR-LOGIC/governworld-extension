@@ -156,7 +156,7 @@ you cover them up:
 - GovernWorld: https://governworld.acrlogic.com
 - Chrome Web Store listing: https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan
 - GitHub: https://github.com/ACR-LOGIC
-- LinkedIn: https://www.linkedin.com/in/andres-chavez-operations
+- LinkedIn: https://www.linkedin.com/in/andres-chavez-ramirez
 - Business phone: (210) 588-0891
 
 **A note on compliance & licensing.** This extension helps you redact sensitive

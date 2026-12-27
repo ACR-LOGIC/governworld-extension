@@ -382,7 +382,7 @@ Chrome Web Store listing: https://chromewebstore.google.com/detail/jecmnmobkklae
 Privacy Policy: https://governworld.acrlogic.com/chrome-extension-privacy
 Support: https://github.com/ACR-LOGIC/governworld-extension/issues
 GitHub: https://github.com/ACR-LOGIC
-LinkedIn: https://www.linkedin.com/in/andres-chavez-operations
+LinkedIn: https://www.linkedin.com/in/andres-chavez-ramirez
 
 ## Supabase pairing (MANAGE mode only)
 
