@@ -126,6 +126,7 @@ import {
   type TrackedFrame,
 } from "./frameScanner.js";
 import { getInstallationId } from "../api/config.js";
+import { ensureProxyAutoPairStarted, handleProxyMessage } from "../proxy/index.js";
 import {
   DEFAULT_ACTION_TITLE,
   LOGIN_MODE_BADGE_TEXT,
@@ -3475,6 +3476,7 @@ chrome.runtime.onStartup?.addListener(() => {
   void refreshOperatingMode();
   void scheduleHeartbeatAlarm();
   void syncUninstallHook();
+  ensureProxyAutoPairStarted();
 });
 
 chrome.runtime.onInstalled?.addListener(() => {
@@ -3485,7 +3487,18 @@ chrome.runtime.onInstalled?.addListener(() => {
   void refreshOperatingMode();
   void scheduleHeartbeatAlarm();
   void syncUninstallHook();
+  ensureProxyAutoPairStarted();
 });
+
+// Idempotent MV3 wake-time startup + permission grant listener for nativeMessaging.
+ensureProxyAutoPairStarted();
+if (typeof chrome !== "undefined" && typeof chrome.permissions?.onAdded?.addListener === "function") {
+  chrome.permissions.onAdded.addListener((added) => {
+    if (added?.permissions?.includes("nativeMessaging")) {
+      ensureProxyAutoPairStarted();
+    }
+  });
+}
 
 chrome.runtime.onSuspend?.addListener(() => {
   // Worker timeout/suspend locks the staged sandbox (partial #8); the next
@@ -4661,6 +4674,24 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
     ((raw as { type: string }).type.startsWith("OFFSCREEN_"))
   ) {
     return;
+  }
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    typeof (raw as { type?: unknown }).type === "string" &&
+    ((raw as { type: string }).type.startsWith("GW_PROXY_"))
+  ) {
+    if (!isTrustedExtensionPageSender(sender)) {
+      sendResponse({ ok: false, error: "Unauthorized sender" });
+      return;
+    }
+    const proxyType = (raw as { type: string; kid?: string }).type;
+    const proxyKid = (raw as { kid?: string }).kid;
+    void handleProxyMessage(proxyType, proxyKid).then(
+      (res) => sendResponse(res),
+      (err) => sendResponse({ ok: false, error: sanitizeErrorForLog(err) })
+    );
+    return true;
   }
   const validation = validateMessage(raw);
   if (!validation.ok) {
