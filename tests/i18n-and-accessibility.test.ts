@@ -13,6 +13,7 @@ import {
   getPresetLabel,
   type LanguageCode,
 } from "../src/shared/i18n.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 import {
   normalizeSettings,
   resetSettings,
@@ -180,10 +181,9 @@ describe("Settings Accessibility & Preference Normalization", () => {
 });
 
 describe("HTML UI Parity for Accessibility & Settings", () => {
-  const pages = ["src/popup/index.html", "src/sidepanel/sidepanel.html"];
+  const pages = shellSurfaces();
 
-  it.each(pages)("%s contains all accessibility and multi-language controls", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s contains all accessibility and multi-language controls", (pagePath, html) => {
 
     // Language & Accessibility Selectors
     expect(html).toContain('id="lang-select"');
@@ -213,8 +213,7 @@ describe("HTML UI Parity for Accessibility & Settings", () => {
     expect(html).toContain('id="clear-audit-cancel"');
   });
 
-  it.each(pages)("%s data-i18n attributes match valid dictionary keys", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s data-i18n attributes match valid dictionary keys", (pagePath, html) => {
     const i18nMatches = [...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]);
 
     expect(i18nMatches.length).toBeGreaterThan(30);

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createManualRedaction } from "../src/content/manualRedaction.js";
 import { validateMessage } from "../src/shared/messages.js";
 import type { ManualRedactLabels } from "../src/shared/types.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -207,8 +208,7 @@ describe("manual live redaction (custom editing)", () => {
   });
 
   it("popup and sidepanel expose the named custom-editing control", () => {
-    for (const page of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readFileSync(join(extRoot, page), "utf8");
+    for (const [page, html] of shellSurfaces()) {
       expect(html).toContain('id="manual-redact-btn"');
       expect(html).toContain('data-i18n="manual_redact_btn"');
     }

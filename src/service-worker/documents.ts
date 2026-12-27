@@ -28,6 +28,7 @@ import {
   docListStaleMetaRoots,
   docDeleteMetaByPrefix,
   markDocumentStaged,
+  docDeleteFile,
   isDocumentStaged,
   getStagedFileKey,
   clearStagedMarker,
@@ -36,7 +37,7 @@ import {
   loadPendingRedactedDownloads,
 } from "./redactedDownloads.js";
 import type { PurgeStagedDataResult, StagedStorageAudit } from "../shared/types.js";
-import { DocSandboxLockedError, resolveStagedCrypto } from "../shared/docSandbox.js";
+import { DocSandboxLockedError, docSandbox, resolveStagedCrypto } from "../shared/docSandbox.js";
 
 /**
  * Document session management for the service worker. File bytes are held in
@@ -237,7 +238,21 @@ interface PersistedSession {
   lastActivityAt?: number;
 }
 
+/**
+ * Durable descriptor record key inside the staged store. storage.session
+ * dies with the browser, which used to strand staged bytes with no way to
+ * reopen them after a browser close. The descriptor therefore also lives
+ * as a staged record (`<fileKey>::session`), encrypted under the sandbox
+ * passcode when one is set, plaintext only in chosen skip/unconfigured
+ * mode — same protection as the document bytes themselves.
+ */
+export const SESSION_DESCRIPTOR_SUFFIX = "::session";
+export function sessionDescriptorKey(fileKey: string): string {
+  return `${fileKey}${SESSION_DESCRIPTOR_SUFFIX}`;
+}
+
 /** Record enough to rebuild the session after the worker is recycled. */
+
 function persistSession(session: DocSession): void {
   const record: PersistedSession = {
     docId: session.docId,
@@ -256,10 +271,39 @@ function persistSession(session: DocSession): void {
     lastActivityAt: Date.now(),
   };
   void chrome.storage.session.set({ [LAST_SESSION_KEY]: record }).catch(() => undefined);
+  void docStoreFile(
+    sessionDescriptorKey(session.fileKey),
+    new TextEncoder().encode(JSON.stringify(record)).buffer as ArrayBuffer,
+  ).catch(() => undefined);
+}
+
+/** True when a staged document can be reopened (durable descriptor exists). */
+export async function hasReopenableStagedDocument(): Promise<boolean> {
+  const keys = await docListKeys().catch(() => [] as string[]);
+  return keys.some((k) => k.endsWith(SESSION_DESCRIPTOR_SUFFIX));
+}
+
+async function loadDurableDescriptor(): Promise<PersistedSession | undefined> {
+  const keys = await docListKeys().catch(() => [] as string[]);
+  const key = keys.find((k) => k.endsWith(SESSION_DESCRIPTOR_SUFFIX));
+  if (!key) return undefined;
+  const bytes = await readFile(key).catch(() => null);
+  if (!bytes) return undefined;
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as PersistedSession;
+  } catch {
+    return undefined;
+  }
 }
 
 function forgetPersistedSession(): void {
   void chrome.storage.session.remove(LAST_SESSION_KEY).catch(() => undefined);
+  void (async () => {
+    const keys = await docListKeys().catch(() => [] as string[]);
+    for (const key of keys.filter((k) => k.endsWith(SESSION_DESCRIPTOR_SUFFIX))) {
+      await docDeleteFile(key).catch(() => undefined);
+    }
+  })();
 }
 
 export function getSession(docId: string): DocSession | null {
@@ -276,6 +320,26 @@ export function getLastSession(): DocSession | null {
  * descriptor points at is gone.
  */
 export async function restoreLastSession(): Promise<DocSession | null> {
+  // Skip-passcode delete-on-timeout: an expired skip session (idle/browser
+  // close) deletes staged copies instead of reopening them.
+  const wiped = await docSandbox()
+    .enforceSkipExpiry(async () => {
+      sessions.clear();
+      lockedDocIds.clear();
+      lastDocId = null;
+      await docClearFiles({ confirmClearFiles: true }).catch(() => undefined);
+      await clearStagedMarker().catch(() => undefined);
+      forgetPersistedSession();
+    })
+    .catch(() => false);
+  if (wiped) return null;
+  // Skip keep-mode with ask-again: withhold restore on re-entry until the
+  // popup gate offers passcode setup / skip again.
+  const skipPreference = await docSandbox().getSkipPreference().catch(() => null);
+  if (skipPreference?.askAgain && (await docSandbox().skipSessionStatus()) === "expired") return null;
+  if (skipPreference && !skipPreference.askAgain && (await docSandbox().skipSessionStatus()) === "expired") {
+    await docSandbox().beginSkipSession();
+  }
   // Passcode-locked sandbox: do not decrypt staged bytes or hand findings to
   // the popup. The popup prompts for the passcode first, then asks again.
   if (await isDocSandboxLocked()) {
@@ -287,7 +351,11 @@ export async function restoreLastSession(): Promise<DocSession | null> {
 
   const raw = await chrome.storage.session.get(LAST_SESSION_KEY).catch(() => ({} as Record<string, unknown>));
   // eslint-disable-next-line security/detect-object-injection
-  const record = raw[LAST_SESSION_KEY] as PersistedSession | undefined;
+  let record = raw[LAST_SESSION_KEY] as PersistedSession | undefined;
+  if (!record || typeof record.docId !== "string" || typeof record.fileKey !== "string" || !Array.isArray(record.pages)) {
+    // Browser-close path: session storage is gone, durable descriptor remains.
+    record = await loadDurableDescriptor();
+  }
   if (!record || typeof record.docId !== "string" || typeof record.fileKey !== "string" || !Array.isArray(record.pages)) {
     return null;
   }
@@ -334,6 +402,8 @@ export async function restoreLastSession(): Promise<DocSession | null> {
   };
   sessions.set(session.docId, session);
   setLastDocId(session.docId);
+  persistSession(session);
+  await markDocumentStaged(session.fileKey).catch(() => undefined);
   // Rebuilt after a worker recycle/idle timeout: locked until the user
   // resumes it explicitly (partial #8). Nothing is deleted by locking.
   lockedDocIds.add(session.docId);
@@ -409,6 +479,19 @@ async function collectLiveStagedRoots(): Promise<Set<string>> {
   if (await hasStagedDocument()) {
     const stagedKey = await getStagedFileKey();
     if (stagedKey) liveRoots.add(stagedKey);
+  }
+  // A reopenable staged document (durable descriptor) is live across a
+  // browser close, so startup orphan/TTL purges must not delete it before
+  // the user can open it — unless they chose skip delete-on-timeout and
+  // that session expired, in which case deletion is exactly their choice.
+  const skipPreference = await docSandbox().getSkipPreference().catch(() => null);
+  const skipDeleteExpired =
+    skipPreference?.mode === "delete-on-timeout" && (await docSandbox().skipSessionStatus()) === "expired";
+  if (!skipDeleteExpired) {
+    const keys = await docListKeys().catch(() => [] as string[]);
+    for (const key of keys) {
+      if (key.endsWith(SESSION_DESCRIPTOR_SUFFIX)) liveRoots.add(key.slice(0, -SESSION_DESCRIPTOR_SUFFIX.length));
+    }
   }
   // Never orphan-purge documents that still have a pending/interrupted redacted download copy.
   const pendingDownloads = await loadPendingRedactedDownloads().catch(() => []);

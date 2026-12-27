@@ -12,13 +12,15 @@ import {
 import { DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE } from "../src/shared/platform.js";
 import type { AccountView } from "../src/shared/account.js";
 import type { Finding, PopupState } from "../src/shared/types.js";
+import { renderPopupHtml, renderSidepanelHtml } from "./helpers/shell-html.js";
 
 const extRoot = process.cwd();
-const popupHtml = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
-const sidepanelHtml = readFileSync(join(extRoot, "src/sidepanel/sidepanel.html"), "utf8");
-const popupCss = readFileSync(join(extRoot, "src/popup/popup.css"), "utf8");
+const popupHtml = renderPopupHtml();
+const sidepanelHtml = renderSidepanelHtml();
+const popupCss = readFileSync(join(extRoot, "src/ui/shared.css"), "utf8");
 const redactHtml = readFileSync(join(extRoot, "src/popup/redact.html"), "utf8");
 const popupTs = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
+const settingsPageTs = readFileSync(join(extRoot, "src/popup/settingsPage.ts"), "utf8");
 
 async function flushAsync(): Promise<void> {
   await Promise.resolve();
@@ -276,12 +278,13 @@ describe("UI/UX Redesign Static Layout & Hygiene Contracts", () => {
   });
 
   it("fixes coverage-details-btn, clear-audit-btn storage keys, and removes fake pairing lock & native confirm/alert", () => {
-    const coverageBlock = popupTs.slice(
-      popupTs.indexOf("coverageDetailsBtn?.addEventListener"),
-      popupTs.indexOf("coverageDetailsBtn?.addEventListener") + 200
+    const coverageBlock = settingsPageTs.slice(
+      settingsPageTs.indexOf("coverageDetailsBtn?.addEventListener"),
+      settingsPageTs.indexOf("coverageDetailsBtn?.addEventListener") + 200
     );
-    expect(coverageBlock).toContain('switchTab("settings")');
+    expect(coverageBlock).toContain("opts.onOpenSettings()");
     expect(coverageBlock).toContain('switchSettingsPage("privacy")');
+    expect(popupTs).toContain('onOpenSettings: () => switchTab("settings")');
 
     // V7: clear goes through the pairing gate, which removes both keys.
     expect(popupTs).toContain("clearAuditLogIfAllowed(await currentAuditAccess(), { confirmClearAudit: true })");
@@ -296,7 +299,7 @@ describe("i18n Claims & Key Completeness Guards", () => {
   it("contains zero prohibited claims or stale (19) counts across all 7 locales", () => {
     for (const { code } of SUPPORTED_LANGUAGES) {
       const uiDict = UI_TRANSLATIONS[code];
-      expect(uiDict.filter_all, `${code}.filter_all must report 24 categories`).toContain("24");
+      expect(uiDict.filter_all, `${code}.filter_all must report 25 categories`).toContain("25");
       expect(uiDict.filter_all, `${code}.filter_all must not report 19`).not.toContain("19");
 
       for (const [key, value] of Object.entries(uiDict)) {

@@ -7,6 +7,7 @@
     <title>GovernWorld - Terms &amp; Conditions</title>
     <style>
       :root {
+        color-scheme: dark;
         --bg: #0a0f1a;
         --bg-elevated: #101827;
         --bg-inset: #0d1424;
@@ -21,11 +22,71 @@
         --ok: #34d399;
         --warning: #fbbf24;
         --danger: #f87171;
+        --accent-border: rgba(34, 211, 238, 0.28);
+        --ok-soft: rgba(52, 211, 153, 0.08);
+        --ok-border: rgba(52, 211, 153, 0.28);
+        --warning-soft: rgba(251, 191, 36, 0.08);
+        --warning-border: rgba(251, 191, 36, 0.3);
+        --danger-soft: rgba(248, 113, 113, 0.07);
+        --danger-border: rgba(248, 113, 113, 0.2);
         --mono: "SFMono-Regular", "Cascadia Code", Consolas, monospace;
         --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
         --radius: 10px;
         --radius-sm: 8px;
         --content-width: 760px;
+      }
+
+      /* Light palette, same values as src/ui/shared.css. Stamped by
+         static-theme.js from the stored system/light/dark preference. */
+      html[data-theme-resolved="light"] {
+        color-scheme: light;
+        --bg: #f4f6fb;
+        --bg-elevated: #ffffff;
+        --bg-inset: #e8edf5;
+        --border: #cbd5e1;
+        --border-strong: #94a3b8;
+        --text: #0f172a;
+        --text-muted: #475569;
+        --text-faint: #475569;
+        --accent: #0369a1;
+        --accent-strong: #075985;
+        --accent-soft: rgba(3, 105, 161, 0.12);
+        --accent-border: rgba(3, 105, 161, 0.35);
+        --ok: #047857;
+        --ok-soft: rgba(4, 120, 87, 0.10);
+        --ok-border: rgba(4, 120, 87, 0.35);
+        --warning: #b45309;
+        --warning-soft: rgba(180, 83, 9, 0.10);
+        --warning-border: rgba(180, 83, 9, 0.4);
+        --danger: #b91c1c;
+        --danger-soft: rgba(185, 28, 28, 0.08);
+        --danger-border: rgba(185, 28, 28, 0.35);
+      }
+
+      /* High contrast wins over both schemes (later + explicit). */
+      html[data-high-contrast="true"] {
+        color-scheme: dark;
+        --bg: #000000;
+        --bg-elevated: #080808;
+        --bg-inset: #000000;
+        --border: #ffffff;
+        --border-strong: #ffffff;
+        --text: #ffffff;
+        --text-muted: #f1f5f9;
+        --text-faint: #e2e8f0;
+        --accent: #00ffff;
+        --accent-strong: #00e5ff;
+        --accent-soft: rgba(0, 255, 255, 0.25);
+        --accent-border: #00ffff;
+        --ok: #00ff66;
+        --ok-soft: rgba(0, 255, 102, 0.25);
+        --ok-border: #00ff66;
+        --warning: #ffff00;
+        --warning-soft: rgba(255, 255, 0, 0.25);
+        --warning-border: #ffff00;
+        --danger: #ff3333;
+        --danger-soft: rgba(255, 51, 51, 0.25);
+        --danger-border: #ff3333;
       }
 
       * { box-sizing: border-box; }
@@ -273,23 +334,23 @@
 
       .highlight {
         background: var(--accent-soft);
-        border: 1px solid rgba(34, 211, 238, 0.28);
+        border: 1px solid var(--accent-border);
         color: var(--text);
       }
 
       .highlight--local {
-        background: rgba(52, 211, 153, 0.08);
-        border-color: rgba(52, 211, 153, 0.28);
+        background: var(--ok-soft);
+        border-color: var(--ok-border);
       }
 
       .highlight--ok {
-        background: rgba(52, 211, 153, 0.08);
-        border-color: rgba(52, 211, 153, 0.28);
+        background: var(--ok-soft);
+        border-color: var(--ok-border);
       }
 
       .highlight--warn {
-        background: rgba(251, 191, 36, 0.08);
-        border-color: rgba(251, 191, 36, 0.3);
+        background: var(--warning-soft);
+        border-color: var(--warning-border);
         color: var(--text);
       }
 
@@ -810,5 +871,6 @@
       </footer>
 
     </main>
+    <script src="static-theme.js"></script>
   </body>
 </html>

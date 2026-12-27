@@ -4,11 +4,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { renderPopupHtml, renderSidepanelHtml } from "./helpers/shell-html.js";
 
 describe("C11 — Review-flow & controls accessibility", () => {
   it("provides accessible roles, labels, and aria-checked attributes across popup, sidepanel, and review HTML", () => {
-    const popupHtml = readFileSync(resolve(process.cwd(), "src", "popup", "index.html"), "utf8");
-    const sidepanelHtml = readFileSync(resolve(process.cwd(), "src", "sidepanel", "sidepanel.html"), "utf8");
+    const popupHtml = renderPopupHtml();
+    const sidepanelHtml = renderSidepanelHtml();
     const reviewHtml = readFileSync(resolve(process.cwd(), "src", "popup", "review.html"), "utf8");
 
     for (const html of [popupHtml, sidepanelHtml]) {

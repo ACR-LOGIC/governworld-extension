@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CURRENT_EXTENSION_VERSION } from "../src/api/config.js";
+import { renderPopupHtml, renderSidepanelHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const json = (p: string): any => JSON.parse(readFileSync(join(extRoot, p), "utf8"));
@@ -27,8 +28,8 @@ describe("version parity (P11 single source of truth)", () => {
     const agentsPath = join(extRoot, "AGENTS.md");
     const agents = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : null;
     const privacy = readFileSync(join(extRoot, "src/popup/privacy.html"), "utf8");
-    const popupHtml = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
-    const sidepanelHtml = readFileSync(join(extRoot, "src/sidepanel/sidepanel.html"), "utf8");
+    const popupHtml = renderPopupHtml();
+    const sidepanelHtml = renderSidepanelHtml();
 
     expect(CURRENT_EXTENSION_VERSION).toBe(pkg.version);
     expect(mv3.version).toBe(pkg.version);

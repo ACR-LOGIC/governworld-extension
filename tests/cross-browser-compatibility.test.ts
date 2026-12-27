@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {  } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -62,12 +63,11 @@ describe("Cross-Browser Compatibility Gates (Chrome, Firefox, Edge, Safari, Brav
 
     it("has zero forbidden inline scripts or onclick handlers across all HTML documents", () => {
       const pages = [
-        "src/popup/index.html",
+        "src/ui/shell.html",
         "src/popup/privacy.html",
         "src/popup/legal.html",
         "src/popup/redact.html",
         "src/popup/review.html",
-        "src/sidepanel/sidepanel.html",
         "src/offscreen/offscreen.html",
       ];
       for (const page of pages) {

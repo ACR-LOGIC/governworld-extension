@@ -4,14 +4,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BUNDLED_OCR_CODES } from "../src/shared/ocrLanguages.js";
+import { renderPopupHtml, shellSurfaces, renderSidepanelHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)", () => {
-  const pages = ["src/popup/index.html", "src/sidepanel/sidepanel.html"];
+  const pages = shellSurfaces();
 
-  it.each(pages)("%s contains all new backend capability controls and UI elements", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s contains all new backend capability controls and UI elements", (pagePath, html) => {
 
     // Proactive Paste & Prompt Shield Banner
     expect(html).toContain('id="scanner-shield-status"');
@@ -40,8 +40,7 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
     expect(html).toContain('id="ocr-language-select"');
   });
 
-  it.each(pages)("%s adheres to accessibility standards (ARIA roles, live regions, labels)", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s adheres to accessibility standards (ARIA roles, live regions, labels)", (pagePath, html) => {
 
     // Static switches have role="switch" and aria-checked
     expect(html).toContain('role="switch"');
@@ -59,7 +58,7 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
     expect(html).toContain('aria-label="Quick category filters"');
   });
 
-    it.each(pages)("%s offers only OCR languages whose data is bundled", (pagePath) => {
+    it.each(pages)("%s offers only OCR languages whose data is bundled", (pagePath, html) => {
       // This previously asserted six hard-coded language codes with
       // `html.toContain('value="spa"')`, which never actually looked at the OCR
       // dropdown: `value="spa"` also appears in the compliance-preset select, so
@@ -70,7 +69,6 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
       // The real property is that the dropdown and the package agree. Scope to
       // the OCR selects and compare against the declared set, which
       // ocr-bundled-languages.test.ts ties to vendor/tessdata.
-      const html = readFileSync(join(extRoot, pagePath), "utf8");
       const selects = html.match(/<select[^>]*id="(?:doc-)?ocr-language-select"[\s\S]*?<\/select>/g) ?? [];
       expect(selects.length, `${pagePath} has no OCR language select`).toBeGreaterThan(0);
       for (const select of selects) {
@@ -81,8 +79,7 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
       }
     });
 
-  it.each(pages)("%s provides complete Redaction Style & Stamp Presets dropdowns", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s provides complete Redaction Style & Stamp Presets dropdowns", (pagePath, html) => {
 
     // Redaction styles
     expect(html).toContain('value="blackout"');
@@ -96,8 +93,7 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
     }
   });
 
-  it.each(pages)("%s includes documentation guides for all advanced backend capabilities", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s includes documentation guides for all advanced backend capabilities", (pagePath, html) => {
     const requiredGuideIds = [
       "guide-paste-guard",
       "guide-context-menus",
@@ -120,8 +116,7 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
     }
   });
 
-  it.each(pages)("%s has all compliance presets configured in the dropdown", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s has all compliance presets configured in the dropdown", (pagePath, html) => {
     const expectedPresets = [
       "custom",
       "hipaa",
@@ -140,8 +135,7 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
     }
   });
 
-  it.each(pages)("%s has accessible dialog headers and labels", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s has accessible dialog headers and labels", (pagePath, html) => {
     const dialogs = [...html.matchAll(/<dialog\s+id="([^"]+)"[^>]*>/g)];
     expect(dialogs.length).toBeGreaterThanOrEqual(4);
 
@@ -153,8 +147,8 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
   });
 
   it("ensures exact UI ID parity between popup and sidepanel", () => {
-    const popupHtml = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
-    const sidepanelHtml = readFileSync(join(extRoot, "src/sidepanel/sidepanel.html"), "utf8");
+    const popupHtml = renderPopupHtml();
+    const sidepanelHtml = renderSidepanelHtml();
 
     const extractIds = (html: string) =>
       new Set(

@@ -14,6 +14,7 @@ import {
   type RuleBuilderSpec,
 } from "../src/shared/ruleBuilder.js";
 import { runCustomPatterns } from "../src/content/detect.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -135,8 +136,7 @@ describe("Item 5: Plain-Language Clause-Row Rule Builder", () => {
   });
 
   it("hides regex behind a collapsed read-only Advanced disclosure in popup & sidepanel markup", () => {
-    for (const rel of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readFileSync(join(extRoot, rel), "utf8");
+    for (const [rel, html] of shellSurfaces()) {
       expect(html).toContain('id="rule-builder-panel"');
       expect(html).toContain('id="rb-sentence-preview"');
       expect(html).toContain('id="rb-will-catch-list"');
@@ -151,8 +151,7 @@ describe("Item 5: Plain-Language Clause-Row Rule Builder", () => {
 
 describe("Item 4: Decluttered Protection tab (secondary panels moved to Settings)", () => {
   it("keeps secondary Protection sections moved out of #tab-protection into Settings while preserving controls and compact status", () => {
-    for (const rel of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readFileSync(join(extRoot, rel), "utf8");
+    for (const [rel, html] of shellSurfaces()) {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const protectionTab = doc.getElementById("tab-protection");
       const settingsProtection = doc.getElementById("settings-page-protection");

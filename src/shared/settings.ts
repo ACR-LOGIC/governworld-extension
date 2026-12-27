@@ -13,6 +13,8 @@ import { normalizeOcrLanguageSelection } from "./ocrLanguages.js";
 export type { FindingCategory, ScanMode, RedactionStyle, ClinicMode, LanguageCode, OwningBackend };
 
 export type FontSizeScale = "default" | "medium" | "large" | "xlarge";
+/** UI color theme. "system" follows the OS/browser prefers-color-scheme. */
+export type ThemePreference = "system" | "light" | "dark";
 export type SessionTimeoutOption = "never" | "5m" | "15m" | "30m";
 export type NotificationPrivacyMode = "detailed" | "minimal";
 
@@ -119,6 +121,7 @@ export const ALL_CATEGORIES: FindingCategory[] = [
   "username",
   "bank_account",
   "financial",
+  "government_id",
 ];
 
 export type PresetId =
@@ -147,6 +150,7 @@ export const PRESET_CATEGORIES: Record<Exclude<PresetId, "custom">, FindingCateg
     "email",
     "possible_name",
     "ip_address",
+    "government_id",
   ],
   pci: [
     "payment_card",
@@ -168,6 +172,7 @@ export const PRESET_CATEGORIES: Record<Exclude<PresetId, "custom">, FindingCateg
     "username",
     "bank_account",
     "financial",
+    "government_id",
   ],
   developer: [
     "secrets",
@@ -301,6 +306,8 @@ export interface Settings {
   language: LanguageCode;
   /** Visual text scaling size for low-vision & accessibility. */
   fontSize: FontSizeScale;
+  /** UI color theme: system (default), light, or dark. */
+  theme: ThemePreference;
   /** High contrast display mode with strengthened borders and high visibility colors. */
   highContrast: boolean;
   /** Dyslexia-friendly text spacing (enhanced letter spacing and line height). */
@@ -386,6 +393,7 @@ export const DEFAULT_SETTINGS: Settings = {
     "username",
     "bank_account",
     "financial",
+    "government_id",
   ],
   confidenceThresholds: defaultThresholds(),
   maskPadding: 4,
@@ -404,6 +412,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ocrLanguage: "eng",
   language: "en",
   fontSize: "default",
+  theme: "system",
   highContrast: false,
   dyslexiaMode: false,
   reducedMotion: false,
@@ -431,6 +440,7 @@ export function isCategory(value: unknown): value is FindingCategory {
 
 const VALID_LANGUAGES = new Set<LanguageCode>(["en", "es", "fr", "de", "ja", "pt", "zh"]);
 const VALID_FONT_SIZES = new Set<FontSizeScale>(["default", "medium", "large", "xlarge"]);
+const VALID_THEMES = new Set<ThemePreference>(["system", "light", "dark"]);
 const VALID_TIMEOUTS = new Set<SessionTimeoutOption>(["never", "5m", "15m", "30m"]);
 const VALID_REDACTION_STYLES = new Set<RedactionStyle>(["blackout", "whiteout", "stamp"]);
 const VALID_CLINIC_MODES = new Set<ClinicMode>(["general", "pediatrics", "obgyn", "geriatrics", "urology"]);
@@ -504,6 +514,10 @@ export function normalizeSettings(raw: unknown): Settings {
     ? (raw.fontSize as FontSizeScale)
     : base.fontSize;
 
+  const theme = typeof raw.theme === "string" && VALID_THEMES.has(raw.theme as ThemePreference)
+    ? (raw.theme as ThemePreference)
+    : base.theme;
+
   const highContrast = raw.highContrast === true;
   const dyslexiaMode = raw.dyslexiaMode === true;
   const reducedMotion = raw.reducedMotion === true;
@@ -567,6 +581,7 @@ export function normalizeSettings(raw: unknown): Settings {
     ocrLanguage,
     language,
     fontSize,
+    theme,
     highContrast,
     dyslexiaMode,
     reducedMotion,
@@ -597,26 +612,46 @@ export async function loadSettings(): Promise<Settings> {
   }
   const raw = await chrome.storage.local.get([
     SETTINGS_KEY,
-    "gw_applied_managed_policy",
     "governworld.device.pin",
   ]);
   // eslint-disable-next-line security/detect-object-injection
   const settings = normalizeSettings(raw[SETTINGS_KEY]);
-  // F-55: A verified signed policy (managed envelope or device pin) is
-  // authoritative over local user preferences for enforced scanner categories.
-  const managed = raw["gw_applied_managed_policy"] as
-    | { settings?: { enforcedCategories?: unknown } }
-    | undefined;
-  const devicePin = raw["governworld.device.pin"] as
-    | { policy?: { enabledCategories?: unknown } }
-    | undefined;
-  const policyCategories = Array.isArray(managed?.settings?.enforcedCategories)
-    ? managed.settings.enforcedCategories
-    : Array.isArray(devicePin?.policy?.enabledCategories)
-      ? devicePin.policy.enabledCategories
-      : undefined;
-  if (policyCategories) {
-    return { ...settings, enabledCategories: policyCategories.filter(isCategory) };
+  // Issue 45 / F-55: stored policy categories must never be trusted raw.
+  // Re-verify through the enterprise path (managed storage, or the signed
+  // envelope + enrollment + pinned key); anything present-but-unverifiable
+  // fails closed to every category instead of silently narrowing coverage
+  // (an empty stored array previously turned every category off).
+  // Deliberate semantics, unchanged for a *verified* policy: a non-empty
+  // enforced set is exact (it replaces user categories, as F-55 shipped);
+  // an empty enforced set is "no mandate", never "disable everything", so
+  // user categories stand. Floor/union semantics remain the deliberate
+  // choice in resolveEffectiveProtection, not silently introduced here.
+  // The legacy device pin has no verifier anywhere in the codebase, so its
+  // mere presence is unverifiable policy state and fails closed too.
+  if (raw["governworld.device.pin"] !== undefined && raw["governworld.device.pin"] !== null) {
+    return { ...settings, enabledCategories: [...ALL_CATEGORIES] };
+  }
+  try {
+    const ep = await import("./enterprisePolicy.js");
+    const policy = await ep.loadEnterprisePolicy();
+    if (policy.managed && !policy.valid) {
+      return { ...settings, enabledCategories: [...ALL_CATEGORIES] };
+    }
+    if (policy.managed && policy.enforcedCategories.length > 0) {
+      return { ...settings, enabledCategories: [...policy.enforcedCategories] };
+    }
+  } catch {
+    // Verification unavailable while policy state may exist: fail closed
+    // only if a stored policy envelope is actually present; a plain
+    // consumer install with no policy keeps user settings.
+    try {
+      const probe = await chrome.storage.local.get("gw_applied_managed_policy");
+      if (probe["gw_applied_managed_policy"] !== undefined && probe["gw_applied_managed_policy"] !== null) {
+        return { ...settings, enabledCategories: [...ALL_CATEGORIES] };
+      }
+    } catch {
+      return { ...settings, enabledCategories: [...ALL_CATEGORIES] };
+    }
   }
   return settings;
 }

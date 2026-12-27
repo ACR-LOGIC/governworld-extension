@@ -22,11 +22,12 @@ import {
 } from "../src/popup/uxBlockers.js";
 import { UI_TRANSLATIONS, t } from "../src/shared/i18n.js";
 import { normalizeRedactionOptions } from "../src/shared/messages.js";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const norm = (p: string) => readFileSync(join(root, p), "utf8").replace(/\r\n/g, "\n");
-const popupTs = norm("src/popup/popup.ts");
-const popupHtml = norm("src/popup/index.html");
+const popupTs = norm("src/popup/popup.ts") + "\n" + norm("src/popup/settingsPage.ts");
+const popupHtml = renderPopupHtml().replace(/\r\n/g, "\n");
 const workerTs = norm("src/service-worker/index.ts");
 const LOCALES = ["en", "es", "fr", "de", "ja", "pt", "zh"] as const;
 

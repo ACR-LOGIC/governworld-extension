@@ -95,6 +95,7 @@ export function isMaskedPreview(category: FindingCategory, preview: string): boo
     case "medical_record_number":
     case "member_id":
     case "address":
+    case "government_id":
     case "custom":
       return ALL_MASKED_PREVIEW_RE.test(preview);
     default:
@@ -112,7 +113,8 @@ export function isFinding(value: unknown): value is Finding {
     value.source !== "gateway" &&
     value.source !== "attr" &&
     value.source !== "custom-pattern" &&
-    value.source !== "selection"
+    value.source !== "selection" &&
+    value.source !== "field-tag"
   ) return false;
   if (typeof value.preview !== "string" || !isMaskedPreview(value.category, value.preview)) return false;
   if (
@@ -139,6 +141,10 @@ export function isFinding(value: unknown): value is Finding {
     value.leftVisibleReason !== "no-page-rect" &&
     value.leftVisibleReason !== "deselected"
   ) return false;
+  if (value.mismatch !== undefined) {
+    if (!isRecord(value.mismatch) || !isCategory(value.mismatch.declaredCategory)) return false;
+    if (value.mismatch.detectedCategory !== undefined && !isCategory(value.mismatch.detectedCategory)) return false;
+  }
   if (value.source === "attr") {
     if (typeof value.attribute !== "string" || !ATTRIBUTE_NAMES.has(value.attribute) || value.selected !== false) return false;
   } else if (value.attribute !== undefined) return false;
@@ -160,6 +166,7 @@ export function normalizeFindingArray(value: unknown): Finding[] | null {
     ...(finding.contextPreview !== undefined ? { contextPreview: finding.contextPreview } : {}),
     ...(finding.entityType !== undefined ? { entityType: finding.entityType } : {}),
     ...(finding.attribute !== undefined ? { attribute: finding.attribute } : {}),
+    ...(finding.mismatch !== undefined ? { mismatch: { ...finding.mismatch } } : {}),
     ...(finding.frameId !== undefined ? { frameId: finding.frameId } : {}),
     ...(finding.leftVisibleReason !== undefined ? { leftVisibleReason: finding.leftVisibleReason } : {}),
     selected: finding.selected,

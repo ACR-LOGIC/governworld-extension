@@ -27,6 +27,7 @@ import { findingsFromOcrPages } from "../src/document-pipeline/core.js";
 import type { OcrPageResult, OcrToken } from "../src/document-pipeline/ocr.js";
 import { ALL_CATEGORIES, DEFAULT_SETTINGS, normalizeSettings } from "../src/shared/settings.js";
 import { validateMessage } from "../src/shared/messages.js";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => readFileSync(join(extRoot, p), "utf8").replace(/\r\n/g, "\n");
@@ -263,7 +264,7 @@ describe("paste/submit guard enforcement with Priority Items", () => {
     const popup = read("src/popup/popup.ts");
     expect(popup).toContain("Priority Items are not checked until you unlock again");
     expect(popup).toContain("While locked, Priority Items are not checked");
-    expect(read("src/popup/index.html")).toContain("While it is locked, they are not checked");
+    expect(renderPopupHtml()).toContain("While it is locked, they are not checked");
     expect(read("src/content/pasteGuard.ts")).toContain(
       "Priority Items are locked and were not checked."
     );

@@ -197,6 +197,15 @@ export function classifyLoginForm(
   };
 }
 
+/** Suppression scope for field-tagging: only username/email fields of a
+ * form that actually classifies as login (all such fields, not just first). */
+export function isLoginUsernameField(el: HTMLElement, doc: Document = document): boolean {
+  const form = el.closest?.("form") as HTMLFormElement | null;
+  if (!form) return false;
+  const cls = classifyLoginForm(form, doc);
+  return cls.isLogin && (cls.usernameField === el || isUsernameOrEmailInput(el));
+}
+
 /**
  * Narrow rule: allow ONLY a lone email in the username/email field of an
  * active login-classified form, provided no other non-password field in that

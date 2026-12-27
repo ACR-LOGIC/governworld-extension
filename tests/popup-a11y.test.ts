@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyI18nToDom, t } from "../src/shared/i18n.js";
+import { renderPopupHtml, shellSurfaces } from "./helpers/shell-html.js";
 
 const rootDir = resolve(__dirname, "..");
 
@@ -14,8 +15,7 @@ function readRepoFile(relPath: string): string {
 
 describe("popup & sidepanel accessibility and metadata", () => {
   it("includes a non-empty meta description in both popup and sidepanel HTML", () => {
-    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readRepoFile(file);
+    for (const [file, html] of shellSurfaces()) {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const meta = doc.querySelector('meta[name="description"]');
       expect(meta, file).not.toBeNull();
@@ -24,7 +24,7 @@ describe("popup & sidepanel accessibility and metadata", () => {
   });
 
   it("raises faint label and warning text contrast and enforces 24px help-link targets in CSS", () => {
-    for (const file of ["src/popup/popup.css", "src/sidepanel/sidepanel.css"]) {
+    for (const file of ["src/ui/shared.css", "src/ui/shared.css"]) {
       const css = readRepoFile(file);
 
       expect(css, file).toContain("--text-faint: #94a3b8;");
@@ -52,8 +52,7 @@ describe("popup & sidepanel accessibility and metadata", () => {
   });
 
   it("associates form labels, dialog modal attributes, and document heading hierarchy cleanly", () => {
-    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readRepoFile(file);
+    for (const [file, html] of shellSurfaces()) {
       const doc = new DOMParser().parseFromString(html, "text/html");
 
       // Zero orphaned inputs outside labels / aria-label.
@@ -87,8 +86,7 @@ describe("popup & sidepanel accessibility and metadata", () => {
   });
 
   it("ensures every help-link button with data-i18n-aria-label has matching static fallback aria-label", () => {
-    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readRepoFile(file);
+    for (const [file, html] of shellSurfaces()) {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const buttons = doc.querySelectorAll<HTMLButtonElement>(
         "button.help-link[data-i18n][data-i18n-aria-label]"
@@ -107,7 +105,7 @@ describe("popup & sidepanel accessibility and metadata", () => {
   });
 
   it("preserves visible button text in computed aria-label during applyI18nToDom", () => {
-    const html = readRepoFile("src/popup/index.html");
+    const html = renderPopupHtml();
     const doc = new DOMParser().parseFromString(html, "text/html");
 
     applyI18nToDom(doc, "en");

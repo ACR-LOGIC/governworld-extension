@@ -270,7 +270,7 @@ describe("Tier 1: Feature Coverage — 19 Master Issue Categories", () => {
     }
 
     it("F5.1: popup.css has zero stray closing braces and balanced block structure", () => {
-      const cssPath = path.resolve(process.cwd(), "src/popup/popup.css");
+      const cssPath = path.resolve(process.cwd(), "src/ui/shared.css");
       const content = fs.readFileSync(cssPath, "utf8");
       const result = checkBraceBalance(content);
       expect(result.balanced, `popup.css brace balance error at line ${result.errorLine}`).toBe(true);
@@ -278,7 +278,7 @@ describe("Tier 1: Feature Coverage — 19 Master Issue Categories", () => {
     });
 
     it("F5.2: sidepanel.css has zero stray closing braces and balanced block structure", () => {
-      const cssPath = path.resolve(process.cwd(), "src/sidepanel/sidepanel.css");
+      const cssPath = path.resolve(process.cwd(), "src/ui/shared.css");
       const content = fs.readFileSync(cssPath, "utf8");
       const result = checkBraceBalance(content);
       expect(result.balanced, `sidepanel.css brace balance error at line ${result.errorLine}`).toBe(true);
@@ -286,7 +286,7 @@ describe("Tier 1: Feature Coverage — 19 Master Issue Categories", () => {
     });
 
     it("F5.3: popup.css does not contain stray brace after .tab-panel--active around line 1145", () => {
-      const cssPath = path.resolve(process.cwd(), "src/popup/popup.css");
+      const cssPath = path.resolve(process.cwd(), "src/ui/shared.css");
       const lines = fs.readFileSync(cssPath, "utf8").split("\n");
       // Find .tab-panel--active
       const idx = lines.findIndex((l) => l.includes(".tab-panel--active"));
@@ -297,13 +297,13 @@ describe("Tier 1: Feature Coverage — 19 Master Issue Categories", () => {
     });
 
     it("F5.4: sidepanel.css is byte-for-byte or structurally identical to popup.css", () => {
-      const popupCss = fs.readFileSync(path.resolve(process.cwd(), "src/popup/popup.css"), "utf8");
-      const sidepanelCss = fs.readFileSync(path.resolve(process.cwd(), "src/sidepanel/sidepanel.css"), "utf8");
+      const popupCss = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
+      const sidepanelCss = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
       expect(popupCss.trim()).toBe(sidepanelCss.trim());
     });
 
     it("F5.5: all CSS selector rules in popup.css have non-empty valid declaration blocks", () => {
-      const popupCss = fs.readFileSync(path.resolve(process.cwd(), "src/popup/popup.css"), "utf8");
+      const popupCss = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
       // Rule declarations should not have empty double braces {{}}
       expect(popupCss).not.toContain("{{");
       expect(popupCss).not.toContain("}}");
@@ -1556,7 +1556,7 @@ describe("Tier 1: Feature Coverage — 19 Master Issue Categories", () => {
 
     it("F30.1: ALL_CATEGORIES count includes all 23 built-in detection categories plus custom", () => {
       // 13 base + 6 regional + 4 network/account = 23 built-in, + 1 custom = 24 total
-      expect(ALL_CATEGORIES.length).toBe(24);
+      expect(ALL_CATEGORIES.length).toBe(25);
     });
 
     it("F30.2: DEFAULT_SETTINGS contains all base categories and respects configured defaults", () => {

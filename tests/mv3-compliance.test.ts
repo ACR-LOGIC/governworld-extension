@@ -16,17 +16,17 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** HTML pages that ship inside the extension package (see build.mjs copy list). */
 const EXTENSION_PAGES = [
-  "src/popup/index.html",
+  "src/ui/shell.html",
   "src/popup/privacy.html",
   "src/popup/legal.html",
   "src/popup/redact.html",
   "src/popup/review.html",
-  "src/sidepanel/sidepanel.html",
   "src/offscreen/offscreen.html",
 ];
 
@@ -103,17 +103,15 @@ describe("retired capabilities", () => {
   // confidence sliders were removed because the detection engine, not the user,
   // owns those thresholds. Both decisions are product boundaries, so they are
   // asserted here rather than left to review.
-  const PAGES = ["src/popup/index.html", "src/sidepanel/sidepanel.html"];
+  const PAGES = shellSurfaces();
 
-  it.each(PAGES)("%s has no rule pack import/export controls", (relativePath) => {
-    const html = readFileSync(join(extRoot, relativePath), "utf8");
+  it.each(PAGES)("%s has no rule pack import/export controls", (relativePath, html) => {
     for (const id of ["import-pack-btn", "export-pack-btn", "rule-pack-file", "rule-pack-status"]) {
       expect(html, `${relativePath} still references #${id}`).not.toContain(id);
     }
   });
 
-  it.each(PAGES)("%s has no per-detector confidence sliders", (relativePath) => {
-    const html = readFileSync(join(extRoot, relativePath), "utf8");
+  it.each(PAGES)("%s has no per-detector confidence sliders", (relativePath, html) => {
     expect(html, `${relativePath} still renders a confidence threshold list`).not.toContain("threshold-list");
     expect(html, `${relativePath} must not ship an inline range input`).not.toMatch(/type="range"/);
   });

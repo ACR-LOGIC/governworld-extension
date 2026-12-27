@@ -18,7 +18,7 @@ import { docSandboxString } from "./docSandboxStrings.js";
  * resume, export, print, or review anything.
  */
 
-type View = "setup" | "passcode" | "question" | "locked24h" | "reset-required" | "reset-confirm";
+type View = "setup" | "passcode" | "question" | "locked24h" | "reset-required" | "reset-confirm" | "skip-confirm" | "skip-ask";
 
 let activeResolve: ((ready: boolean) => void) | null = null;
 let currentLang: LanguageCode = "en";
@@ -79,6 +79,14 @@ function render(state: DocSandboxState, view?: View): void {
   const primary = $<HTMLButtonElement>("doc-sandbox-primary-btn");
   const resetBtn = $<HTMLButtonElement>("doc-sandbox-reset-btn");
   const cancelBtn = $<HTMLButtonElement>("doc-sandbox-cancel-btn");
+  const altBtn = $<HTMLButtonElement>("doc-sandbox-alt-btn");
+  if (altBtn) {
+    altBtn.hidden = !(currentView === "setup" || currentView === "skip-confirm" || currentView === "skip-ask");
+    altBtn.textContent = docSandboxString(
+      currentLang,
+      currentView === "setup" ? "doc_sandbox_skip_btn" : currentView === "skip-confirm" ? "doc_sandbox_skip_no_btn" : "doc_sandbox_skip_dont_ask_btn",
+    );
+  }
 
   if (setupFields) setupFields.hidden = currentView !== "setup";
   const labelKeys: Array<[string, string]> = [
@@ -155,6 +163,16 @@ function render(state: DocSandboxState, view?: View): void {
       if (explain) explain.textContent = docSandboxString(currentLang, "doc_sandbox_reset_required");
       if (primary) primary.textContent = docSandboxString(currentLang, "doc_sandbox_unlock_btn");
       break;
+    case "skip-confirm":
+      if (title) title.textContent = docSandboxString(currentLang, "doc_sandbox_skip_title");
+      if (explain) explain.textContent = docSandboxString(currentLang, "doc_sandbox_skip_warn");
+      if (primary) primary.textContent = docSandboxString(currentLang, "doc_sandbox_skip_yes_btn");
+      break;
+    case "skip-ask":
+      if (title) title.textContent = docSandboxString(currentLang, "doc_sandbox_skip_ask_title");
+      if (explain) explain.textContent = docSandboxString(currentLang, "doc_sandbox_skip_ask_explain");
+      if (primary) primary.textContent = docSandboxString(currentLang, "doc_sandbox_skip_ask_again_btn");
+      break;
     case "reset-confirm":
       if (title) title.textContent = docSandboxString(currentLang, "doc_sandbox_reset_btn");
       if (explain) explain.textContent = docSandboxString(currentLang, "doc_sandbox_reset_warn");
@@ -183,7 +201,7 @@ function close(ready: boolean): void {
  * in the reset-confirm view. The user's original file outside the sandbox
  * is not in this store and is never touched.
  */
-async function performResetWipe(): Promise<void> {
+async function wipeStagedCopies(): Promise<void> {
   await wipeAllStagedRecords();
   try {
     await chrome.storage?.local?.remove("pendingRedactedDownloads");
@@ -197,12 +215,16 @@ async function performResetWipe(): Promise<void> {
     // Session descriptors expire with the browser session.
   }
   await clearStagedMarker().catch(() => undefined);
-  await docSandbox().clearConfig();
   try {
     await chrome.runtime?.sendMessage?.({ type: "POPUP_PENDING_DOWNLOADS_GET", requestId: crypto.randomUUID() });
   } catch {
     // Banner refresh is best-effort; storage already reflects the wipe.
   }
+}
+
+async function performResetWipe(): Promise<void> {
+  await wipeStagedCopies();
+  await docSandbox().clearConfig();
 }
 
 async function onPrimary(): Promise<void> {
@@ -229,6 +251,16 @@ async function onPrimary(): Promise<void> {
       await sandbox.setup({ passcode, question1, answer1, question2, answer2 });
       // Anything staged before setup (plaintext) is encrypted now.
       await migratePlaintextStagedRecords().catch(() => 0);
+      close(true);
+      return;
+    }
+    if (currentView === "skip-confirm") {
+      // Yes: keep saved without a passcode; then ask about re-entry offers.
+      render(await sandbox.getState(), "skip-ask");
+      return;
+    }
+    if (currentView === "skip-ask") {
+      await sandbox.setSkipPreference("keep-unprotected", true);
       close(true);
       return;
     }
@@ -259,12 +291,36 @@ async function onPrimary(): Promise<void> {
   }
 }
 
+async function onAlt(): Promise<void> {
+  if (busy) return;
+  busy = true;
+  setError(null);
+  try {
+    const sandbox = docSandbox();
+    if (currentView === "setup") {
+      render(await sandbox.getState(), "skip-confirm");
+    } else if (currentView === "skip-confirm") {
+      // No: delete staged copies on timeout/browser close; re-enter later.
+      await sandbox.setSkipPreference("delete-on-timeout", false);
+      close(true);
+    } else if (currentView === "skip-ask") {
+      await sandbox.setSkipPreference("keep-unprotected", false);
+      close(true);
+    }
+  } catch (error) {
+    setError(error instanceof Error ? error.message : String(error));
+  } finally {
+    busy = false;
+  }
+}
+
 let wired = false;
 function wire(): void {
   if (wired) return;
   wired = true;
   $("doc-sandbox-primary-btn")?.addEventListener("click", () => void onPrimary());
   $("doc-sandbox-cancel-btn")?.addEventListener("click", () => close(false));
+  $("doc-sandbox-alt-btn")?.addEventListener("click", () => void onAlt());
   $("doc-sandbox-reset-btn")?.addEventListener("click", () => {
     void (async () => {
       setError(null);
@@ -286,7 +342,8 @@ function wire(): void {
 
 /**
  * Gate for document entry points. Resolves true only when the sandbox is
- * set up and unlocked (prompting for setup/unlock/questions as needed);
+ * set up and unlocked, or in a chosen skip-passcode mode (prompting for
+ * setup/skip choices/unlock/questions as needed);
  * false when the user cancels or the sandbox is in its 24-hour lockout and
  * they choose not to reset.
  */
@@ -297,14 +354,31 @@ export async function ensureDocSandboxReady(
   currentLang = lang;
   const sandbox = docSandbox();
   if (!sandbox.storageAvailable) return true;
+  // Skip-passcode delete-on-timeout: expiry (idle/browser close) deletes the
+  // staged copies before anything can open them, exactly as chosen.
+  const wiped = await sandbox.enforceSkipExpiry(wipeStagedCopies).catch(() => false);
+  if (wiped && !options?.requireSetup) return false;
   const state = await sandbox.getState();
   if (state.configured && state.unlocked) return true;
-  // Setup is prompted when a document is first staged (upload/capture).
-  // Other gates (resume/export/print/review of work staged before setup
-  // existed) only prompt once a passcode is set and locked, so existing
-  // flows are not interrupted mid-job; the next upload sets the passcode
-  // and migrates any plaintext staged records to encrypted form.
-  if (!state.configured && !options?.requireSetup) return true;
+  if (!state.configured && state.skipPreference) {
+    const status = await sandbox.skipSessionStatus();
+    if (status === "active") {
+      await sandbox.touchSkipActivity();
+      return true;
+    }
+    // Re-entry after timeout/browser close in keep mode.
+    if (!state.skipPreference.askAgain) {
+      await sandbox.beginSkipSession();
+      return true;
+    }
+    // askAgain: fall through to the setup dialog, which offers setting a
+    // passcode now or skipping again (with the same warned choices).
+  } else if (!state.configured && !options?.requireSetup) {
+    // Setup is prompted when a document is first staged (upload/capture).
+    // Other gates only prompt once a passcode is set and locked, so existing
+    // flows are not interrupted mid-job.
+    return true;
+  }
   wire();
   const dialog = $("doc-sandbox-dialog") as HTMLDialogElement | null;
   if (!dialog) return false;

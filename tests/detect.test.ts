@@ -456,3 +456,15 @@ describe("Unicode email exact-span detection (P5)", () => {
     expect(detect("1234@5678 and user@localhost", ["email"])).toEqual([]);
   });
 });
+
+describe("government_id detector (combined9)", () => {
+  it("label-context DL/state ID values tag; bare numbers do not", () => {
+    const cats = ["government_id", "phone", "ssn"] as const;
+    expect(detect("Driver's license: A1234567", [...cats]).filter(m=>m.category==="government_id").map(m=>m.value)).toEqual(["A1234567"]);
+    expect(detect("DL number 12345678", [...cats]).filter(m=>m.category==="government_id").map(m=>m.value)).toEqual(["12345678"]);
+    expect(detect("State ID: TX-998877", [...cats]).filter(m=>m.category==="government_id").map(m=>m.value)).toEqual(["TX-998877"]);
+    expect(detect("Order 12345678 shipped, ref A1234567", [...cats]).filter(m=>m.category==="government_id")).toEqual([]);
+    expect(maskValue("government_id", "A1234567")).toBe("********");
+    expect(placeholderLabelFor("government_id")).toBe("GOV ID");
+  });
+});

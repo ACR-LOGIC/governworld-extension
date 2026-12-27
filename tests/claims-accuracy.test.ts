@@ -20,6 +20,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BUNDLED_OCR_CODES, BUNDLED_OCR_LANGUAGES } from "../src/shared/ocrLanguages.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel: string) => readFileSync(join(extRoot, rel), "utf8");
@@ -86,7 +87,7 @@ describe("no claim outruns the implementation", () => {
     // Page text and documents genuinely never leave, and that narrower claim is
     // what the copy now makes. The unqualified version is not defensible while
     // account linking and the separate Share Rule gateway submission exist.
-    for (const file of [...MARKETING, "src/popup/index.html"]) {
+    for (const file of [...MARKETING, "src/ui/shell.html"]) {
       const text = proseKeepingUrls(read(file)).replace(/\s+/g, " ");
       const broad = /your data never leaves|without any data ever leaving|strictly local/i;
       expect(text, `${file} makes an absolute egress claim`).not.toMatch(broad);
@@ -181,8 +182,8 @@ describe("no claim outruns the implementation", () => {
     // This is the claim a user actually reads at the point of choosing a
     // language, so it matters more than the README; it is plain markup, so no
     // type-check or i18n key would catch a stale list here.
-    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const card = read(file).match(/id="guide-ocr-languages"[\s\S]{0,600}?<\/div>/)?.[0];
+    for (const [file, fileHtml] of shellSurfaces()) {
+      const card = fileHtml.match(/id="guide-ocr-languages"[\s\S]{0,600}?<\/div>/)?.[0];
       expect(card, `${file} has no OCR guide card`).toBeDefined();
       const text = card as string;
       const bundledLabels = new Set(BUNDLED_OCR_LANGUAGES.map((l) => l.label.toLowerCase()));
@@ -213,8 +214,7 @@ describe("community rule packs entirely removed", () => {
   // 2026-12-12 decision. No form, no Help claims, no "Check for Updates",
   // no dead community surface remains in Logic or Help.
   it("no community rule-pack UI remains in popup or sidepanel HTML", () => {
-    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = read(file);
+    for (const [file, html] of shellSurfaces()) {
       expect(html, `${file} must not contain community-sources-accordion`).not.toContain(
         "community-sources-accordion",
       );

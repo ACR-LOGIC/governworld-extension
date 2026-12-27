@@ -15,6 +15,7 @@ import {
   type ParentalEnforcement,
 } from "../src/shared/familyGuardVault.js";
 import { UI_TRANSLATIONS } from "../src/shared/i18n.js";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CODE = "my-code-1234";
@@ -218,7 +219,7 @@ describe("parental enforcement in the page", () => {
 });
 
 describe("popup UI wiring", () => {
-  const html = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
+  const html = renderPopupHtml();
   const popupTs = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
   const contentTs = readFileSync(join(extRoot, "src/content/content.ts"), "utf8");
   const siteProtectionTs = readFileSync(join(extRoot, "src/service-worker/siteProtection.ts"), "utf8");

@@ -19,13 +19,17 @@ import {
   redactedManifestKey,
   type RedactedDocRef,
 } from "../shared/docStore.js";
+import { applyThemeFromStorage } from "../ui/theme.js";
+
+// Screen chrome follows the stored theme (popup.css palette); print output
+// stays white via redact.html's @media print rules regardless of theme.
+void applyThemeFromStorage();
 
 const qs = <T extends HTMLElement>(id: string): T | null => document.getElementById(id) as T | null;
 
 const titleEl = qs<HTMLElement>("print-title");
 const countEl = qs<HTMLElement>("print-count");
 const statusEl = qs<HTMLElement>("print-status");
-const noteEl = qs<HTMLElement>("print-note");
 const sheetsEl = qs<HTMLElement>("sheets");
 const printBtn = qs<HTMLButtonElement>("print-btn");
 const pdfBtn = qs<HTMLButtonElement>("pdf-btn");
@@ -40,14 +44,24 @@ function say(message: string): void {
   if (statusEl) statusEl.textContent = message;
 }
 
-function fail(message: string): void {
-  say(message);
-  if (noteEl) {
-    noteEl.hidden = false;
-    noteEl.textContent = message;
+function setPrintEnabled(enabled: boolean): void {
+  for (const btn of [printBtn, pdfBtn]) {
+    if (!btn) continue;
+    btn.disabled = !enabled;
+    if (enabled) btn.removeAttribute("aria-disabled");
+    else btn.setAttribute("aria-disabled", "true");
   }
-  if (printBtn) printBtn.setAttribute("aria-disabled", "true");
-  if (pdfBtn) pdfBtn.setAttribute("aria-disabled", "true");
+}
+
+function fail(message: string): void {
+  // Status only: #print-note is the standing check-it-yourself disclaimer
+  // (and the buttons' aria-describedby target), not a second error slot.
+  // Writing the message to both showed it twice in the empty state.
+  say(message);
+  // A failed/partial render must never be printable, even if a later
+  // code path mistakenly re-enables the buttons.
+  manifest = null;
+  setPrintEnabled(false);
 }
 
 let manifest: RedactedDocRef | null = null;
@@ -58,15 +72,15 @@ function releaseUrls(): void {
   for (const url of objectUrls.splice(0)) URL.revokeObjectURL(url);
 }
 
-async function render(ref: RedactedDocRef): Promise<void> {
-  if (!sheetsEl) return;
+async function render(ref: RedactedDocRef): Promise<boolean> {
+  if (!sheetsEl) return false;
   sheetsEl.replaceChildren();
 
   for (const page of ref.pages.toSorted((a, b) => a.pageIndex - b.pageIndex)) {
     const bytes = await getDocBytes(page.key);
     if (!bytes) {
       fail("This redacted document is no longer available. Re-run the redaction to print it again.");
-      return;
+      return false;
     }
     const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
     objectUrls.push(url);
@@ -97,6 +111,7 @@ async function render(ref: RedactedDocRef): Promise<void> {
     countEl.textContent = `${n} page${n === 1 ? "" : "s"} · ${ref.redactedCount} redaction${ref.redactedCount === 1 ? "" : "s"}`;
     countEl.hidden = false;
   }
+  return true;
 }
 
 async function load(): Promise<void> {
@@ -135,17 +150,19 @@ async function load(): Promise<void> {
   document.title = `GovernWorld — ${manifest.name}`;
   if (titleEl) titleEl.textContent = manifest.name;
   try {
-    await render(manifest);
-    say("Ready to print.");
-    if (printBtn) printBtn.removeAttribute("aria-disabled");
-    if (pdfBtn) pdfBtn.removeAttribute("aria-disabled");
+    // render() may fail mid-pages (missing page bytes): its fail() message
+    // and disabled buttons win; never claim ready on a partial document.
+    if (await render(manifest)) {
+      say("Ready to print.");
+      setPrintEnabled(true);
+    }
   } catch (error) {
     fail(`The redacted pages could not be displayed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
 printBtn?.addEventListener("click", () => {
-  if (!manifest || printBtn.getAttribute("aria-disabled") === "true") return;
+  if (!manifest || printBtn.disabled) return;
   // window.print() opens Chrome's own print dialog, where "Save as PDF" is one
   // of the destinations. It is the only print path available to an extension
   // without new permissions: chrome.printing is policy-gated for enterprises, and
@@ -155,7 +172,7 @@ printBtn?.addEventListener("click", () => {
 });
 
 pdfBtn?.addEventListener("click", () => {
-  if (!manifest || pdfBtn.getAttribute("aria-disabled") === "true") return;
+  if (!manifest || pdfBtn.disabled) return;
   say("Use the print dialog and choose “Save as PDF” as the destination.");
   window.print();
 });

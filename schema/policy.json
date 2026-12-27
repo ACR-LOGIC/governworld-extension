@@ -45,7 +45,8 @@
           "ip_address",
           "username",
           "bank_account",
-          "financial"
+          "financial",
+          "government_id"
         ]
       }
     }

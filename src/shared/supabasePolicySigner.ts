@@ -33,6 +33,7 @@ export const ALL_CATEGORIES = [
   "username",
   "bank_account",
   "financial",
+  "government_id",
 ] as const;
 
 const CATEGORY_SET = new Set<string>(ALL_CATEGORIES);

@@ -26,10 +26,11 @@ import {
 import type { TenantContext } from "../src/api/types.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 
 const workerSrc = readFileSync(join(process.cwd(), "src/service-worker/index.ts"), "utf8");
 const popupSrc = readFileSync(join(process.cwd(), "src/popup/popup.ts"), "utf8");
-const popupMarkup = readFileSync(join(process.cwd(), "src/popup/index.html"), "utf8");
+const popupMarkup = renderPopupHtml();
 
 const tenant = (roles: string[], verified = true): TenantContext => ({
   tenant_id: "acme",

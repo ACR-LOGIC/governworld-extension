@@ -4,7 +4,7 @@ import { ensureInvokerPolyfill } from "../shared/webPlatformPolyfills.js";
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { validateMessage } from "../shared/messages.js";
 import { authoritativeFindingCount, countSummary, leftVisibleLabelKey } from "../shared/scanTruth.js";
-import { previewObjectUrl } from "../shared/docStore.js";
+import { listDocKeys, previewObjectUrl } from "../shared/docStore.js";
 import {
   ensureDocSandboxReady,
   isDocSandboxLockedForUi,
@@ -28,6 +28,7 @@ import {
   type Settings,
   type LanguageCode,
   type FontSizeScale,
+  type ThemePreference,
   type SessionTimeoutOption,
   DEFAULT_NOTIFICATION_PREFS,
   downgradeCoverageForReducedChecking,
@@ -43,6 +44,9 @@ import {
   loadManagementEnrollment,
 } from "../shared/managedPolicy.js";
 import { isFeatureUnlockedForUser } from "../shared/policyOwnership.js";
+import { applyTheme } from "../ui/theme.js";
+import { summarizeAuditLog } from "../shared/auditSummary.js";
+import { renderAuditSummary } from "../ui/auditSummaryView.js";
 import { detectBrowserFamily } from "../shared/browserFamily.js";
 import { buildDuplicateBrowserConflictMessage } from "../shared/multiBrowserLicensing.js";
 import { loadLocalLifecycleState } from "../service-worker/heartbeatService.js";
@@ -117,10 +121,11 @@ import type { PriorityItem, PriorityAction, PriorityMatchMode } from "../shared/
 import { t, applyI18nToDom, getCategoryLabel, getDisplayCategoryLabel, getPresetLabel } from "../shared/i18n.js";
 import { loginModeSessionKey } from "../shared/loginMode.js";
 import { createFindingMenu } from "./findingMenu.js";
+import { createMismatchBadge, createMismatchInfo as createSharedMismatchInfo, createRevealButton, sortMismatchesFirst } from "../ui/findings.js";
+import { initSettingsPage } from "./settingsPage.js";
 import {
   billingVisibility,
   canAdvanceFromProposals,
-  findSettingsControlMatches,
   isCurrentTabInvisible,
   openDialogSafely,
   signOutVisible,
@@ -296,6 +301,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   username: "Username / login",
   bank_account: "Bank account / routing number",
   financial: "Salary / compensation",
+  government_id: "Driver's license / government ID",
   custom: "Custom pattern",
 };
 
@@ -313,6 +319,7 @@ export const HEALTHCARE_CATEGORIES: FindingCategory[] = [
   "possible_name",
   "uk_nhs",
   "ip_address",
+  "government_id",
 ];
 
 export const INTERNATIONAL_CATEGORIES: FindingCategory[] = [
@@ -785,6 +792,14 @@ async function refreshStagedStorageAudit(): Promise<void> {
         orphanBytes += entry.bytes;
       }
     }
+    const stagedKeys = await listDocKeys().catch(() => [] as string[]);
+    const openStagedBtn = document.getElementById("doc-open-staged-btn") as HTMLButtonElement | null;
+    if (openStagedBtn) {
+      // Open is offered whenever a reopenable staged document exists, even
+      // after a browser close (durable descriptor), not only on fresh restore.
+      openStagedBtn.hidden = !stagedKeys.some((k) => k.endsWith("::session"));
+      openStagedBtn.textContent = docSandboxString(currentLang, "doc_sandbox_open_staged_btn");
+    }
     renderStagedStorageAudit({
       totalKeys: rawStats.keyCount,
       totalBytes: rawStats.totalBytes,
@@ -860,6 +875,8 @@ export function applyUiLanguage(lang: LanguageCode): void {
 export function applyAccessibilitySettings(settings: Settings): void {
   const root = document.documentElement;
   const body = document.body;
+
+  applyTheme(settings.theme);
 
   root.setAttribute("data-font-size", settings.fontSize);
   body.setAttribute("data-font-size", settings.fontSize);
@@ -1246,7 +1263,7 @@ async function fetchPageFindingValue(findingId: string): Promise<string | null> 
     if (typeof tabId !== "number") return null;
     const resp = (await chrome.tabs.sendMessage(
       tabId,
-      { type: "FINDING_ACTION_VALUE", findingId },
+      { type: "FINDING_ACTION_VALUE", findingId, sessionId: lastState?.sessionId },
       { frameId: 0 }
     )) as { ok?: boolean; value?: string } | undefined;
     return resp?.ok && typeof resp.value === "string" ? resp.value : null;
@@ -1268,6 +1285,13 @@ async function fetchDocumentFindingValue(fileKey: string, findingId: string): Pr
   }
 }
 
+function createMismatchInfo(finding: Finding): HTMLElement {
+  const declared = getDisplayCategoryLabel(currentLang, finding.mismatch!.declaredCategory);
+  const detected = finding.mismatch!.detectedCategory
+    ? getDisplayCategoryLabel(currentLang, finding.mismatch!.detectedCategory) : null;
+  return createSharedMismatchInfo(declared, detected);
+}
+
 export function renderFindings(findings: Finding[]): void {
   const list = document.getElementById("findings-list") as HTMLUListElement | null;
   const count = document.getElementById("results-count") as HTMLSpanElement | null;
@@ -1276,6 +1300,8 @@ export function renderFindings(findings: Finding[]): void {
   const filterBar = document.getElementById("findings-filter-bar") as HTMLElement | null;
   const filterInput = document.getElementById("findings-filter-input") as HTMLInputElement | null;
   if (!list || !count || !applyBtn) return;
+  // Mismatches lead the list (stable within each group).
+  findings = sortMismatchesFirst(findings);
 
   const summary = countSummary(findings, lastState?.totalFindings, lastState?.findingsTruncated);
   count.textContent = t(currentLang, "findings_detected_count", { count: summary.detected });
@@ -1307,6 +1333,7 @@ export function renderFindings(findings: Finding[]): void {
       if (!reportOnly) selectable += 1;
       if (finding.selected) selected += 1;
       const item = el("li", "finding");
+      if (finding.mismatch) item.classList.add("finding--mismatch");
       if (reportOnly) {
         item.classList.add("finding--report-only");
       } else {
@@ -1350,6 +1377,13 @@ export function renderFindings(findings: Finding[]): void {
         const entityBadge = el("span", "finding__badge-attr", finding.entityType.toUpperCase());
         head.append(entityBadge);
       }
+      if (finding.mismatch) {
+        const badge = createMismatchBadge(
+          getDisplayCategoryLabel(currentLang, finding.mismatch.declaredCategory),
+          finding.mismatch.detectedCategory ? getDisplayCategoryLabel(currentLang, finding.mismatch.detectedCategory) : null
+        );
+        head.append(badge, createMismatchInfo(finding));
+      }
       if (reportOnly) {
         const attrBadge = el(
           "span",
@@ -1382,6 +1416,7 @@ export function renderFindings(findings: Finding[]): void {
         const detail = el("div", "finding__name-detail", nameDetailText(finding.parsedName));
         meta.append(detail);
       }
+      head.append(createRevealButton(preview, finding.preview, () => fetchPageFindingValue(finding.id)));
       main.append(head, preview, meta);
 
       item.classList.add("finding--has-menu");
@@ -2103,12 +2138,14 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   const activityList = document.getElementById("activity-list");
 
   let events: AuditEvent[] = [];
+  let rawAuditEvents: unknown[] = [];
   try {
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
       const stored = (await chrome.storage.local.get(AUDIT_KEY)) as Record<string, unknown>;
       // eslint-disable-next-line security/detect-object-injection
       const raw = stored?.[AUDIT_KEY];
       if (Array.isArray(raw)) {
+        rawAuditEvents = raw;
         events = raw.filter((e): e is AuditEvent => Boolean(e && typeof e === "object" && "action" in e));
       }
     }
@@ -2154,6 +2191,9 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   if (findingsCountEl) findingsCountEl.textContent = String(totalFindings);
   if (protectedCountEl) protectedCountEl.textContent = String(totalProtected);
   if (pagesCountEl) pagesCountEl.textContent = String(totalPages);
+
+  const auditSummaryEl = document.getElementById("audit-summary");
+  if (auditSummaryEl) renderAuditSummary(auditSummaryEl, summarizeAuditLog(rawAuditEvents));
 
   // Compact Protection bar: current page only, from the one count summary
   // over the same findings/mask state every other surface uses. It used to
@@ -3248,7 +3288,7 @@ function renderDocFindings(): void {
   );
 
   for (const page of lastDoc.pages) {
-    for (const finding of page.findings) {
+    for (const finding of sortMismatchesFirst(page.findings)) {
       const item = el("li", "finding");
       const check = document.createElement("input");
       check.type = "checkbox";
@@ -3277,6 +3317,12 @@ function renderDocFindings(): void {
       const meta = el("div", "finding__meta");
       const confidence = el("div", "finding__confidence", `${confidenceLabel(finding.confidence)} (${Math.round(finding.confidence * 100)}%)`);
       meta.append(confidence);
+      if (finding.mismatch) {
+        item.classList.add("finding--mismatch");
+        head.append(createMismatchBadge(getDisplayCategoryLabel(currentLang, finding.mismatch.declaredCategory)),
+          createMismatchInfo(finding));
+      }
+      head.append(createRevealButton(preview, finding.preview, () => fetchDocumentFindingValue(lastDoc!.fileKey, finding.id)));
       main.append(head, preview, meta);
 
       const context = el("div", "finding__context", `Page ${page.index + 1} — ${finding.contextPreview ?? ""}`);
@@ -3661,6 +3707,11 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
     });
   });
 
+  const { switchSettingsPage } = initSettingsPage({
+    onBack: () => switchTab(lastPrimaryTab),
+    onOpenSettings: () => switchTab("settings"),
+  });
+
   const contextualGuideDialog = document.getElementById("contextual-guide-dialog") as HTMLDialogElement | null;
   const contextualGuideTitle = document.getElementById("contextual-guide-title") as HTMLHeadingElement | null;
   const contextualGuideBody = document.getElementById("contextual-guide-body") as HTMLDivElement | null;
@@ -3727,123 +3778,6 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
       switchSettingsPage("about");
       targetEl?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
-  });
-
-  const settingsNavBtns = document.querySelectorAll<HTMLButtonElement>(".settings-nav-btn");
-  const settingsPages = document.querySelectorAll<HTMLElement>(".settings-page");
-
-  function switchSettingsPage(pageId: string, scrollIntoView = false): void {
-    let activePage: HTMLElement | null = null;
-    settingsNavBtns.forEach((btn) => {
-      const isActive = btn.dataset.settingsPage === pageId;
-      btn.classList.toggle("settings-nav-btn--active", isActive);
-      if (isActive) btn.setAttribute("aria-current", "page");
-      else btn.removeAttribute("aria-current");
-    });
-    settingsPages.forEach((page) => {
-      const isActive = page.dataset.settingsPage === pageId;
-      page.hidden = !isActive;
-      page.classList.toggle("settings-page--active", isActive);
-      if (isActive) activePage = page;
-    });
-    if (scrollIntoView && activePage) {
-      const target = activePage as HTMLElement;
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-      const heading = target.querySelector<HTMLElement>("h3, h2");
-      if (heading) {
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
-      }
-    }
-  }
-
-  switchSettingsPage("profile");
-
-  settingsNavBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const pageId = btn.dataset.settingsPage;
-      if (pageId) switchSettingsPage(pageId, true);
-    });
-  });
-
-  // Settings search: filter the section list by the text inside each
-  // settings page, so a setting can be found by name without opening
-  // every section. Clearing the search restores the full list.
-  const settingsSearchInput = document.getElementById("settings-search-input") as HTMLInputElement | null;
-  const settingsSearchEmpty = document.getElementById("settings-search-empty") as HTMLElement | null;
-  const settingsSearchResults = document.getElementById("settings-search-results") as HTMLElement | null;
-  // Item 8: search locates individual controls, not only the section list.
-  // Refs are built from labelled controls inside each settings page; a
-  // result opens its section, scrolls to the control, highlights it, and
-  // focuses it when focusable. No control-count claim is made anywhere.
-  const collectSettingsControls = (): Array<{ pageId: string; controlId: string; label: string }> => {
-    const refs: Array<{ pageId: string; controlId: string; label: string }> = [];
-    settingsPages.forEach((page) => {
-      const pageId = page.dataset.settingsPage ?? "";
-      page
-        .querySelectorAll<HTMLElement>("label, button, summary, h3, h4, select, input, textarea")
-        .forEach((el) => {
-          const label = (el.textContent ?? "").trim().replace(/\s+/g, " ");
-          if (!label || label.length > 120) return;
-          const controlId =
-            el.id ||
-            (el as HTMLLabelElement).htmlFor ||
-            el.querySelector<HTMLElement>("[id]")?.id ||
-            "";
-          if (!controlId) return;
-          refs.push({ pageId, controlId, label });
-        });
-    });
-    return refs;
-  };
-  settingsSearchInput?.addEventListener("input", () => {
-    const query = settingsSearchInput.value.trim().toLowerCase();
-    let anyVisible = false;
-    settingsNavBtns.forEach((btn) => {
-      const pageId = btn.dataset.settingsPage;
-      const page = pageId
-        ? Array.from(settingsPages).find((el) => el.dataset.settingsPage === pageId) ?? null
-        : null;
-      const haystack = `${btn.textContent ?? ""} ${page?.textContent ?? ""}`.toLowerCase();
-      const visible = query.length === 0 || haystack.includes(query);
-      btn.hidden = !visible;
-      if (visible) anyVisible = true;
-    });
-    const matches = findSettingsControlMatches(collectSettingsControls(), query).slice(0, 12);
-    if (settingsSearchResults) {
-      settingsSearchResults.replaceChildren();
-      for (const match of matches) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn--ghost btn--sm settings-search-result";
-        btn.textContent = match.label;
-        btn.dataset.pageId = match.pageId;
-        btn.dataset.controlId = match.controlId;
-        btn.addEventListener("click", () => {
-          switchSettingsPage(match.pageId);
-          const target = document.getElementById(match.controlId) as HTMLElement | null;
-          if (!target) return;
-          target.scrollIntoView({ behavior: "smooth", block: "center" });
-          target.classList.add("settings-search-highlight");
-          setTimeout(() => target.classList.remove("settings-search-highlight"), 2400);
-          if (typeof target.focus === "function") target.focus({ preventScroll: true });
-        });
-        settingsSearchResults.appendChild(btn);
-      }
-    }
-    if (settingsSearchEmpty) {
-      settingsSearchEmpty.hidden = query.length === 0 || anyVisible || matches.length > 0;
-    }
-  });
-
-  document.getElementById("settings-back-btn")?.addEventListener("click", () => {
-    switchTab(lastPrimaryTab);
-  });
-
-  const coverageDetailsBtn = document.getElementById("coverage-details-btn");
-  coverageDetailsBtn?.addEventListener("click", () => {
-    switchTab("settings");
-    switchSettingsPage("privacy");
   });
 
   return { switchTab, switchSettingsPage };
@@ -4915,6 +4849,20 @@ export async function initPopup(): Promise<void> {
   });
   if (docSandboxLockBtn) docSandboxLockBtn.textContent = docSandboxString(currentLang, "doc_sandbox_lock_now_btn");
   refreshDocSandboxLockBtn();
+  const docOpenStagedBtn = document.getElementById("doc-open-staged-btn") as HTMLButtonElement | null;
+  docOpenStagedBtn?.addEventListener("click", () => {
+    void (async () => {
+      // Passcode unlock or chosen skip mode first; then the worker restores
+      // the staged session and the resume dialog opens the review workspace.
+      if (!(await ensureDocSandboxReady(currentLang))) {
+        setDocStatus(docSandboxString(currentLang, "doc_sandbox_locked_status"), false);
+        void refreshStagedStorageAudit();
+        return;
+      }
+      switchTab("document");
+      void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId(), ...(initialTab?.id ? { tabId: initialTab.id } : {}) });
+    })();
+  });
 
   const docPurgeStagedBtn = document.getElementById("doc-purge-staged-btn") as HTMLButtonElement | null;
   const docPurgeConfirmBar = document.getElementById("doc-purge-confirm-bar") as HTMLElement | null;
@@ -5303,6 +5251,19 @@ export async function initPopup(): Promise<void> {
     });
   }
 
+  const themeSelect = document.getElementById("theme-select") as HTMLSelectElement | null;
+  if (themeSelect) {
+    themeSelect.value = settings.theme;
+    themeSelect.addEventListener("change", async () => {
+      const newTheme = themeSelect.value as ThemePreference;
+      const current = await loadSettings();
+      const updated = { ...current, theme: newTheme };
+      await saveSettings(updated);
+      applyAccessibilitySettings(updated);
+      speakAnnouncement(t(updated.language, "speech_settings_saved"), updated);
+    });
+  }
+
   const fontSizeSelect = document.getElementById("font-size-select") as HTMLSelectElement | null;
   if (fontSizeSelect) {
     fontSizeSelect.value = settings.fontSize;
@@ -5562,6 +5523,7 @@ export async function initPopup(): Promise<void> {
     await refreshProtectionStatus();
 
     if (langSelect) langSelect.value = defaults.language;
+    if (themeSelect) themeSelect.value = defaults.theme;
     if (fontSizeSelect) fontSizeSelect.value = defaults.fontSize;
     if (highContrastToggle) {
       highContrastToggle.checked = defaults.highContrast;
@@ -9016,7 +8978,9 @@ export async function initPopup(): Promise<void> {
   // the restored session until then; after unlocking, ask for state again
   // so the resume/delete/export dialog can appear.
   void (async () => {
-    if (!(await isDocSandboxLockedForUi())) return;
+    const stagedKeys = await listDocKeys().catch(() => [] as string[]);
+    const hasReopenable = stagedKeys.some((k) => k.endsWith("::session"));
+    if (!(await isDocSandboxLockedForUi()) && !hasReopenable) return;
     const [stagedKey, pending] = await Promise.all([
       getStagedFileKey().catch(() => null),
       renderPendingDownloadsFromStorage().catch(() => []),
@@ -9028,7 +8992,7 @@ export async function initPopup(): Promise<void> {
     } catch {
       hasSession = false;
     }
-    if (!stagedKey && pending.length === 0 && !hasSession) return;
+    if (!stagedKey && pending.length === 0 && !hasSession && !hasReopenable) return;
     switchTab("document");
     if (await ensureDocSandboxReady(currentLang)) {
       void sendMessage({ type: "POPUP_GET_STATE", requestId: requestId(), ...(initialTab?.id ? { tabId: initialTab.id } : {}) });

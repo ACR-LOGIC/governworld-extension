@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {  } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel: string) => readFileSync(join(extRoot, rel), "utf8");
@@ -122,7 +123,7 @@ describe("link currency", () => {
     "docs/publishing/STORE_DESCRIPTION.md",
     "docs/publishing/STORE_READINESS.md",
     "CHROMEWEBSTORE.md",
-    "src/popup/index.html",
+    "src/ui/shell.html",
     "src/popup/privacy.html",
     "src/popup/legal.html",
   ]);

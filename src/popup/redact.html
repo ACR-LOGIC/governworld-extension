@@ -75,6 +75,16 @@
           text-overflow: ellipsis;
           white-space: nowrap;
         }
+        /* Disabled print actions must not look clickable: native disabled
+           plus a muted, shadowless treatment (primary blue included). */
+        .printbar .btn:disabled {
+          background: var(--bg-elevated);
+          border-color: var(--border);
+          color: var(--text-muted);
+          box-shadow: none;
+          opacity: 0.55;
+          cursor: not-allowed;
+        }
         .printnote {
           margin: 0 auto;
           padding: 8px 16px;
@@ -116,8 +126,8 @@
     <div class="printbar">
       <span class="printbar__title" id="print-title">Redacted document</span>
       <span class="pill" id="print-count" hidden></span>
-      <button type="button" class="btn btn--sm" id="print-btn" aria-disabled="true" aria-describedby="print-note">Print…</button>
-      <button type="button" class="btn btn--primary btn--sm" id="pdf-btn" aria-disabled="true" aria-describedby="print-note">Save as PDF</button>
+      <button type="button" class="btn btn--sm" id="print-btn" disabled aria-disabled="true" aria-describedby="print-note">Print…</button>
+      <button type="button" class="btn btn--primary btn--sm" id="pdf-btn" disabled aria-disabled="true" aria-describedby="print-note">Save as PDF</button>
     </div>
 
     <p class="printnote" id="print-note">

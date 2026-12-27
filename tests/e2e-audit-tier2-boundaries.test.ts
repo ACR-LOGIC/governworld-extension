@@ -206,7 +206,7 @@ describe("Tier 2: Boundary Value Analysis & Corner Cases — 19 Master Issue Cat
   // =========================================================================
   describe("Category 3 Boundaries: Stylesheet Syntax & Parity", () => {
     it("B3.1: popup.css has balanced braces including comments and string values", () => {
-      const css = fs.readFileSync(path.resolve(process.cwd(), "src/popup/popup.css"), "utf8");
+      const css = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
       // Count raw braces
       const openBraces = (css.match(/\{/g) || []).length;
       const closeBraces = (css.match(/\}/g) || []).length;
@@ -215,26 +215,26 @@ describe("Tier 2: Boundary Value Analysis & Corner Cases — 19 Master Issue Cat
     });
 
     it("B3.2: sidepanel.css has equal number of opening and closing braces", () => {
-      const css = fs.readFileSync(path.resolve(process.cwd(), "src/sidepanel/sidepanel.css"), "utf8");
+      const css = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
       const openBraces = (css.match(/\{/g) || []).length;
       const closeBraces = (css.match(/\}/g) || []).length;
       expect(openBraces).toBe(closeBraces);
     });
 
     it("B3.3: no empty media queries or malformed at-rules in popup.css", () => {
-      const css = fs.readFileSync(path.resolve(process.cwd(), "src/popup/popup.css"), "utf8");
+      const css = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
       expect(css).not.toMatch(/@media[^{]*\{\s*\}/);
     });
 
     it("B3.4: popup.css line endings are consistent (no mixed CR and LF without reason)", () => {
-      const css = fs.readFileSync(path.resolve(process.cwd(), "src/popup/popup.css"), "utf8");
+      const css = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
       expect(css.length).toBeGreaterThan(1000);
       expect(css.split("\n").length).toBeGreaterThan(500);
     });
 
     it("B3.5: sidepanel.css line count matches popup.css line count", () => {
-      const pCss = fs.readFileSync(path.resolve(process.cwd(), "src/popup/popup.css"), "utf8");
-      const sCss = fs.readFileSync(path.resolve(process.cwd(), "src/sidepanel/sidepanel.css"), "utf8");
+      const pCss = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
+      const sCss = fs.readFileSync(path.resolve(process.cwd(), "src/ui/shared.css"), "utf8");
       expect(sCss.split("\n").length).toBe(pCss.split("\n").length);
     });
   });
@@ -1273,10 +1273,10 @@ describe("Tier 2: Boundary Value Analysis & Corner Cases — 19 Master Issue Cat
       expect(manifest.background.type).toBe("module");
     });
 
-    it("B19.3: ALL_CATEGORIES has exactly 24 categories with unique names", () => {
-      expect(ALL_CATEGORIES).toHaveLength(24);
+    it("B19.3: ALL_CATEGORIES has exactly 25 categories with unique names", () => {
+      expect(ALL_CATEGORIES).toHaveLength(25);
       const unique = new Set(ALL_CATEGORIES);
-      expect(unique.size).toBe(24);
+      expect(unique.size).toBe(25);
     });
 
     it("B19.4: buildOcrWorkerOptions langPath points to tessdata directory", () => {

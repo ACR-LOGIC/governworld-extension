@@ -56,6 +56,25 @@ export const DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS = 5;
 export const DOC_SANDBOX_LOCKOUT_MS = 24 * 60 * 60 * 1000;
 export const DOC_SANDBOX_MAX_CYCLES = 3;
 export const DOC_SANDBOX_IDLE_LOCK_MS = 5 * 60 * 1000;
+export const DOC_SANDBOX_SKIP_STORAGE_KEY = "docSandboxSkipPreference";
+export const DOC_SANDBOX_SKIP_SESSION_KEY = "docSandboxSkipSession";
+
+/**
+ * Founder spec (Dec 26, 2026): the passcode is optional. Skipping is an
+ * explicit, warned choice, never a silent downgrade:
+ * - "keep-unprotected": staged copies stay in the sandbox without passcode
+ *   encryption across timeout/browser close. Honestly unprotected.
+ * - "delete-on-timeout": staged copies are deleted when the sandbox times
+ *   out (idle) or the browser closes; the user re-enters the document later.
+ * `askAgain` (keep mode only) offers passcode setup again on re-entry.
+ */
+export type DocSandboxSkipMode = "keep-unprotected" | "delete-on-timeout";
+export interface DocSandboxSkipPreference {
+  mode: DocSandboxSkipMode;
+  askAgain: boolean;
+  chosenAt: number;
+}
+export type DocSandboxSkipSessionStatus = "none" | "active" | "expired";
 
 const KEY_BYTES = 32;
 const SALT_BYTES = 16;
@@ -114,6 +133,8 @@ export interface DocSandboxState {
   cyclesRemaining: number;
   lockedUntil: number | null;
   resetRequired: boolean;
+  /** Non-null when the user skipped the passcode (never encrypted). */
+  skipPreference: DocSandboxSkipPreference | null;
 }
 
 export type DocSandboxAttemptResult =
@@ -343,6 +364,17 @@ function isSessionUnlock(value: unknown): value is SessionUnlock {
   return typeof s.keyB64 === "string" && typeof s.lastActivityAt === "number";
 }
 
+function isSkipPreference(value: unknown): value is DocSandboxSkipPreference {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Partial<DocSandboxSkipPreference>;
+  return (v.mode === "keep-unprotected" || v.mode === "delete-on-timeout") && typeof v.askAgain === "boolean";
+}
+
+interface SkipSession { lastActivityAt: number }
+function isSkipSession(value: unknown): value is SkipSession {
+  return typeof value === "object" && value !== null && typeof (value as Partial<SkipSession>).lastActivityAt === "number";
+}
+
 /**
  * Storage adapters over chrome.storage. `local` persists the lock config and
  * failure state across restarts; `session` holds the unlocked key in browser
@@ -460,6 +492,77 @@ export class DocSandbox {
     await this.session.remove(DOC_SANDBOX_SESSION_KEY).catch(() => undefined);
   }
 
+  /** The persisted skip-passcode choice, or null when never skipped / set up. */
+  async getSkipPreference(): Promise<DocSandboxSkipPreference | null> {
+    if (!this.local) return null;
+    if (await this.loadConfig()) return null;
+    const raw = await this.local.get(DOC_SANDBOX_SKIP_STORAGE_KEY).catch(() => undefined);
+    return isSkipPreference(raw) ? raw : null;
+  }
+
+  /**
+   * Record the warned skip choice and start the skip session. Staged copies
+   * are NOT encrypted in either mode; callers must label them unprotected.
+   */
+  async setSkipPreference(mode: DocSandboxSkipMode, askAgain: boolean): Promise<DocSandboxSkipPreference> {
+    if (!this.local) throw new Error("Extension storage is unavailable.");
+    if (await this.loadConfig()) throw new Error("The document sandbox already has a passcode.");
+    const preference: DocSandboxSkipPreference = {
+      mode,
+      askAgain: mode === "keep-unprotected" ? askAgain : false,
+      chosenAt: this.now(),
+    };
+    await this.local.set(DOC_SANDBOX_SKIP_STORAGE_KEY, preference);
+    await this.beginSkipSession();
+    return preference;
+  }
+
+  async clearSkipPreference(): Promise<void> {
+    if (this.local) await this.local.remove(DOC_SANDBOX_SKIP_STORAGE_KEY).catch(() => undefined);
+    await this.session.remove(DOC_SANDBOX_SKIP_SESSION_KEY).catch(() => undefined);
+  }
+
+  /** Mark skip-mode document activity in browser-session storage. */
+  async beginSkipSession(): Promise<void> {
+    await this.session.set(DOC_SANDBOX_SKIP_SESSION_KEY, { lastActivityAt: this.now() } satisfies SkipSession).catch(() => undefined);
+  }
+
+  async touchSkipActivity(): Promise<void> {
+    const raw = await this.session.get(DOC_SANDBOX_SKIP_SESSION_KEY).catch(() => undefined);
+    if (!isSkipSession(raw)) return;
+    const now = this.now();
+    if (now - raw.lastActivityAt < 30_000) return;
+    if (now - raw.lastActivityAt > DOC_SANDBOX_IDLE_LOCK_MS) return; // expired: never resurrect
+    await this.session.set(DOC_SANDBOX_SKIP_SESSION_KEY, { lastActivityAt: now }).catch(() => undefined);
+  }
+
+  /**
+   * "active" only within this browser session and the idle window. A missing
+   * session marker with a persisted preference means the browser closed
+   * (session storage is cleared), which is an expiry for delete mode and a
+   * re-entry for keep mode.
+   */
+  async skipSessionStatus(): Promise<DocSandboxSkipSessionStatus> {
+    if (!(await this.getSkipPreference())) return "none";
+    const raw = await this.session.get(DOC_SANDBOX_SKIP_SESSION_KEY).catch(() => undefined);
+    if (!isSkipSession(raw)) return "expired";
+    return this.now() - raw.lastActivityAt > DOC_SANDBOX_IDLE_LOCK_MS ? "expired" : "active";
+  }
+
+  /**
+   * Delete-on-timeout enforcement: when the skip session expired (idle or
+   * browser close), wipe staged copies via the caller's wipe, then clear the
+   * preference so the next upload asks fresh. Returns true when it wiped.
+   */
+  async enforceSkipExpiry(wipe: () => Promise<unknown>): Promise<boolean> {
+    const preference = await this.getSkipPreference();
+    if (!preference || preference.mode !== "delete-on-timeout") return false;
+    if ((await this.skipSessionStatus()) !== "expired") return false;
+    await wipe();
+    await this.clearSkipPreference();
+    return true;
+  }
+
   /**
    * The unlocked sandbox key, or null when locked (never unlocked, browser
    * restarted, explicitly locked, or idle past the limit — idle expiry also
@@ -490,7 +593,7 @@ export class DocSandbox {
     await this.session.set(DOC_SANDBOX_SESSION_KEY, session).catch(() => undefined);
   }
 
-  private stateFrom(config: DocSandboxConfig | null, unlocked: boolean, now: number): DocSandboxState {
+  private stateFrom(config: DocSandboxConfig | null, unlocked: boolean, now: number, skipPreference: DocSandboxSkipPreference | null = null): DocSandboxState {
     if (!config) {
       return {
         configured: false,
@@ -503,6 +606,7 @@ export class DocSandbox {
         cyclesRemaining: DOC_SANDBOX_MAX_CYCLES,
         lockedUntil: null,
         resetRequired: false,
+        skipPreference,
       };
     }
     const lockedUntil =
@@ -525,6 +629,7 @@ export class DocSandbox {
       cyclesRemaining: Math.max(0, DOC_SANDBOX_MAX_CYCLES - config.cyclesFailed),
       lockedUntil,
       resetRequired: config.stage === "reset-required",
+      skipPreference: null,
     };
   }
 
@@ -553,7 +658,7 @@ export class DocSandbox {
    */
   async getState(): Promise<DocSandboxState> {
     const { config, now } = await this.loadNormalizedConfig();
-    if (!config) return this.stateFrom(null, false, now);
+    if (!config) return this.stateFrom(null, false, now, await this.getSkipPreference());
     const unlocked = (await this.unlockedKey()) !== null;
     return this.stateFrom(config, unlocked, now);
   }
@@ -607,6 +712,7 @@ export class DocSandbox {
       createdAt: now,
     };
     await this.saveConfig(config);
+    await this.clearSkipPreference();
     await this.setSession(sandboxKey);
   }
 
@@ -618,6 +724,7 @@ export class DocSandbox {
     config.lockedUntil = undefined;
     config.lastSeenAt = Math.max(config.lastSeenAt || 0, this.now());
     await this.saveConfig(config);
+    await this.clearSkipPreference();
     await this.setSession(sandboxKey);
     return { ok: true };
   }
@@ -710,6 +817,7 @@ export class DocSandbox {
    */
   async clearConfig(): Promise<void> {
     await this.lock();
+    await this.clearSkipPreference();
     if (this.local) await this.local.remove(DOC_SANDBOX_STORAGE_KEY);
   }
 }
@@ -723,6 +831,8 @@ export function docSandbox(): DocSandbox {
 
 export type StagedCryptoMode =
   | { mode: "unconfigured" }
+  /** User skipped the passcode: staged copies are plaintext, never claim encrypted. */
+  | { mode: "skipped-unprotected"; preference: DocSandboxSkipPreference }
   | { mode: "unlocked"; key: Uint8Array }
   | { mode: "locked" };
 
@@ -735,7 +845,17 @@ export type StagedCryptoMode =
 export async function resolveStagedCrypto(sandbox: DocSandbox = docSandbox()): Promise<StagedCryptoMode> {
   if (!sandbox.storageAvailable) return { mode: "unconfigured" };
   const state = await sandbox.getState().catch(() => null);
-  if (!state || !state.configured) return { mode: "unconfigured" };
+  if (!state || !state.configured) {
+    const preference = state?.skipPreference ?? null;
+    if (!preference) return { mode: "unconfigured" };
+    // Delete-on-timeout after expiry: refuse staged reads/writes until the
+    // gate wipes them (enforceSkipExpiry). Never resurrect by touching.
+    if (preference.mode === "delete-on-timeout" && (await sandbox.skipSessionStatus()) === "expired") {
+      return { mode: "locked" };
+    }
+    void sandbox.touchSkipActivity();
+    return { mode: "skipped-unprotected", preference };
+  }
   const key = await sandbox.unlockedKey();
   if (!key) return { mode: "locked" };
   void sandbox.touchActivity();
@@ -745,7 +865,7 @@ export async function resolveStagedCrypto(sandbox: DocSandbox = docSandbox()): P
 /** Encrypt for storage, or pass through when the sandbox is not set up yet. */
 export async function encryptForStaging(recordKey: string, plaintext: ArrayBuffer): Promise<ArrayBuffer> {
   const cryptoMode = await resolveStagedCrypto();
-  if (cryptoMode.mode === "unconfigured") return plaintext;
+  if (cryptoMode.mode === "unconfigured" || cryptoMode.mode === "skipped-unprotected") return plaintext;
   if (cryptoMode.mode === "locked") throw new DocSandboxLockedError();
   return encryptStagedBytes(cryptoMode.key, recordKey, plaintext);
 }
@@ -757,7 +877,7 @@ export async function encryptForStaging(recordKey: string, plaintext: ArrayBuffe
  */
 export async function decryptFromStaging(recordKey: string, stored: ArrayBuffer): Promise<ArrayBuffer> {
   const cryptoMode = await resolveStagedCrypto();
-  if (cryptoMode.mode === "unconfigured") {
+  if (cryptoMode.mode === "unconfigured" || cryptoMode.mode === "skipped-unprotected") {
     if (isEncryptedStagedBytes(stored)) throw new DocSandboxLockedError();
     return stored;
   }

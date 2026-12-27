@@ -10,6 +10,7 @@ import {
   clearAuditLogIfAllowed,
 } from "../src/shared/audit.js";
 import { SUPPORTED_LANGUAGES, UI_TRANSLATIONS, t } from "../src/shared/i18n.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -71,8 +72,7 @@ describe("V7 paired audit access", () => {
   });
 
   it("popup and sidepanel ship the send-to-admin control disabled by default", () => {
-    for (const page of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readFileSync(join(extRoot, page), "utf8");
+    for (const [page, html] of shellSurfaces()) {
       expect(html).toContain('id="send-audit-admin-btn"');
       expect(html).toContain('id="audit-admin-status"');
       expect(html).toMatch(/id="send-audit-admin-btn"[^>]*disabled/);

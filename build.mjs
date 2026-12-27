@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { build } from "esbuild";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { copyPatchedTesseractWorker, inputSwitchPolyfillPlugin, tesseractOfflineOnlyPlugin } from "./scripts/lib/esbuild-plugins.mjs";
+import { copyPatchedTesseractWorker, inputSwitchPolyfillPlugin, minifyInlineCssPlugin, tesseractOfflineOnlyPlugin } from "./scripts/lib/esbuild-plugins.mjs";
+import { renderSurfaceHtml } from "./scripts/lib/render-shell.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const outDir = join(root, "dist");
@@ -16,10 +17,13 @@ const common = {
   bundle: true,
   sourcemap: false,
   legalComments: "none",
+  // Emit UTF-8 instead of \uXXXX escapes: locale strings are smaller
+  // on disk and extension scripts/pages are UTF-8.
+  charset: "utf8",
   minify: !dev,
   target: "chrome116",
   logLevel: "info",
-  plugins: [inputSwitchPolyfillPlugin(), tesseractOfflineOnlyPlugin()],
+  plugins: [inputSwitchPolyfillPlugin(), tesseractOfflineOnlyPlugin(), minifyInlineCssPlugin()],
 };
 
 const entries = [
@@ -29,6 +33,8 @@ const entries = [
   // Print/PDF view. Its own entry so the print path never pulls the popup's
   // controller into the page, and so the page has no scan logic at all.
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
+  // Theme-only bootstrap for the static legal/privacy pages.
+  { entry: "src/popup/staticTheme.ts", out: "static-theme.js", format: "iife" },
   // Full-screen document review: the document at natural size, controls beside
   // it. Separate entry so a review page never loads the popup controller.
   { entry: "src/popup/review.ts", out: "review.js", format: "iife" },
@@ -58,11 +64,12 @@ await build({
   chunkNames: "chunks/[name]-[hash]",
 });
 
-copyFileSync(join(root, "src/popup", "index.html"), join(outDir, "popup.html"));
-copyFileSync(join(root, "src/popup", "popup.css"), join(outDir, "popup.css"));
+// Popup/sidepanel pages are generated from the one shared shell template.
+writeFileSync(join(outDir, "popup.html"), renderSurfaceHtml(root, "popup"));
+copyFileSync(join(root, "src/ui", "shared.css"), join(outDir, "popup.css"));
 copyFileSync(join(root, "src/offscreen", "offscreen.html"), join(outDir, "offscreen.html"));
-copyFileSync(join(root, "src/sidepanel", "sidepanel.html"), join(outDir, "sidepanel.html"));
-copyFileSync(join(root, "src/sidepanel", "sidepanel.css"), join(outDir, "sidepanel.css"));
+writeFileSync(join(outDir, "sidepanel.html"), renderSurfaceHtml(root, "sidepanel"));
+copyFileSync(join(root, "src/ui", "shared.css"), join(outDir, "sidepanel.css"));
   copyFileSync(join(root, "src/popup", "privacy.html"), join(outDir, "privacy.html"));
   copyFileSync(join(root, "src/popup", "legal.html"), join(outDir, "legal.html"));
   copyFileSync(join(root, "src/popup", "redact.html"), join(outDir, "redact.html"));

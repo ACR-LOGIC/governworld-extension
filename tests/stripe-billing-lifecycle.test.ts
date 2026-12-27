@@ -29,6 +29,7 @@ import {
 } from "../src/shared/stripeBillingPure.js";
 // @ts-expect-error untyped ESM script imported purely for payload contract verification
 import { buildPortalConfigurationPayload, buildWebhookEndpointPayload, CATALOG_TIERS, encodeStripeFormBody, resolveProvisionCatalog, STRIPE_WEBHOOK_EVENTS } from "../scripts/provision-stripe-billing.mjs";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const ROOT = process.cwd();
 
@@ -76,8 +77,7 @@ describe("Extension Billing URL & Plan Helpers (src/shared/billing.ts)", () => {
     expect(urls.successUrl).not.toContain("chrome-extension://");
     expect(urls.cancelUrl).not.toContain("chrome-extension://");
 
-    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readFileSync(join(ROOT, file), "utf8");
+    for (const [file, html] of shellSurfaces()) {
       expect(html).toContain('id="office-console-link"');
       expect(html).toContain('href="https://acrlogic.com/browser-extension-manager/dashboard"');
       expect(html).toContain('id="office-billing-link"');

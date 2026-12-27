@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 
 /**
  * Regression contract for the Document Studio feedback and storage layer.
@@ -22,7 +23,7 @@ const entrySrc = readFileSync(join(extRoot, "src/popup/entry.ts"), "utf8");
 const swSrc = readFileSync(join(extRoot, "src/service-worker/index.ts"), "utf8");
 const docDbSrc = readFileSync(join(extRoot, "src/shared/docDb.ts"), "utf8");
 const pipelineSrc = readFileSync(join(extRoot, "src/document-pipeline/browser.ts"), "utf8");
-const markup = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
+const markup = renderPopupHtml();
 
 describe("Document Studio feedback contract", () => {
   it("writes the status into the element the markup provides", () => {
@@ -310,7 +311,7 @@ describe("full-screen document review", () => {
     // telling the user nothing they could act on.
     expect(markup).not.toContain('class="protection-status"');
     expect(markup).not.toContain("status-dot");
-    const css = readFileSync(join(extRoot, "src/popup/popup.css"), "utf8");
+    const css = readFileSync(join(extRoot, "src/ui/shared.css"), "utf8");
     expect(css).not.toContain(".protection-status");
     expect(css).not.toContain(".status-ring");
   });

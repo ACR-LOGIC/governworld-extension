@@ -7,16 +7,17 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { renderPopupHtml, renderSidepanelHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => readFileSync(join(extRoot, p), "utf8");
 
-const POPUP = read("src/popup/index.html");
-const SIDE = read("src/sidepanel/sidepanel.html");
+const POPUP = renderPopupHtml();
+const SIDE = renderSidepanelHtml();
 const TS =
-  read("src/popup/popup.ts") + "\n" + read("src/popup/findingMenu.ts") + "\n" + read("src/popup/familyGuardUi.ts");
-const CSS = read("src/popup/popup.css");
-const SIDE_CSS = read("src/sidepanel/sidepanel.css");
+  read("src/popup/popup.ts") + "\n" + read("src/popup/findingMenu.ts") + "\n" + read("src/popup/familyGuardUi.ts") + "\n" + read("src/popup/settingsPage.ts") + "\n" + read("src/ui/findings.ts") + "\n" + read("src/ui/auditSummaryView.ts");
+const CSS = read("src/ui/shared.css");
+const SIDE_CSS = read("src/ui/shared.css");
 
 /** IDs popup.ts reaches for that do not exist in the given markup. */
 function referencedIds(markup: string): string[] {
@@ -60,8 +61,8 @@ function runtimeClasses(): Set<string> {
 
 describe("popup / sidepanel DOM contract", () => {
   it.each([
-    ["src/popup/index.html", POPUP],
-    ["src/sidepanel/sidepanel.html", SIDE],
+    ["popup.html", POPUP],
+    ["sidepanel.html", SIDE],
   ])("%s provides every element popup.ts queries", (_name, markup) => {
     // #sr-announcements is created on demand by popup.ts, so it is legitimately absent.
     const missing = referencedIds(markup).filter((id) => id !== "sr-announcements");
@@ -69,8 +70,8 @@ describe("popup / sidepanel DOM contract", () => {
   });
 
   it.each([
-    ["src/popup/index.html", POPUP],
-    ["src/sidepanel/sidepanel.html", SIDE],
+    ["popup.html", POPUP],
+    ["sidepanel.html", SIDE],
   ])("%s contains no duplicate element ids", (_name, markup) => {
     const ids = [...markup.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
     const dupes = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))].sort();

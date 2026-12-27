@@ -16,10 +16,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Finding, PopupState } from "../src/shared/types.js";
+import { renderPopupHtml, renderSidepanelHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const popupHtml = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
-const sidepanelHtml = readFileSync(join(extRoot, "src/sidepanel/sidepanel.html"), "utf8");
+const popupHtml = renderPopupHtml();
+const sidepanelHtml = renderSidepanelHtml();
 const popupTs = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
 
 async function flushAsync(): Promise<void> {

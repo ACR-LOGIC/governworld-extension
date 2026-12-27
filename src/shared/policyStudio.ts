@@ -34,6 +34,7 @@ export const PHI_CATEGORIES: readonly FindingCategory[] = [
   "phone",
   "email",
   "address",
+  "government_id",
 ] as const;
 
 export const PCI_CATEGORIES: readonly FindingCategory[] = [
@@ -61,6 +62,7 @@ export const PII_CATEGORIES: readonly FindingCategory[] = [
   "pan_india",
   "australian_tfn",
   "cpf",
+  "government_id",
 ] as const;
 
 export function isCategoryInPolicyScope(category: FindingCategory, scope: PolicyScope): boolean {

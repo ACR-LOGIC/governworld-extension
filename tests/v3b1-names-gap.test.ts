@@ -10,6 +10,7 @@ import {
   resetNameDictionariesForTests,
   setNameDictionariesFromPayload,
 } from "../src/content/detectors/nameDictionaries.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 import { detectNames } from "../src/content/detectors/names.js";
 import {
   detectTableLabeledNames,
@@ -229,8 +230,7 @@ describe("V3+B1 names gap", () => {
   });
 
   it("B1: run-mode setting is exposed in profile UI (all four modes) and persists", async () => {
-    for (const rel of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readFileSync(join(extRoot, rel), "utf8");
+    for (const [rel, html] of shellSurfaces()) {
       expect(html, rel).toContain('id="np-mode-select"');
       for (const mode of ["always", "first", "when-applicable", "only-if-selected"]) {
         expect(html, `${rel} ${mode}`).toContain(`value="${mode}"`);

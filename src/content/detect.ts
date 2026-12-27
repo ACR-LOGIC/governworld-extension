@@ -72,11 +72,14 @@ export interface RawMatch {
   parsedName?: ParsedName;
   /** True for review-only candidates (e.g. single bare names / table single names / watchlist review entries). */
   reviewOnly?: boolean;
+  /** Field-declared category mismatch (fieldTag wiring); category stays declared. */
+  mismatch?: { declaredCategory: FindingCategory; detectedCategory?: FindingCategory };
 }
 
 const CATEGORY_PRIORITY: FindingCategory[] = [
   "payment_card",
   "ssn",
+  "government_id",
   "bank_account",
   "canadian_sin",
   "uk_nhs",
@@ -204,6 +207,7 @@ export function maskValue(category: FindingCategory, value: string): string {
     case "possible_name":
       return "********";
     case "custom":
+    case "government_id":
     case "medical_record_number":
     case "member_id":
     case "address":
@@ -249,6 +253,7 @@ export function placeholderLabelFor(category: FindingCategory): string {
     case "username": return "USERNAME";
     case "bank_account": return "BANK ACCT";
     case "financial": return "FINANCIAL";
+    case "government_id": return "GOV ID";
   }
 }
 
@@ -1402,6 +1407,31 @@ function detectCards(text: string): RawMatch[] {
   return out;
 }
 
+// Government ID / driver's license: label-context only. State formats overlap
+// bare numbers, order ids and phone fragments, so an unlabeled value never
+// tags here; the field-tag path covers declared fields. Identifier must
+// carry a digit (identifierAfterLabel) and be 4-20 chars.
+const GOV_ID_LABEL_RE =
+  /\b(?:driver'?s?\s+licen[cs]e|licen[cs]e\s*(?:number|num|no|id|#)|dl\s*(?:number|num|no|id|#)|state\s+id|government\s+id|id\s*(?:number|num|no|#))\s*[:#\-]?\s*(?=\S)/gi;
+function detectGovernmentIds(text: string): RawMatch[] {
+  const out: RawMatch[] = [];
+  for (const m of text.matchAll(GOV_ID_LABEL_RE)) {
+    const valueStart = m.index + m[0].length;
+    const rest = text.slice(valueStart, Math.min(text.length, valueStart + 40));
+    const found = identifierAfterLabel(rest);
+    if (!found || found.id.length < 4 || found.id.length > 20) continue;
+    out.push({
+      category: "government_id",
+      confidence: /[:#]/.test(m[0]) ? 0.85 : 0.75,
+      value: found.id,
+      start: valueStart + found.offset,
+      end: valueStart + found.offset + found.id.length,
+      entityType: "government_id",
+    });
+  }
+  return out;
+}
+
 const DETECTORS: Partial<Record<FindingCategory, (text: string) => RawMatch[]>> = {
   email: detectEmails,
   phone: detectPhones,
@@ -1426,6 +1456,7 @@ const DETECTORS: Partial<Record<FindingCategory, (text: string) => RawMatch[]>> 
   username: detectUsernames,
   bank_account: detectBankAccounts,
   financial: detectFinancial,
+  government_id: detectGovernmentIds,
 };
 
 /**

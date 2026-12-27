@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { detect, maskValue, placeholderLabelFor } from "./detect.js";
+import { fieldTagMatch, type FieldElementLike } from "./fieldTag.js";
 import {
   detectMedicalDictionaryTerms,
   ensureMedicalDictionaryLoaded,
@@ -51,6 +52,7 @@ import {
   AUTOFILL_ANIMATION_NAME,
   AutofillValueTracker,
   classifyLoginForm,
+  isLoginUsernameField,
   ensureAutofillDetectionStyle,
   evaluateLoneLoginEmailAllowance,
   recordLoginModeAllowance,
@@ -63,6 +65,7 @@ export {
   classifyLoginForm,
   evaluateLoneLoginEmailAllowance,
   isUsernameOrEmailInput,
+  isLoginUsernameField,
   AutofillValueTracker,
   AUTOFILL_ANIMATION_NAME,
   LOGIN_INDICATOR_HOST_ID,
@@ -102,6 +105,8 @@ export interface PasteFindingOptions {
    * the guard; never stored, logged, or sent anywhere by this module.
    */
   priorityItems?: readonly PriorityItem[];
+  /** Target field: a high-confidence declared-category mismatch intercepts. */
+  field?: FieldElementLike;
 }
 
 export function detectPasteFindings(
@@ -159,6 +164,13 @@ export function detectPasteFindingsWithExceptions(
     } else {
       unioned.push(match);
     }
+  }
+  // Field-tag mismatch: declared category governs coverage, added alongside
+  // content findings (scan-more-never-less): overlapping content findings
+  // survive, so e.g. SSN+email in a Name field both report.
+  if (medicalOpts?.field) {
+    const ft = fieldTagMatch(medicalOpts.field, text, enabledCategories, unioned, true);
+    if (ft) { unioned.push(ft); unioned.sort((a, b) => a.start - b.start); }
   }
   // Never block rules run last, over the final non-overlapping list, so an
   // excepted span cannot leave a partial overlap behind to be sanitized.
@@ -1059,7 +1071,8 @@ export function showPasteGuardDialog(
   for (const match of matches) {
     const item = doc.createElement("div");
     item.className = "gw-finding-item";
-    const displayName = getFindingDisplayName(match.category, match.value, match.entityType);
+    const displayName = getFindingDisplayName(match.category, match.value, match.entityType) +
+      (match.mismatch ? ` (mismatch: this field is for ${getFindingDisplayName(match.mismatch.declaredCategory)})` : "");
     const masked = maskValue(match.category, match.value);
 
     // Page-derived values are rendered as text, never parsed as HTML: a
@@ -1769,7 +1782,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       : cachedSettings.priorityItemsEnabled
         ? "unknown"
         : "disabled");
-  const detectGuardFindings = (text: string): RawMatch[] => {
+  const detectGuardFindings = (text: string, field?: HTMLElement): RawMatch[] => {
     const result = detectPasteFindingsWithExceptions(
       text,
       cachedEnabledCategories,
@@ -1786,6 +1799,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         protectedCategories: cachedPolicy.managed
           ? new Set<string>(cachedPolicy.enforcedCategories)
           : undefined,
+        // Login username/email field excluded: lone-email allowance governs.
+        field:
+          field && !isLoginUsernameField(field, doc)
+            ? (field as FieldElementLike)
+            : undefined,
       }
     );
     pendingExceptedCount += result.exceptedCount;
@@ -2348,7 +2366,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // Proceed/Sanitize restore this selection when they insert.
     const saved = savedSelection ?? captureTextSelection(target);
 
-    const matches = detectGuardFindings(text);
+    const matches = detectGuardFindings(text, target);
     const disabledMatches = detectDisabledCategoryFindings(text, matches);
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a paste must not pass silently: intercept and
@@ -2699,12 +2717,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       const diff = extractInsertedDiff(preText, postText);
       if (!diff) return;
 
-      const diffMatches = detectGuardFindings(diff);
+      const diffMatches = detectGuardFindings(diff, target);
       const diffDisabled = detectDisabledCategoryFindings(diff, diffMatches);
       const candidateText =
         diffMatches.length > 0 || diffDisabled.length > 0 ? diff : postText;
       const matches =
-        diffMatches.length > 0 ? diffMatches : detectGuardFindings(postText);
+        diffMatches.length > 0 ? diffMatches : detectGuardFindings(postText, target);
       const disabledMatches =
         diffDisabled.length > 0
           ? diffDisabled
@@ -3124,7 +3142,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const text = getElementText(target);
     if (!text || text.trim().length === 0) return;
 
-    const matches = detectGuardFindings(text);
+    const matches = detectGuardFindings(text, target);
     const disabledMatches = detectDisabledCategoryFindings(text, matches);
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a prompt submission must not pass silently:
@@ -3351,7 +3369,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) continue;
       const val = input.value || "";
       if (!val || val.length < 3) continue;
-      const matches = detectGuardFindings(val);
+      const matches = detectGuardFindings(val, input);
       const disabledMatches = detectDisabledCategoryFindings(val, matches);
       if (matches.length > 0 || disabledMatches.length > 0) {
         // Item 3 + Item 7: allow lone login email (including autofilled) without blocking login submit.
@@ -3834,7 +3852,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       }
     };
 
-    const matches = detectGuardFindings(val);
+    const matches = detectGuardFindings(val, target);
     if (matches.length === 0) {
       // Locked vault: Priority Items could not be checked, so even a fill
       // with no detector match must not pass silently. Quarantine the

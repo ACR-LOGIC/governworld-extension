@@ -22,7 +22,8 @@ import { build } from "esbuild";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { inputSwitchPolyfillPlugin, tesseractOfflineOnlyPlugin } from "./lib/esbuild-plugins.mjs";
+import { inputSwitchPolyfillPlugin, minifyInlineCssPlugin, tesseractOfflineOnlyPlugin } from "./lib/esbuild-plugins.mjs";
+import { renderSurfaceHtml } from "./lib/render-shell.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "dist-safari");
@@ -34,10 +35,13 @@ const common = {
   bundle: true,
   sourcemap: false,
   legalComments: "none",
+  // Emit UTF-8 instead of \uXXXX escapes: locale strings are smaller
+  // on disk and extension scripts/pages are UTF-8.
+  charset: "utf8",
   minify: true,
   target: "safari16",
   logLevel: "info",
-  plugins: [inputSwitchPolyfillPlugin(), tesseractOfflineOnlyPlugin()],
+  plugins: [inputSwitchPolyfillPlugin(), tesseractOfflineOnlyPlugin(), minifyInlineCssPlugin()],
 };
 
 const entries = [
@@ -45,6 +49,8 @@ const entries = [
   { entry: "src/content/content.ts", out: "content.js", format: "iife" },
   { entry: "src/offscreen/offscreen.ts", out: "offscreen.js", format: "esm" },
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
+  // Theme-only bootstrap for the static legal/privacy pages.
+  { entry: "src/popup/staticTheme.ts", out: "static-theme.js", format: "iife" },
   { entry: "src/popup/review.ts", out: "review.js", format: "iife" },
   { entry: "src/service-worker/telemetryWorker.ts", out: "telemetry-worker.js", format: "esm" },
 ];
@@ -70,12 +76,14 @@ await build({
   chunkNames: "chunks/[name]-[hash]",
 });
 
+// Popup/sidepanel pages are generated from the one shared shell template.
+writeFileSync(join(outDir, "popup.html"), renderSurfaceHtml(root, "popup"));
+writeFileSync(join(outDir, "sidepanel.html"), renderSurfaceHtml(root, "sidepanel"));
+
 for (const [from, to] of [
-  ["src/popup/index.html", "popup.html"],
-  ["src/popup/popup.css", "popup.css"],
+  ["src/ui/shared.css", "popup.css"],
   ["src/offscreen/offscreen.html", "offscreen.html"],
-  ["src/sidepanel/sidepanel.html", "sidepanel.html"],
-  ["src/sidepanel/sidepanel.css", "sidepanel.css"],
+  ["src/ui/shared.css", "sidepanel.css"],
   ["src/popup/privacy.html", "privacy.html"],
   ["src/popup/legal.html", "legal.html"],
   ["src/popup/redact.html", "redact.html"],

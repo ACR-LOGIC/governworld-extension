@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BUNDLED_OCR_LANGUAGES, BUNDLED_OCR_CODES, traineddataFile } from "../src/shared/ocrLanguages.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel: string) => readFileSync(join(extRoot, rel), "utf8");
@@ -53,8 +54,7 @@ describe("bundled OCR languages", () => {
   it("the popup offers only declared languages", () => {
     // Scope to the OCR selects. A bare <option value="spa"> sweep also matches
     // the compliance-preset and category selects, which are unrelated.
-    for (const file of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = read(file);
+    for (const [file, html] of shellSurfaces()) {
       for (const select of html.match(/<select[^>]*id="(?:doc-)?ocr-language-select"[\s\S]*?<\/select>/g) ?? []) {
         const options = [...select.matchAll(/<option value="([a-z]{3})"/g)].map((m) => m[1]);
         const undeclared = options.filter((code) => !BUNDLED_OCR_CODES.includes(code));

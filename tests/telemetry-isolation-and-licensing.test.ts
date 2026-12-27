@@ -38,6 +38,7 @@ import {
   type ManagedPolicyEnvelope,
 } from "../src/shared/managedPolicy.js";
 import type { PolicyRule } from "../src/api/types.js";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 import { parseEnterprisePolicy } from "../src/shared/enterprisePolicy.js";
 import { applySettingsWithPolicy, validateSettingMutation } from "../src/shared/policyOwnership.js";
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from "../src/shared/settings.js";
@@ -473,7 +474,7 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
 
   describe("6. Frontend UI Conflict Dialog & Diagnostics", () => {
     it("displays browser-specific duplicate conflict dialog on HTTP 409 and handles cancel vs confirm replacement", async () => {
-      const popupHtml = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
+      const popupHtml = renderPopupHtml();
       const parsed = new DOMParser().parseFromString(popupHtml, "text/html");
       parsed.querySelectorAll("script, link").forEach((el) => el.remove());
       document.documentElement.innerHTML = parsed.documentElement.innerHTML;

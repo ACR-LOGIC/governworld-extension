@@ -24,7 +24,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const CSS_FILE = "src/popup/popup.css";
+const CSS_FILE = "src/ui/shared.css";
 const checkOnly = process.argv.includes("--check");
 
 // ---------------------------------------------------------------- live classes

@@ -18,6 +18,7 @@ import {
   loginModeSessionKey,
 } from "../src/shared/loginMode.js";
 import { UI_TRANSLATIONS, SUPPORTED_LANGUAGES } from "../src/shared/i18n.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -253,8 +254,7 @@ describe("B2: login-aware badge and popup banner", () => {
     expect(sw).toContain("chrome.action?.setTitle");
     expect(sw).toContain("loginModeSessionKey(tabId)");
 
-    for (const page of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = readFileSync(join(extRoot, page), "utf8");
+    for (const [page, html] of shellSurfaces()) {
       expect(html, page).toContain('id="login-mode-banner"');
       expect(html, page).toContain(
         "Sign-in page — your email is allowed here. Other sensitive data is still blocked."

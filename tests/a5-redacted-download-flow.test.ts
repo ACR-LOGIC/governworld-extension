@@ -15,6 +15,7 @@ import {
   suggestedFilenameForDownload,
   updatePendingRedactedDownload,
 } from "../src/service-worker/redactedDownloads.js";
+import { renderPopupHtml, renderSidepanelHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -251,8 +252,8 @@ describe("A5: redacted download flow", () => {
 
   it("waiting banner renders from durable storage and resume dialog exists", () => {
     const popup = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
-    const html = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
-    const side = readFileSync(join(extRoot, "src/sidepanel/sidepanel.html"), "utf8");
+    const html = renderPopupHtml();
+    const side = renderSidepanelHtml();
     expect(popup).toContain("renderPendingDownloadsFromStorage");
     expect(popup).toContain('chrome.storage.local.get("pendingRedactedDownloads")');
     expect(popup).toContain("wirePendingDownloadsStorageListener");

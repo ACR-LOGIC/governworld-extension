@@ -32,6 +32,8 @@ import { createManualRedaction } from "./manualRedaction.js";
 import type { OverlayController, OverlayRect } from "./overlay.js";
 import { coalesceMaskRects, maskUnitBounds } from "../shared/maskUnits.js";
 import { initPasteGuard } from "./pasteGuard.js";
+import { fieldTagMatch } from "./fieldTag.js";
+import { isLoginUsernameField } from "./paste-guard/loginAndAutofill.js";
 import { initFamilyGuard } from "./familyGuard.js";
 import { showToast } from "./toast.js";
 import { validateContentMessage } from "./messageValidation.js";
@@ -1153,6 +1155,52 @@ if (g.__gwRedactionContentLoaded !== true) {
       // Attribute collection is best-effort reporting; never fail the scan.
       attrScan = null;
     }
+    // Field-tag pass: a high-confidence declared category governs coverage
+    // of the field's whole value, even when implausible/mismatched (yellow,
+    // top of list, selected; deselect to uncover). Scan-more-never-less:
+    // content findings in the field survive alongside the field-tag
+    // finding; neither replaces the other. Login username/email fields
+    // excluded; Never block rules still apply.
+    try {
+      for (const seg of segments) {
+        const rawNode = nodeIds.get(seg.nodeId) as (HTMLElement & { value?: string }) | undefined;
+        if (!rawNode) continue;
+        // INPUT/TEXTAREA, or a segment inside a contenteditable (its
+        // data-placeholder/aria-label declares the category).
+        const node = (rawNode.nodeName === "INPUT" || rawNode.nodeName === "TEXTAREA")
+          ? rawNode
+          : (rawNode.closest?.("[contenteditable='true'],[contenteditable=''],[contenteditable='plaintext-only']") as HTMLElement | null) ??
+            (rawNode.parentElement?.closest?.("[contenteditable='true'],[contenteditable=''],[contenteditable='plaintext-only']") as HTMLElement | null);
+        if (!node) continue;
+        if (isLoginUsernameField(node, document)) continue;
+        const detected = findings
+          .filter((f) => f.source !== "attr" && f.endOffset > seg.combinedStartOffset && f.startOffset < seg.combinedEndOffset)
+          .map((f) => ({ category: f.category, start: f.startOffset - seg.combinedStartOffset, end: f.endOffset - seg.combinedStartOffset }));
+        const ft = fieldTagMatch(node, seg.text, settings.enabledCategories, detected);
+        if (!ft) continue;
+        const part = partitionByExceptions(
+          [{ ...ft, start: seg.combinedStartOffset + ft.start, end: seg.combinedStartOffset + ft.end }],
+          activeExceptionRules,
+          pageScopeKeyForUrl(sessionUrl),
+          new Set(settings.protectedCategories ?? [])
+        );
+        if (part.kept.length === 0) { lastExceptedCount += part.excepted.length; continue; }
+        // Scan-more-never-less: content findings in the field survive
+        // alongside the field-tag finding; neither replaces the other.
+        const id = `ft_${sessionId ?? "nosession"}_${seg.nodeId}`;
+        const r = node.getBoundingClientRect?.();
+        findings.push({
+          id, category: ft.category, confidence: ft.confidence, source: "field-tag",
+          preview: maskValue(ft.category, ft.value), nodeId: seg.nodeId,
+          startOffset: seg.combinedStartOffset + ft.start, endOffset: seg.combinedStartOffset + ft.end,
+          rects: r && r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [],
+          ...(ft.mismatch ? { mismatch: ft.mismatch } : {}),
+          selected: true,
+        } satisfies Finding);
+      }
+      // Mismatches first (stable), so the popup list leads with them.
+      findings = [...findings.filter((f) => f.mismatch), ...findings.filter((f) => !f.mismatch)];
+    } catch { /* field-tag pass is best-effort; never fail the scan */ }
     findings = findings.filter((f) => f.confidence >= threshold(f.category));
     touchSession();
 
@@ -1575,17 +1623,42 @@ if (g.__gwRedactionContentLoaded !== true) {
       // on. Only a finding in the current session can be resolved, and only
       // to our own extension pages (sender checked above).
       const findingId = (raw as { findingId?: unknown }).findingId;
+      const reqSession = (raw as { sessionId?: unknown }).sessionId;
+      // Scan/session binding: a stale popup/rescan cannot resolve an id
+      // against a different scan's findings or values.
+      if (!sessionId || reqSession !== sessionId) {
+        sendResponse({ ok: false, error: "Finding no longer available." });
+        return true;
+      }
       const finding = typeof findingId === "string" ? findings.find((f) => f.id === findingId) : undefined;
       if (!finding) {
         sendResponse({ ok: false, error: "Finding no longer available." });
         return true;
       }
-      let value = findingValues.get(finding.id);
+      let value: string | undefined;
+      if (finding.source === "field-tag") {
+        // Eyeball reveal: transient fetch from the live field only; if the
+        // field is gone or its value no longer matches the scanned span,
+        // fail closed with no reveal. Never stored on the finding.
+        const rawNode = nodeIds.get(finding.nodeId) as (HTMLElement & { value?: string }) | undefined;
+        const node = rawNode && (rawNode.nodeName === "INPUT" || rawNode.nodeName === "TEXTAREA")
+          ? rawNode
+          : (rawNode?.closest?.("[contenteditable='true'],[contenteditable=''],[contenteditable='plaintext-only']") as HTMLElement | null) ??
+            (rawNode?.parentElement?.closest?.("[contenteditable='true'],[contenteditable=''],[contenteditable='plaintext-only']") as HTMLElement | null);
+        const live = node && node.isConnected
+          ? ((node as HTMLInputElement).value ?? node.textContent ?? "").trim() : "";
+        const span = finding.endOffset > finding.startOffset && finding.endOffset <= combined.length
+          ? combined.slice(finding.startOffset, finding.endOffset) : "";
+        value = live && span && live === span ? live : undefined;
+      } else {
+        value = findingValues.get(finding.id);
+      }
       if (!value && finding.source === "attr" && attrScan && finding.endOffset > finding.startOffset) {
         value = attrScan.combined.slice(finding.startOffset, finding.endOffset);
       }
       if (
         !value &&
+        finding.source !== "field-tag" &&
         finding.endOffset > finding.startOffset &&
         finding.endOffset <= combined.length &&
         finding.nodeId !== "svg" &&

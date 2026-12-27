@@ -587,6 +587,7 @@ describe("Evasion resistance: normalization is wired into detection", () => {
       username: [],
       bank_account: [],
       financial: [],
+      government_id: [],
     };
 
     const snapshotText = [

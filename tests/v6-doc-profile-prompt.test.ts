@@ -10,6 +10,7 @@ import {
   type CustomNameProfile,
 } from "../src/shared/nameProfiles.js";
 import { UI_TRANSLATIONS, SUPPORTED_LANGUAGES } from "../src/shared/i18n.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => readFileSync(join(extRoot, p), "utf8");
@@ -65,8 +66,7 @@ describe("V6: explicit redaction-profile prompt on document open", () => {
   });
 
   it("both surfaces carry the prompt dialog with use / none / dismiss actions", () => {
-    for (const page of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = read(page);
+    for (const [page, html] of shellSurfaces()) {
       expect(html, page).toContain('id="doc-profile-prompt-dialog"');
       expect(html, page).toContain('id="doc-profile-prompt-options"');
       expect(html, page).toContain('id="doc-profile-prompt-use-btn"');

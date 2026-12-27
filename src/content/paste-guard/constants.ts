@@ -30,6 +30,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   username: "Username",
   bank_account: "Bank Account / Routing Number",
   financial: "Salary / Compensation",
+  government_id: "Driver's License / Government ID",
 };
 
 /**

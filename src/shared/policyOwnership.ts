@@ -91,6 +91,7 @@ export const SETTING_OWNERSHIP_MAP: Record<string, SettingOwnership> = {
   // --- User-controlled settings ---
   language: "user",
   fontSize: "user",
+  theme: "user",
   highContrast: "user",
   dyslexiaMode: "user",
   reducedMotion: "user",

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { transformSync } from "esbuild";
 
 /**
  * Inline `input-switch-polyfill.css` into `input-switch-polyfill.js` at build time
@@ -147,4 +148,72 @@ export function copyPatchedTesseractWorker(srcPath, destPath) {
   }
 
   writeFileSync(destPath, worker, "utf8");
+}
+
+/**
+ * Minify inline CSS template literals (const X_STYLES = `...` and
+ * styleEl.textContent = `...`) at build time. Source stays readable;
+ * the shipped bundle drops CSS whitespace/comments only. Refuses
+ * interpolated templates so no runtime value can be altered.
+ */
+export function minifyInlineCss(source, file = "<inline>") {
+  let count = 0;
+  const out = source.replace(
+    /((?:\b\w*_STYLES\b|\bstyleEl\.textContent)\s*=\s*)`([^`]*)`/g,
+    (whole, prefix, css) => {
+      if (!css.includes("{")) return whole;
+      // Interpolations are swapped for inert placeholders, minified, then
+      // restored verbatim, so runtime values are never altered.
+      if (css.includes("__GW_INTERP_")) {
+        throw new Error(`Refusing to minify inline CSS containing reserved placeholder in ${file}`);
+      }
+      const interps = [];
+      let staged = "";
+      for (let i = 0; i < css.length; ) {
+        if (css[i] === "$" && css[i + 1] === "{") {
+          let depth = 0, j = i + 1, quote = null;
+          for (; j < css.length; j++) {
+            const ch = css[j];
+            if (quote) { if (ch === quote && css[j - 1] !== "\\") quote = null; continue; }
+            if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+            // A regex literal containing a brace would corrupt depth
+            // counting; division in an interpolation is refused too
+            // (fail-closed at build time, never silent corruption).
+            else if (ch === "/") throw new Error(`Refusing to minify inline CSS with '/' in interpolation in ${file}`);
+            else if (ch === "{") depth++;
+            else if (ch === "}" && --depth === 0) break;
+          }
+          if (depth !== 0) throw new Error(`Refusing to minify unbalanced interpolated inline CSS in ${file}`);
+          interps.push(css.slice(i, j + 1));
+          staged += `__GW_INTERP_${interps.length - 1}__`;
+          i = j + 1;
+        } else staged += css[i++];
+      }
+      count += 1;
+      let min = transformSync(staged, { loader: "css", minify: true }).code.trim();
+      interps.forEach((m, i) => {
+        min = min.replaceAll(`__GW_INTERP_${i}__`, m);
+      });
+      if (min.includes("__GW_INTERP_")) {
+        throw new Error(`Inline CSS interpolation lost during minify in ${file}`);
+      }
+      return `${prefix}\`${min}\``;
+    },
+  );
+  return { contents: out, count };
+}
+
+export function minifyInlineCssPlugin() {
+  return {
+    name: "minify-inline-css",
+    setup(build) {
+      build.onLoad({ filter: /src[\\/].*\.ts$/ }, (args) => {
+        const src = readFileSync(args.path, "utf8");
+        if (!/_STYLES\s*=|styleEl\.textContent\s*=/.test(src)) return null;
+        const { contents, count } = minifyInlineCss(src, args.path);
+        if (count === 0) return null;
+        return { contents, loader: "ts" };
+      });
+    },
+  };
 }

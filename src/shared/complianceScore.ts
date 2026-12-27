@@ -143,6 +143,7 @@ export const BASE_SENSITIVITY_TABLE: Record<string, { weight: number; isPhi: boo
   phone: { weight: 8, isPhi: false, label: "Phone" },
   address: { weight: 10, isPhi: false, label: "Address" },
   driver_license: { weight: 20, isPhi: false, label: "Driver License" },
+  government_id: { weight: 20, isPhi: false, label: "Government ID" },
   passport: { weight: 25, isPhi: false, label: "Passport" },
   ssn: { weight: 40, isPhi: false, label: "SSN" },
   payment_card: { weight: 40, isPhi: false, label: "Credit Card" },

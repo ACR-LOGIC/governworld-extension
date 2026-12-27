@@ -19,8 +19,10 @@ import { openDialogSafely, verifyDescKey } from "./uxBlockers.js";
 import { ensureDocSandboxReady } from "./docSandboxUi.js";
 import type { DocKind, DocPageMeta, Finding, FindingCategory, Rect, RedactionStyle, RedactionOptions } from "../shared/types.js";
 import { createFindingMenu } from "./findingMenu.js";
+import { createMismatchBadge, createMismatchInfo, createRevealButton, sortMismatchesFirst } from "../ui/findings.js";
 import { documentScopeKeyForName } from "../shared/findingExceptions.js";
 import { loadSettings } from "../shared/settings.js";
+import { applyTheme } from "../ui/theme.js";
 import { t, type LanguageCode } from "../shared/i18n.js";
 
 ensureInvokerPolyfill();
@@ -34,6 +36,7 @@ interface ReviewFinding {
   pageIndex: number;
   rects: Rect[];
   custom: boolean;
+  mismatch?: Finding["mismatch"];
 }
 
 interface ReviewSession {
@@ -201,9 +204,11 @@ function renderFindingsList(): void {
   } else {
     if (dom.complianceCard) dom.complianceCard.hidden = true;
   }
-  for (const finding of findings) {
+  const ordered = sortMismatchesFirst(findings);
+  for (const finding of ordered) {
     const li = document.createElement("li");
     li.className = "finding";
+    if (finding.mismatch) li.classList.add("finding--mismatch");
     li.classList.toggle("finding--report-only", !selected.has(finding.id));
 
     const check = document.createElement("input");
@@ -232,6 +237,18 @@ function renderFindingsList(): void {
       e.preventDefault();
       check.checked = !check.checked;
       check.dispatchEvent(new Event("change"));
+    });
+
+    if (finding.mismatch) {
+      const declared = finding.mismatch.declaredCategory.replace(/_/g, " ");
+      label.append(createMismatchBadge(declared), createMismatchInfo(declared));
+    }
+    const reveal = createRevealButton(text, finding.preview, async () => {
+      if (!session) return null;
+      const resp = (await chrome.runtime.sendMessage({
+        type: "OFFSCREEN_FINDING_VALUE", fileKey: session.fileKey, findingId: finding.id,
+      })) as { ok?: boolean; value?: string } | undefined;
+      return resp?.ok && typeof resp.value === "string" ? resp.value : null;
     });
 
     const menu = createFindingMenu({
@@ -268,7 +285,7 @@ function renderFindingsList(): void {
         }
       },
     });
-    li.append(check, label, menu);
+    li.append(check, label, reveal, menu);
     dom.findings.append(li);
   }
   if (dom.redact) dom.redact.disabled = selected.size === 0;
@@ -482,7 +499,13 @@ function loadSessionFromStorage(value: unknown): ReviewSession | null {
 
 async function hydrateFromSession(): Promise<void> {
   try {
-    reviewLang = (await loadSettings()).language;
+    const reviewSettings = await loadSettings();
+    reviewLang = reviewSettings.language;
+    applyTheme(reviewSettings.theme);
+    if (reviewSettings.highContrast) {
+      document.documentElement.setAttribute("data-high-contrast", "true");
+      document.body?.setAttribute("data-high-contrast", "true");
+    }
   } catch {
     reviewLang = "en";
   }
@@ -591,6 +614,7 @@ async function hydrateFromSession(): Promise<void> {
         pageIndex: page.index,
         rects: f.rects.map((r) => ({ ...r })),
         custom: f.category === "custom",
+        ...(f.mismatch ? { mismatch: f.mismatch } : {}),
       });
       if (f.selected !== false) selected.add(f.id);
     }

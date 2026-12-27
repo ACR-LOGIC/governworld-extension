@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("Instructions, Tab Navigation & Contextual Guidance", () => {
-  const pages = ["src/popup/index.html", "src/sidepanel/sidepanel.html"];
+  const pages = shellSurfaces();
 
-  it.each(pages)("%s declares the 3 primary tabs with proper roles", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s declares the 3 primary tabs with proper roles", (pagePath, html) => {
     for (const tab of ["protection", "logic", "document"]) {
       expect(html, `${pagePath} missing tab button for ${tab}`).toContain(`data-tab="${tab}"`);
       expect(html, `${pagePath} missing tab panel for ${tab}`).toContain(`id="tab-${tab}"`);
@@ -21,8 +21,7 @@ describe("Instructions, Tab Navigation & Contextual Guidance", () => {
     expect(html, `${pagePath} still has a Review tab`).not.toContain('data-tab="review"');
   });
 
-  it.each(pages)("%s contains contextual help links that resolve to valid guide cards", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s contains contextual help links that resolve to valid guide cards", (pagePath, html) => {
     const guideLinks = [...html.matchAll(/data-guide="([^"]+)"/g)].map((m) => m[1]);
     expect(guideLinks.length).toBeGreaterThan(4);
 
@@ -31,8 +30,7 @@ describe("Instructions, Tab Navigation & Contextual Guidance", () => {
     }
   });
 
-  it.each(pages)("%s includes all required guidance sections in the instructions tab", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s includes all required guidance sections in the instructions tab", (pagePath, html) => {
     const expectedSections = [
       "guide-overview",
       "guide-local-mode",
@@ -61,8 +59,7 @@ describe("Instructions, Tab Navigation & Contextual Guidance", () => {
     }
   });
 
-  it.each(pages)("%s retains locked cloud mode with API-ready gateway settings", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s retains locked cloud mode with API-ready gateway settings", (pagePath, html) => {
     expect(html).toContain('id="mode-local"');
     expect(html).toContain('id="mode-cloud"');
     expect(html).toContain('disabled');
@@ -70,8 +67,7 @@ describe("Instructions, Tab Navigation & Contextual Guidance", () => {
     expect(html).toContain('id="gateway-key-input"');
   });
 
-  it.each(pages)("%s provides the interactive Redaction Wizard dialog", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s provides the interactive Redaction Wizard dialog", (pagePath, html) => {
     expect(html).toContain('id="wizard-dialog"');
     expect(html).toContain('id="wizard-pos-input"');
     expect(html).toContain('id="wizard-neg-input"');
@@ -84,10 +80,9 @@ describe("Instructions, Tab Navigation & Contextual Guidance", () => {
 });
 
 describe("B3: Logic wizard entry point and help that matches the real UI", () => {
-  const pages = ["src/popup/index.html", "src/sidepanel/sidepanel.html"];
+  const pages = shellSurfaces();
 
-  it.each(pages)("%s has a visible wizard entry beside + Create Personal Logic", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s has a visible wizard entry beside + Create Personal Logic", (pagePath, html) => {
     expect(html).toContain('id="open-wizard-btn-2"');
     expect(html).toContain(">+ Create Personal Logic</button>");
     expect(html).toContain('id="open-wizard-examples-btn"');
@@ -99,8 +94,7 @@ describe("B3: Logic wizard entry point and help that matches the real UI", () =>
     expect(html).toContain('id="wizard-open-rule-builder-btn"');
   });
 
-  it.each(pages)("%s help names both real buttons and their real next buttons", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s help names both real buttons and their real next buttons", (pagePath, html) => {
     const guide = html.slice(html.indexOf('id="guide-wizard"'), html.indexOf('id="guide-categories"'));
     for (const label of [
       "+ Create Personal Logic",
@@ -146,7 +140,7 @@ describe("B3: Logic wizard entry point and help that matches the real UI", () =>
 });
 
 describe("V2: instructional flow diagrams in the accordions, fragments consolidated", () => {
-  const pages = ["src/popup/index.html", "src/sidepanel/sidepanel.html"];
+  const pages = shellSurfaces();
   const flowSections = [
     "logic-howto-card",
     "tab-scan-howto-card",
@@ -159,8 +153,7 @@ describe("V2: instructional flow diagrams in the accordions, fragments consolida
     "guide-wizard",
   ];
 
-  it.each(pages)("%s shows a numbered arrow flow in every howto/guide section", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s shows a numbered arrow flow in every howto/guide section", (pagePath, html) => {
     expect(html.match(/class="guide-flow"/g)?.length).toBe(flowSections.length);
     // Two arrows join the three step chips in each diagram; inline SVG only.
     expect(html.match(/class="guide-flow__arrow"/g)?.length).toBe(flowSections.length * 2);
@@ -175,8 +168,7 @@ describe("V2: instructional flow diagrams in the accordions, fragments consolida
     }
   });
 
-  it.each(pages)("%s has no scattered howto fragment left outside an accordion", (pagePath) => {
-    const html = readFileSync(join(extRoot, pagePath), "utf8");
+  it.each(pages)("%s has no scattered howto fragment left outside an accordion", (pagePath, html) => {
     expect(html).not.toContain("howto-inline");
     // The document instructions use the same details/summary accordion as the rest.
     expect(html).toContain('<details id="doc-howto-card" class="howto-card">');
@@ -184,7 +176,7 @@ describe("V2: instructional flow diagrams in the accordions, fragments consolida
   });
 
   it("flow diagram styling is theme-variable driven with no external assets", () => {
-    for (const cssPath of ["src/popup/popup.css", "src/sidepanel/sidepanel.css"]) {
+    for (const cssPath of ["src/ui/shared.css", "src/ui/shared.css"]) {
       const css = readFileSync(join(extRoot, cssPath), "utf8");
       const flowCss = css.slice(css.indexOf(".guide-flow {"), css.indexOf(".threshold-controls"));
       expect(flowCss, cssPath).toContain("var(--accent)");

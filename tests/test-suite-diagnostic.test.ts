@@ -27,7 +27,7 @@ const customPatterns: CustomPattern[] = [
 ];
 
 describe("Test Suite Corpus Identification & Fixes", () => {
-  it("diagnoses and validates all 24 categories from the test suite corpus", () => {
+  it("diagnoses and validates all 25 categories from the test suite corpus", () => {
     const testSamples = [
       { name: "Possible Name 1", text: "Possible name: Eleanor Vance-Sterling", expectedCat: "possible_name" },
       { name: "Possible Name 2", text: "Category: Possible name\nEleanor Vance-Sterling\tMarcus Aurelius Thorne Jr.", expectedCat: "possible_name" },

@@ -40,7 +40,8 @@ export type FindingCategory =
   | "ip_address"
   | "username"
   | "bank_account"
-  | "financial";
+  | "financial"
+  | "government_id";
 
 /**
  * Entity types the medical dictionary detector emits. They all share the
@@ -60,7 +61,7 @@ export function isMedicalEntityType(entityType: string | undefined): boolean {
   );
 }
 
-export type FindingSource = "local-rules" | "local-model" | "gateway" | "attr" | "custom-pattern" | "selection";
+export type FindingSource = "local-rules" | "local-model" | "gateway" | "attr" | "custom-pattern" | "selection" | "field-tag";
 
 /** Provenance carried by the unified local scan contract. */
 export interface FindingProvenance {
@@ -128,6 +129,13 @@ export interface Finding {
    * never selectable for masking and never mutate the DOM.
    */
   attribute?: string;
+  /**
+   * Field-declared category mismatch (source === "field-tag"): the value did
+   * not meet the declared category's criteria, or content detection found a
+   * different category. Coverage stays under declaredCategory; the popup
+   * sorts/colors these first so the user can deselect to uncover. Plain JSON.
+   */
+  mismatch?: { declaredCategory: FindingCategory; detectedCategory?: FindingCategory };
   /** Specific PHI entity classification (e.g. "mrn", "diagnosis", "medication", "patient_name", "dob") */
   entityType?: string;
   /** Structured name components for possible_name findings (additive; never the raw value). */

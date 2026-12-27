@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const legal = readFileSync(join(extRoot, "src/popup/legal.html"), "utf8");
@@ -20,7 +21,7 @@ const legalText = legal
   .replace(/<!--[\s\S]*?-->|<[^>]+>/g, " ")
   .replace(/&(amp|nbsp);/g, (_, entity: string) => (entity === "amp" ? "&" : " "))
   .replace(/\s+/g, " ");
-const popupHtml = readFileSync(join(extRoot, "src/popup/index.html"), "utf8");
+const popupHtml = renderPopupHtml();
 const popupTs = readFileSync(join(extRoot, "src/popup/popup.ts"), "utf8");
 const build = readFileSync(join(extRoot, "build.mjs"), "utf8");
 

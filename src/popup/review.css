@@ -18,6 +18,71 @@
   --scrollbar-track: #070d18;
 }
 
+/* Light theme parity with src/ui/shared.css (data-theme-resolved). */
+html[data-theme-resolved="light"] {
+  color-scheme: light;
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --border: #64748b;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #0369a1;
+  --ok: #047857;
+  --warning: #b45309;
+  --danger: #b91c1c;
+  --scrollbar-thumb: #94a3b8;
+  --scrollbar-track: #e8edf5;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .review__stage {
+  background: #e8edf5;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .finding--mismatch {
+  border-color: #d97706;
+  background: #fef9c3;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .finding__badge-mismatch,
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .finding__info {
+  border-color: #b45309;
+  color: #854d0e;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .finding__mismatch-note {
+  color: #854d0e;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .finding-menu__save {
+  color: #ffffff;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .finding-menu__status--error {
+  color: #b91c1c;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .btn,
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .preset-select,
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) input[type="text"] {
+  background: #ffffff;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .btn--primary {
+  background: #0369a1;
+  border-color: #075985;
+  color: #ffffff;
+}
+html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .compliance-card__band--high {
+  color: #c2410c;
+}
+/* High contrast wins over light in review too. */
+html[data-high-contrast="true"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #080808;
+  --border: #ffffff;
+  --text: #ffffff;
+  --muted: #f1f5f9;
+  --accent: #00ffff;
+  --ok: #00ff66;
+  --warning: #ffff00;
+  --danger: #ff3333;
+  --scrollbar-thumb: #ffffff;
+  --scrollbar-track: #000000;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -309,6 +374,11 @@ input[type="text"] {
 .finding--report-only {
   opacity: 0.5;
 }
+.finding--mismatch { border-color: rgba(250,204,21,.65); background: rgba(250,204,21,.08); }
+.finding__badge-mismatch { font-size: 9px; text-transform: uppercase; border: 1px solid rgba(250,204,21,.65); color: #facc15; border-radius: 999px; padding: 1px 6px; }
+.finding__info { background: transparent; border: 1px solid rgba(250,204,21,.65); color: #facc15; border-radius: 999px; width: 16px; height: 16px; cursor: help; font-size: 10px; font-style: italic; padding: 0; }
+.finding__mismatch-note { color: #facc15; font-size: 11px; }
+.finding__reveal { background: transparent; border: none; cursor: pointer; font-size: 13px; padding: 2px 4px; opacity: .75; flex: none; }
 
 .finding__check {
   margin: 2px 0 0;

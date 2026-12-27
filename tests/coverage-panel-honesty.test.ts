@@ -2,8 +2,9 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
+import { renderPopupHtml } from "./helpers/shell-html.js";
 
-const MARKUP = readFileSync("src/popup/index.html", "utf8");
+const MARKUP = renderPopupHtml();
 const I18N_SRC = readFileSync("src/shared/i18n.ts", "utf8");
 
 const COVERAGE_STATUSES = [

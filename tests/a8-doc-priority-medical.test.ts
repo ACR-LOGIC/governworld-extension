@@ -20,6 +20,7 @@ import { isMedicalEntityType } from "../src/shared/types.js";
 import { validateMessage } from "../src/shared/messages.js";
 import { ALL_CATEGORIES } from "../src/shared/settings.js";
 import type { WorkerMessage } from "../src/shared/types.js";
+import { shellSurfaces } from "./helpers/shell-html.js";
 
 const extRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => readFileSync(join(extRoot, p), "utf8");
@@ -144,8 +145,7 @@ describe("V4: page-level Scan for Medical Terms button", () => {
   });
 
   it("button exists on both surfaces next to Scan for Names and is wired in the popup", () => {
-    for (const p of ["src/popup/index.html", "src/sidepanel/sidepanel.html"]) {
-      const html = read(p);
+    for (const [p, html] of shellSurfaces()) {
       expect(html, p).toContain('id="scan-for-names-btn"');
       expect(html, p).toContain('id="scan-for-medical-btn"');
       expect(html, p).toContain("Scan for Medical Terms");
