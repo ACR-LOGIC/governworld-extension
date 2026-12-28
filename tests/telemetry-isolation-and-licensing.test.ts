@@ -231,7 +231,7 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
       expect(fetchMock).not.toHaveBeenCalled();
 
       // MANAGE mode: registers uninstall URL and sends validated clean_shutdown signal
-      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_clean" };
+      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_clean", expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString() };
       await saveManagementEnrollment({
         organization_id: "11111111-1111-4111-8111-111111111111",
         employee_id: "44444444-4444-4444-8444-444444444444",
@@ -348,8 +348,8 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
       ]);
     });
 
-    it("unlinks and resets previous instance to factory defaults on replacement (410) or voluntary unpair", async () => {
-      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_410" };
+    it("H5: unsigned replacement signal (410) fails closed — enrollment, settings and policy are kept, never unlinked", async () => {
+      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_410", expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString() };
       await saveManagementEnrollment({
         organization_id: "11111111-1111-4111-8111-111111111111",
         employee_id: "44444444-4444-4444-8444-444444444444",
@@ -367,19 +367,18 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
       });
 
       const hb = await sendHeartbeatStatusCheck();
-      expect(hb.status).toBe("unpaired_reset");
-      expect(hb.mode).toBe("LOCAL");
-      expect(await loadManagementEnrollment()).toBeNull();
-      expect((localStore[SETTINGS_KEY] as { protectionMode: string }).protectionMode).toBe(
-        DEFAULT_SETTINGS.protectionMode,
-      );
-      expect(uninstallUrl).toBe("");
+      expect(hb.status).toBe("fail_closed");
+      expect(hb.mode).toBe("MANAGE");
+      expect(hb.error).toContain("couldn't be verified");
+      expect((await loadManagementEnrollment())?.management_mode).toBe("MANAGE");
+      expect((localStore[SETTINGS_KEY] as { protectionMode: string }).protectionMode).toBe("always-on");
+      expect((localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] as { token: string }).token).toBe("gws_seat_token_410");
     });
   });
 
   describe("4. Lapsed Subscription Fail-Closed Continuity", () => {
     it("ceases cloud heartbeats and sync on lapsed subscription (402) without unlinking or resetting locked policy", async () => {
-      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_402" };
+      localStore[STORAGE_KEY_SUPABASE_SEAT_SESSION] = { token: "gws_seat_token_402", expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString() };
       await saveManagementEnrollment({
         organization_id: "11111111-1111-4111-8111-111111111111",
         employee_id: "44444444-4444-4444-8444-444444444444",
@@ -559,6 +558,7 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
               unlocked: false,
               unlocked_features: [],
               seat_session_token: "gws_ui_token_123",
+              session_expires_at: new Date(Date.now() + 4 * 3_600_000).toISOString(),
               policy_envelope: signedEnvelope,
               policy_version: 2,
             }),

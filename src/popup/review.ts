@@ -241,7 +241,7 @@ function renderFindingsList(): void {
 
     if (finding.mismatch) {
       const declared = finding.mismatch.declaredCategory.replace(/_/g, " ");
-      label.append(createMismatchBadge(declared), createMismatchInfo(declared));
+      label.append(createMismatchBadge(declared, null, reviewLang), createMismatchInfo(declared, null, reviewLang));
     }
     const reveal = createRevealButton(text, finding.preview, async () => {
       if (!session) return null;

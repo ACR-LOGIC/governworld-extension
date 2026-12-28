@@ -51,7 +51,7 @@ describe("API Authentication & Server-Side Tenant Resolution", () => {
       })
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await performBootstrap(client, "valid_mock_token");
 
     expect(res.success).toBe(true);
@@ -85,7 +85,7 @@ describe("API Authentication & Server-Side Tenant Resolution", () => {
       })
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await performBootstrap(client, "token_unverified");
 
     expect(res.success).toBe(false);
@@ -116,7 +116,7 @@ describe("API Authentication & Server-Side Tenant Resolution", () => {
       })
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await performBootstrap(client, "token_default");
 
     expect(res.success).toBe(false);

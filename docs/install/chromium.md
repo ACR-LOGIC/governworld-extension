@@ -1,6 +1,6 @@
 # GovernWorld Data Authority on Edge and other Chromium browsers
 
-**Store install:** Microsoft Edge 116+ is shipped and verified with the same MV3 build as Chrome (install from the Chrome Web Store listing in Edge, or load unpacked). Brave, Opera, Vivaldi, and Arc load the same unpacked build — supported, unverified, and not covered by the automated gates. No separate Edge Add-ons or other store listing is claimed.
+**Store install:** Microsoft Edge 116+ installs the same MV3 build from the Chrome Web Store listing in Edge (Edge may ask you to allow extensions from other stores), or load unpacked. There is no separate Edge Add-ons listing, and the automated gates run on Chrome — Edge is not separately gate-verified. Brave, Opera, Vivaldi, and Arc load the same unpacked build — unverified, not covered by the automated gates, and no store listing is claimed for them. Opera note: Opera's own add-ons store does not carry GovernWorld; use Load unpacked (developer mode) as below, and expect Opera to warn about developer-mode extensions.
 
 **Developer mode:** build from source (`npm ci && npm run build`) and load `dist/` unpacked per browser below.
 
@@ -48,4 +48,4 @@
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

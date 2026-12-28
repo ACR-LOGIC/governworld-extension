@@ -37,7 +37,8 @@
     "https://*/*"
   ],
   "host_permissions": [
-    "https://lkgcehdwasewwoieyoip.supabase.co/*"
+    "https://lkgcehdwasewwoieyoip.supabase.co/*",
+    "https://api.governworld.acrlogic.com/*"
   ],
   "storage": {
     "managed_schema": "schema/policy.json"

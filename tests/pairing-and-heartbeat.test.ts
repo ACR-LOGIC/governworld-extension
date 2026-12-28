@@ -118,7 +118,7 @@ describe("Standalone LOCAL mode vs Managed Pairing & Heartbeat", () => {
       management_mode: "MANAGE",
     };
     await saveManagementEnrollment(mockEnrollment);
-    await saveSupabaseSeatSession({ token: "gws_seat_token_1" });
+    await saveSupabaseSeatSession({ token: "gws_seat_token_1", expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString() });
 
     await scheduleHeartbeatAlarm();
     expect(alarmsMock[ALARM_NAME_HEARTBEAT]).toBeDefined();

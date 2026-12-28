@@ -1146,7 +1146,7 @@ export function validateMessage(raw: unknown): ValidationResult {
       };
     }
     case "POPUP_API_CONNECT": {
-      if (raw.apiUrl !== undefined && typeof raw.apiUrl !== "string") return { ok: false, error: "Invalid apiUrl" };
+      if (raw.apiUrl !== undefined && (typeof raw.apiUrl !== "string" || !isAllowedGatewayOrigin(raw.apiUrl))) return { ok: false, error: "Invalid apiUrl" };
       if (raw.token !== undefined && typeof raw.token !== "string") return { ok: false, error: "Invalid token" };
       return {
         ok: true,

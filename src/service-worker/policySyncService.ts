@@ -117,9 +117,9 @@ export async function syncManagedPolicy(force = false): Promise<PolicySyncResult
           policyVersion: lastApplied?.policy_version,
         };
       }
-      if (response.revoked) {
-        return { mode: "LOCAL", status: "idle" };
-      }
+      // H5: unsigned 401/410 (response.unsignedSignal) and expired seat
+      // sessions fall through to offline continuity: last signed policy
+      // stays enforced, seat is never unlinked by an unsigned signal.
       return {
         mode: "MANAGE",
         status: "offline_continuity",
@@ -234,9 +234,9 @@ export async function checkSubscriptionRecovery(): Promise<PolicySyncResult> {
   try {
     const response = await fetchSupabaseManagedPolicy();
     if (!response.ok) {
-      if (response.revoked) {
-        return { mode: "LOCAL", status: "idle" };
-      }
+      // H5: unsigned 401/410 (response.unsignedSignal) and expired seat
+      // sessions fall through to offline continuity: last signed policy
+      // stays enforced, seat is never unlinked by an unsigned signal.
       return {
         mode: "MANAGE",
         status: "offline_continuity",

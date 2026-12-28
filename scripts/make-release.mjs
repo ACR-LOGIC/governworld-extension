@@ -7,11 +7,11 @@
 // Output:
 //   release/governworld-redaction-<commit>.zip      (what the store accepts)
 //   release/governworld-redaction-<commit>.tar.gz   (same payload, for mirrors)
-//   release/SHA256SUMS                               (checksums for both)
+//   release/SHA256SUMS.txt                              (checksums for both)
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { assertArchiveRoot, finalizeRelease, psQuote } from "./release-packaging.mjs";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +25,7 @@ if (!commit) {
 }
 
 const shell = { shell: true, cwd: pkgRoot, encoding: "utf8" };
+const fullSha = execFileSync("git", ["rev-parse", commit], shell).trim();
 const shortSha = execFileSync("git", ["rev-parse", "--short", commit], shell).trim();
 
 {
@@ -49,6 +50,7 @@ execFileSync("npm", ["run", "build"], { shell: true, cwd: pkgRoot, stdio: "inher
 const distDir = join(pkgRoot, "dist");
 if (!existsSync(distDir)) throw new Error("dist/ missing after build");
 
+copyFileSync(join(pkgRoot, "LICENSE"), join(distDir, "LICENSE"));
 const releaseDir = join(pkgRoot, "release");
 mkdirSync(releaseDir, { recursive: true });
 const outZip = join(releaseDir, `governworld-redaction-${shortSha}.zip`);
@@ -61,7 +63,7 @@ if (process.platform === "win32") {
       [
         "-NoProfile",
         "-Command",
-        `Compress-Archive -Path '${distDir}\\*' -DestinationPath '${outZip}'`,
+        `Compress-Archive -Path ${psQuote(distDir + '\\*')} -DestinationPath ${psQuote(outZip)}`,
       ],
       { cwd: pkgRoot, stdio: "inherit" }
     );
@@ -71,7 +73,7 @@ if (process.platform === "win32") {
       [
         "-NoProfile",
         "-Command",
-        `Compress-Archive -Path '${distDir}\\*' -DestinationPath '${outZip}'`,
+        `Compress-Archive -Path ${psQuote(distDir + '\\*')} -DestinationPath ${psQuote(outZip)}`,
       ],
       { cwd: pkgRoot, stdio: "inherit" }
     );
@@ -91,20 +93,20 @@ if (existsSync(outTar)) rmSync(outTar);
 execFileSync("tar", ["-czf", outTar, "-C", distDir, "."], { cwd: pkgRoot, stdio: "inherit" });
 console.log(`Release tar: ${outTar}`);
 
-function sha256(file) {
-  return createHash("sha256").update(readFileSync(file)).digest("hex").toUpperCase();
-}
-const artifacts = [outZip, outTar].filter((f) => existsSync(f));
-const sums = [
-  `GovernWorld Data Authority release ${shortSha}`,
-  `manifest version: ${JSON.parse(readFileSync(join(distDir, "manifest.json"), "utf8")).version}`,
-  "",
-  ...artifacts.map((f) => `${sha256(f)}  ${f.split(/[\\/]/).pop()}`),
-  "",
-].join("\n");
-const sumsPath = join(releaseDir, "SHA256SUMS");
-writeFileSync(sumsPath, sums);
+assertArchiveRoot(outZip);
+assertArchiveRoot(outTar);
+const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
+const artifactNames = [outZip, outTar].map((f) => f.split(/[\/]/).pop());
+const { provenancePath, sumsPath, record } = finalizeRelease(releaseDir, {
+  provenanceName: `governworld-redaction-${shortSha}.provenance.json`,
+  provenance: {
+    product: "GovernWorld Data Authority",
+    version: pkg.version,
+    sourceCommit: fullSha,
+    builder: { node: process.version, platform: process.platform, arch: process.arch },
+  },
+  artifactNames,
+});
+console.log(`Provenance: ${provenancePath}`);
 console.log(`Checksums:  ${sumsPath}`);
-for (const line of sums.split("\n").filter((l) => /^[0-9A-F]{64}/.test(l))) {
-  console.log(`  ${line}`);
-}
+for (const a of record.artifacts) console.log(`  ${a.sha256}  ${a.name}`);

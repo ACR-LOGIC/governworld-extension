@@ -35,4 +35,4 @@ iMessage, native apps, or the OS.
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

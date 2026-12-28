@@ -328,6 +328,15 @@ describe("Chrome Extensions MV3 Best Practices", () => {
         closeDocument,
         createDocument,
       },
+      // H4: storage must be readable to prove the sandbox is unconfigured;
+      // absent storage now fails closed as locked.
+      storage: {
+        local: {
+          get: vi.fn(async () => ({})),
+          set: vi.fn(async () => undefined),
+          remove: vi.fn(async () => undefined),
+        },
+      },
     });
 
     const { BrowserDocumentPipeline } = await import("../src/document-pipeline/browser.js");

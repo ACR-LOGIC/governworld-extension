@@ -22,15 +22,15 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
 - **Document Redaction Studio** — PDF/DOCX/images, offline English/Spanish OCR (bundled `eng`/`spa`, Spanish-first bilingual), sandbox passcode lock with AES-256-GCM encryption at rest, flattened verified output, pre-export "I understand" verification.
 - **Priority Items & client profiles** — encrypted local vault (AES-256-GCM, PBKDF2), Scan for Names / Scan for Medical Terms, custom rules and Policy Studio. Detail: [core capabilities](docs/guide/core-capabilities.md).
 - **Checkout Guard & Parental Control** — free, local-only, in My Logic → More Tools. Checkout Guard blocks a pay step that uses one of your cards (only first 4 + last 4 digits are saved, encrypted, never the full number) until your code is entered; Parental Control blocks sites that label themselves mature until the code is entered. Unlabeled sites may not be blocked, and checkout detection reads visible page signals — limits are stated in each panel. Detail: [core capabilities](docs/guide/core-capabilities.md).
-- **24 detection categories**, compliance presets (HIPAA, PCI DSS, GDPR, and more), signed metadata-only local audit log, CSV/JSON findings export. Detail: [detection and redaction](docs/guide/detection-and-redaction.md).
-- **Interface translation** in English, Spanish (complete), French, German, Japanese, Portuguese, and Simplified Chinese, plus accessibility features (font scaling, high contrast, dyslexia-friendly spacing, reduced motion, screen-reader announcements).
+- **25 detection categories**, compliance presets (HIPAA, PCI DSS, GDPR, and more), signed local audit log (no sensitive values/page text/document contents; export is the full log — review before sharing), CSV/JSON findings export. Detail: [detection and redaction](docs/guide/detection-and-redaction.md).
+- **Interface translation** in English, Spanish, French, German, Japanese, Portuguese, and Simplified Chinese, plus accessibility features (font scaling, high contrast, dyslexia-friendly spacing, reduced motion, screen-reader announcements).
 
 ## Install
 
 | Browser | Status | Guide |
 |---|---|---|
 | Chrome 116+ | **Shipped and verified** — [Chrome Web Store](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) (live v0.6.0) | [docs/install/chrome.md](docs/install/chrome.md) |
-| Edge 116+ | **Shipped and verified** — same MV3 build as Chrome | [docs/install/chromium.md](docs/install/chromium.md) |
+| Edge 116+ | Same MV3 build via Chrome Web Store; no Edge Add-ons listing, gates run on Chrome | [docs/install/chromium.md](docs/install/chromium.md) |
 | Brave, Opera, Vivaldi, Arc | Supported, unverified — same unpacked build | [docs/install/chromium.md](docs/install/chromium.md) |
 | Firefox 115+ | Packaged (`npm run build:firefox`); no Firefox Add-ons listing | [docs/install/firefox.md](docs/install/firefox.md) |
 | Safari (macOS) | Payload only (`npm run build:safari`); packaging requires Apple tooling (Xcode). No distributable Safari artifact is claimed; no App Store listing | [docs/install/safari.md](docs/install/safari.md) |
@@ -45,7 +45,7 @@ Full compatibility and developer-mode loading: [docs/install/README.md](docs/ins
 
 ## Privacy in one paragraph
 
-Standalone `LOCAL` mode (default on install) makes zero network requests. There are no install-time website host permissions; the only install-time host permission is the pinned optional pairing origin, unused unless an organization pairs the seat. An administrator never sees browser history, visited URLs, search terms, page content, credentials, emails, chats, or files. Detail: [privacy architecture](docs/guide/privacy-architecture.md) · [permissions](docs/security/PERMISSIONS.md) · [privacy notice](docs/security/PRIVACY.md) · [operating modes](docs/guide/operating-modes.md).
+Standalone `LOCAL` mode (default on install) makes zero network requests. There are no install-time website host permissions; the only install-time host permissions are the two pinned GovernWorld API origins (the pinned optional pairing origin and the billing/API origin), unused unless an organization pairs the seat or the user links an account. An administrator never sees browser history, visited URLs, search terms, page content, credentials, emails, chats, or files. Detail: [privacy architecture](docs/guide/privacy-architecture.md) · [permissions](docs/security/PERMISSIONS.md) · [privacy notice](docs/security/PRIVACY.md) · [operating modes](docs/guide/operating-modes.md).
 
 ## Documentation
 
@@ -84,4 +84,4 @@ GovernWorld Data Authority is **source-available** under the **GovernWorld Data 
 
 ---
 
-Last verified on: December 27, 2026
+Last verified on: December 28, 2026

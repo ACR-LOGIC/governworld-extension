@@ -93,13 +93,24 @@ export function isTrustedPolicyPublicKeyConfigured(
   return decoded !== null && decoded.byteLength === 32;
 }
 
+/** Exact API hosts allowed anywhere an API base URL is accepted (H2). */
+export const ALLOWED_API_HOSTS = new Set([
+  "api.governworld.acrlogic.com",
+  SUPABASE_HOST,
+]);
+
 /**
- * Validates that a candidate API URL is syntactically valid and satisfies
- * production HTTPS/TLS transport security (fail-closed, no plaintext HTTP).
+ * Validates an API *base origin*: HTTPS only, exact allowlisted host, no
+ * credentials, no custom port, no path/query/fragment, no trailing-dot
+ * host. Anything else is rejected so a stored or messaged URL can never
+ * point credentials/policy traffic at an attacker host.
  */
 export function validateApiUrl(rawUrl: string): { valid: boolean; normalizedUrl?: string; error?: string } {
   try {
-    const parsed = new URL(rawUrl.trim());
+    if (typeof rawUrl !== "string" || rawUrl.trim() !== rawUrl || rawUrl.length === 0 || rawUrl.length > 2048) {
+      return { valid: false, error: "Malformed API URL." };
+    }
+    const parsed = new URL(rawUrl);
     if (parsed.username !== "" || parsed.password !== "") {
       return { valid: false, error: "Malformed API URL: credentials are not permitted." };
     }
@@ -109,13 +120,20 @@ export function validateApiUrl(rawUrl: string): { valid: boolean; normalizedUrl?
         error: "Insecure transport rejected: Production GovernWorld endpoints must use HTTPS/TLS.",
       };
     }
-    if (!parsed.hostname) {
-      return { valid: false, error: "Malformed API URL." };
+    if (parsed.port !== "") {
+      return { valid: false, error: "Custom ports are not permitted for GovernWorld endpoints." };
     }
-
-    // Strip trailing slash for consistency
-    const normalized = `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}`;
-    return { valid: true, normalizedUrl: normalized };
+    if (parsed.pathname !== "/" && parsed.pathname !== "") {
+      return { valid: false, error: "API URL must be a bare origin without a path." };
+    }
+    if (parsed.search !== "" || parsed.hash !== "") {
+      return { valid: false, error: "API URL must not contain a query or fragment." };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host.endsWith(".") || !ALLOWED_API_HOSTS.has(host)) {
+      return { valid: false, error: "Untrusted API host rejected." };
+    }
+    return { valid: true, normalizedUrl: `https://${host}` };
   } catch {
     return { valid: false, error: "Malformed API URL." };
   }
@@ -140,8 +158,8 @@ export function validateSupabaseUrl(rawUrl: string): { valid: boolean; normalize
     if (parsed.port !== "") {
       return { valid: false, error: "Custom ports are not permitted for Supabase endpoints." };
     }
-    const cleanHost = parsed.hostname.toLowerCase().replace(/\.+$/, "");
-    if (cleanHost !== SUPABASE_HOST) {
+    const cleanHost = parsed.hostname.toLowerCase();
+    if (cleanHost.endsWith(".") || parsed.search !== "" || parsed.hash !== "" || cleanHost !== SUPABASE_HOST) {
       return { valid: false, error: "Untrusted Supabase host rejected." };
     }
     const normalized = `${parsed.protocol}//${cleanHost}${parsed.pathname.replace(/\/+$/, "")}`;
@@ -160,9 +178,12 @@ export async function getApiUrl(): Promise<string> {
       const stored = await chrome.storage.local.get(STORAGE_KEY_API_URL);
       // eslint-disable-next-line security/detect-object-injection
       const url = stored[STORAGE_KEY_API_URL];
-      if (typeof url === "string" && url.trim()) {
-        const check = validateApiUrl(url);
-        if (check.valid && check.normalizedUrl) return check.normalizedUrl;
+      if (url !== undefined && url !== null) {
+        const check = typeof url === "string" ? validateApiUrl(url) : { valid: false } as const;
+        if (check.valid && "normalizedUrl" in check && check.normalizedUrl) return check.normalizedUrl;
+        // H2: an invalid stored API URL is removed, never honored or
+        // left in place to be retried; the pinned default applies.
+        await chrome.storage.local.remove(STORAGE_KEY_API_URL).catch(() => undefined);
       }
     }
   } catch {

@@ -4,7 +4,7 @@ How standalone (free, local-first) and administrator-managed operation differ. S
 
 ## Operating Modes: LOCAL vs. MANAGE
 
-GovernWorld Data Authority v0.6.0 supports two user-facing operating modes:
+GovernWorld Data Authority v0.7.0 supports two user-facing operating modes:
 
 ```text
 +-----------------------------------------------------------------------------------+
@@ -41,6 +41,8 @@ In **LOCAL mode**, the extension starts and runs as an autonomous, self-containe
 
 ---
 
+> **Managed network routing (admin-configured, off by default):** an administrator can set `useLocalProxy` / `localProxyExtensionId` in OS-managed storage so MANAGE-mode Supabase management traffic (pairing, policy delivery, heartbeat; metadata only, never page content) routes first through a local proxy extension the administrator names. If the proxy is unreachable or errors, the router falls back to a direct Supabase request — deliberate and disclosed, not silent. No user-writable setting can configure it, the proxy extension is not shipped with this extension, and LOCAL mode is unaffected (zero network egress).
+>
 > **Supabase pairing:** MANAGE mode pairs through a pinned Supabase backend (the pinned Supabase pairing origin declared in the extension manifest; fail-closed Ed25519 signature verification, closed-schema telemetry isolation, single-seat multi-browser binding). LOCAL mode is unchanged: zero network egress.
 
 ## Extension Policy Updates vs. Extension Software Updates
@@ -59,6 +61,41 @@ It is critical to distinguish between dynamic policy synchronization and browser
 
 ---
 
+## Seat session credential, unlock authority, and revocation signals
+
+- **Unlock authority is signed.** Whether a paired seat is unlocked for local
+  overrides (`seatUnlocked`) and which features are delegated
+  (`unlockedFeatures`) come only from the Ed25519-signed policy envelope.
+  Unsigned fields in pairing responses or local storage never unlock a seat,
+  and a later signed envelope with `seatUnlocked: false` re-locks it.
+- **Seat token storage.** The seat session token is a short-lived device
+  credential stored in extension-private `chrome.storage.local` (never
+  synced). It is not encrypted beyond the browser profile's own storage
+  protections, so it is bound server-side to this installation, expires, and
+  is rotated automatically before expiry on the heartbeat and policy-sync
+  paths (single-flight; the new token is persisted and readback-verified
+  before any caller uses it, and a partial write rolls back to the prior
+  record). Expiry is mandatory and bounded (7-day ceiling): a record with
+  missing, unparseable, past, or far-future expiry is never used for
+  heartbeat/policy traffic — an unbounded legacy record is presented once
+  to the rotation endpoint only and replaced, otherwise the administrator
+  re-pairs. Pairing persistence is likewise all-or-nothing across the seat
+  session, signed policy, enrollment, and pairing state, restoring the
+  exact prior state on any partial failure. An expired token is never sent
+  for heartbeat/policy use and never unlinks the seat.
+- **Local proxy trust.** If an administrator configures the optional local
+  proxy extension (`useLocalProxy` / `localProxyExtensionId` in managed
+  storage), routed requests carry the same `x-seat-session` header the
+  direct request would. The proxy is a trusted component for that
+  credential; only configure a proxy the organization controls.
+- **Unsigned revocation signals fail closed.** HTTP 401/410 responses and
+  unsigned body status claims (for example "admin unpaired") never unlink a
+  seat or drop the last signed policy: there is no signed revocation
+  tombstone mechanism yet, so the extension keeps enforcing the last signed
+  policy and surfaces the signal for the administrator. Unlinking happens
+  only through administrator action that produces a signed policy change or
+  an explicit local administrator unlink of an unmanaged install.
+
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

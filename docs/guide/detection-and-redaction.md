@@ -4,12 +4,12 @@ Detection categories, compliance presets, accessibility, interface translation, 
 
 ## Detection Categories & Global Compliance Presets
 
-Deterministic, local detectors/validators cover 24 categories (configurable with per-category confidence thresholds):
+Deterministic, local detectors/validators cover 25 categories (configurable with per-category confidence thresholds):
 
 | Group | Categories |
 |---|---|
 | PII / contact | `email`, `phone`, `address`, `dob`, `possible_name` (structured parsing/enrichment), `ip_address`, `username` |
-| Government / health IDs | `ssn`, `medical_record_number`, `member_id`, `npi`, `dea`, `mbi`, `canadian_sin`, `uk_nhs`, `aadhaar`, `pan_india`, `australian_tfn`, `cpf` |
+| Government / health IDs | `ssn`, `government_id` (driver's licence / government ID), `medical_record_number`, `member_id`, `npi`, `dea`, `mbi`, `canadian_sin`, `uk_nhs`, `aadhaar`, `pan_india`, `australian_tfn`, `cpf` |
 | Financial | `payment_card`, `bank_account`, `financial` |
 | Secrets / custom | `secrets`, `custom` |
 
@@ -56,7 +56,7 @@ The extension provides interface translation across 7 languages with instant swi
 
 ---
 
-## "Paste, Prompt & Submit" Shield (Chat, prompt & input guard)
+## Paste Shield & Send Gate (chat, prompt & input guard)
 
 Guards against pasting credentials, PHI, or PII into any browser input —
 AI chats, web forms, SaaS apps, rich-text editors — not a list of AI
@@ -66,9 +66,16 @@ covered exactly like a known one:
 - Intercepts `paste`, `beforeinput`, and drag-and-drop text on `input`,
   `textarea`, and `[contenteditable]` elements, including editors inside open
   shadow roots and same-origin iframes.
-- Intercepts direct `Enter` keystrokes on AI chat inputs, message composers,
-  and query bars, as well as `<form>` submit events, preventing accidental
-  transmission of sensitive data that was typed or auto-filled.
+- **Send Gate** (on by default, its own toggle): scans the full field on
+  Enter, Send, or form submit — typed, pasted, dictated, pre-written, or
+  autofilled — before it leaves, even with Paste Shield Off. Nothing is
+  flagged while you type. Turning Paste Shield Off turns paste checks off
+  only; turn Send Gate off separately to stop the send-time check.
+- **Field tags:** where a field's label, placeholder, autocomplete type, or
+  similar hidden attribute declares a category, the value is protected under
+  that declared category even on mismatch; mismatches are flagged yellow,
+  first in the findings, selected by default, and deselecting uncovers.
+  Content scanning always runs on top — scan more, never less.
 - Displays a floating Shadow DOM review modal near the input.
 - Actions: **Sanitize & Send / Sanitize & Paste** (replaces secrets with `[REDACTED]`), **Send Unchanged / Paste Unchanged**, or **Cancel** (<kbd>Esc</kbd>).
 - Interception happens synchronously before insertion or submission: a blocked or sanitized
@@ -85,7 +92,7 @@ covered exactly like a known one:
 
 | Mode | Meaning |
 |---|---|
-| Off | No paste interception. Explicit scans and redaction still work. |
+| Off | No paste interception (paste checks off only). Send Gate still scans on Enter / Send / submit unless you turn it off too. Explicit scans and redaction still work. |
 | This tab (default) | Pastes are guarded in tabs you explicitly authorize by opening GovernWorld there. Needs no site access. |
 | Always on | Guarded on every site you visit — only after you grant site access in the browser prompt. Revoking the grant stops coverage. |
 
@@ -101,7 +108,10 @@ The practical consequence, stated plainly:
 | You reload or navigate a tab where you activated the guard (this-tab mode) | Yes — the guard re-arms on the reloaded page; if it cannot be restored, the badge warns instead of dropping silently |
 
 This-tab is the default because the extension installs with no install-time
-website host permissions (only the pinned optional pairing origin): it has no
+website host permissions (only the two pinned GovernWorld API origins — the
+pinned Supabase pairing origin and `https://api.governworld.acrlogic.com`,
+unused in LOCAL mode unless an organization pairs the seat or the user links
+an account): it has no
 presence in a tab until the user acts on it. The
 content script is injected on demand (via an `activeTab` grant from the
 toolbar action, the context menu, or the keyboard shortcut). Always-on is the
@@ -179,4 +189,4 @@ sequenceDiagram
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

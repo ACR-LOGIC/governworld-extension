@@ -63,7 +63,7 @@ describe("API Privacy Boundary & Zero-Sensitive-Egress Invariants", () => {
       );
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     await checkHealth(client);
 
     expect(capturedBody).toBeUndefined();
@@ -88,7 +88,7 @@ describe("API Privacy Boundary & Zero-Sensitive-Egress Invariants", () => {
       );
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     await performBootstrap(client, "valid_token");
 
     expect(capturedBody).toBeDefined();
@@ -112,7 +112,7 @@ describe("API Privacy Boundary & Zero-Sensitive-Egress Invariants", () => {
       );
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await submitLogic(
       client,
       {
@@ -147,7 +147,7 @@ describe("API Privacy Boundary & Zero-Sensitive-Egress Invariants", () => {
       });
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await reportAuditEvent(client, {
       timestamp: new Date().toISOString(),
       tenant_id: "org_acme_123",

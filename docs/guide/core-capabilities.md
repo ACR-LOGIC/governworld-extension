@@ -17,8 +17,9 @@ Full capability detail relocated from the README front door. Summary: [README](.
    - **Invisible-tab pin guidance:** if GovernWorld cannot see the current tab yet, the popup says so plainly (this does not mean the page is unsupported) and tells you to click the GovernWorld toolbar icon while that tab is active, or grant site access, then pin it.
    - Local files opened in the browser (`file://` URLs) can be scanned when Chrome's **"Allow access to file URLs"** toggle is enabled for the extension (`chrome://extensions` → GovernWorld Data Authority → Details). When the toggle is off, scanning a local file shows an error with these steps; files can also be redacted by uploading them in Document Studio instead. File scanning stays fully local.
 
-2. **"Paste, Prompt & Submit" Shield (on-demand, policy-aware):**
-   - Intercepts `paste`, `beforeinput`, drag-and-drop text, prompt `Enter` submissions, and `<form>` submits on editable surfaces (including rich editors, open shadow roots, and same-origin iframes) in activated contexts.
+2. **Paste Shield & Send Gate (on-demand, policy-aware):**
+   - Paste Shield intercepts `paste`, `beforeinput`, and drag-and-drop text on editable surfaces (including rich editors, open shadow roots, and same-origin iframes) in activated contexts. **Send Gate** (on by default, own toggle) scans the full field on Enter / Send / submit however the text got there — typed, pasted, dictated, pre-written, or autofilled — with no mid-typing flags; Paste Shield Off means paste checks off only.
+   - **Field tags:** a field whose label/placeholder/autocomplete declares a category protects its value under that category even on mismatch (yellow, first, selected by default, deselect to uncover); content scanning always runs on top.
    - Shows a Shadow DOM review dialog with masked previews and actions to sanitize, send/paste unchanged, or cancel; interception is synchronous so blocked/sanitized data is not inserted/submitted.
    - Protection modes: **Off**, **This tab** (default, no site access required), **Always on** (requires runtime-granted optional `http://*/*` + `https://*/*` access; revoking stops coverage). Status is reported only with proof (never claims active without grant/registration).
    - Integrates with site policies, destination/compliance evaluation, and local audit recording.
@@ -30,7 +31,7 @@ Full capability detail relocated from the README front door. Summary: [README](.
    - Interactive review: toggle detected boxes, draw custom boxes, choose **Blackout / Whiteout / Text Stamp**, full-screen review with zoom, then produce flattened, verified redacted output and print/PDF view. Staged document bytes stay local and are cleaned up by lifecycle/clear flows.
 
 4. **Detection, Presets & Structured Intelligence:**
-   - Deterministic local detectors/validators across 24 categories: `email`, `phone`, `ssn`, `dob`, `medical_record_number`, `member_id`, `npi`, `dea`, `mbi`, `address`, `payment_card`, `secrets`, `possible_name`, `custom`, `canadian_sin`, `uk_nhs`, `aadhaar`, `pan_india`, `australian_tfn`, `cpf`, `ip_address`, `username`, `bank_account`, `financial`.
+   - Deterministic local detectors/validators across 25 categories: `email`, `phone`, `ssn`, `dob`, `medical_record_number`, `member_id`, `npi`, `dea`, `mbi`, `address`, `payment_card`, `secrets`, `possible_name`, `custom`, `canadian_sin`, `uk_nhs`, `aadhaar`, `pan_india`, `australian_tfn`, `cpf`, `ip_address`, `username`, `bank_account`, `financial`, `government_id`.
    - Built-in compliance presets: **Custom, HIPAA, PCI DSS, GDPR, Developer, PIPEDA, UK GDPR/NHS, India DPDP, Australia Privacy, Brazil LGPD**. Confidence thresholds, category toggles, and custom patterns are locally configurable.
    - Name intelligence uses `detectNames` as the sole `possible_name` span detector plus census-backed structured parsing/enrichment (`nameParser`/`nameDictionaries`) attached as `Finding.parsedName`.
 
@@ -40,13 +41,13 @@ Full capability detail relocated from the README front door. Summary: [README](.
    - Enterprise MANAGE mode supports one-time pairing via organization pairing codes, dynamic signed policy distribution, administrative policy lockdown (locking required categories and modes while keeping accessibility tools unlocked), and periodic lightweight health checks.
 
 6. **Auditability, Exports & Reports:**
-   - ECDSA P-256 signed, metadata-only local audit trail for scans, masking, document operations, policy/preset changes, and audited actions.
+   - ECDSA P-256 signed local audit trail for scans, masking, document operations, policy/preset changes, and audited actions. Entries never contain sensitive values, page text, or document contents; the on-screen summary is counts only, while the signed export is the full log (can include site hostnames, document SHA-256 hashes, policy IDs, gateway origin, compliance reasons) — review before sharing.
    - Exports: signed audit log, printable compliance certificate (`governworld-compliance-certificate-*.html`), and findings export as **CSV** (including structured name columns) and **JSON** (including `parsedName`).
    - Explainable compliance/risk scoring and scorecards in page scan, Document Studio, and review surfaces (with PHI/AI-leakage evaluation logic).
 
 7. **UI, Accessibility & Localization:**
    - Popup/side panel surfaces (Protection, Logic, Review, Settings) with full-screen document review.
-   - UI languages: **English, Spanish, French, German, Japanese, Portuguese, Simplified Chinese**. The Spanish UI translation is complete (no untranslated fallback strings).
+   - UI languages: **English, Spanish, French, German, Japanese, Portuguese, Simplified Chinese**. Spanish covers the interface including the descriptive first-run, Paste Shield/Send Gate, audit-summary, and mismatch copy.
    - Accessibility: font scaling, high contrast, dyslexia-friendly spacing, reduced motion, verbose ARIA, and screen-reader announcements (Web Speech API/ARIA live regions).
 
 8. **Right-Click Context Menus (on-demand):**
@@ -82,4 +83,4 @@ Full capability detail relocated from the README front door. Summary: [README](.
 
 ---
 
-Last verified on: December 15, 2026
+Last verified on: December 28, 2026

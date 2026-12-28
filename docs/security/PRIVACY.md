@@ -1,9 +1,9 @@
 # GovernWorld Data Authority — Privacy Policy
 
-- **Version:** 2.5.0
-- **Applies to Extension Version:** 0.6.0
+- **Version:** 2.6.0
+- **Applies to Extension Version:** 0.7.0
 - **Effective date:** December 12, 2026
-- **Last updated:** December 12, 2026
+- **Last updated:** December 28, 2026
 - **Product:** GovernWorld Data Authority (browser extension)
 - **Developer:** Andres Chavez Ramirez (ACR LOGIC)
 - **Website:** governworld.acrlogic.com
@@ -11,7 +11,7 @@
 - **Canonical URL:** `https://governworld.acrlogic.com/chrome-extension-privacy`
 - **Support:** `https://github.com/ACR-LOGIC/governworld-extension/issues`
 
-> **Policy notice:** This Privacy Policy describes the data handling of the GovernWorld Data Authority extension (`v0.6.0`) across standalone `LOCAL` zero-egress mode and optional organizational `MANAGE` pairing, matching its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside [`src/popup/legal.html`](../../src/popup/legal.html) and [`LICENSE`](../../LICENSE) (GovernWorld Data Authority License v1.0).
+> **Policy notice:** This Privacy Policy describes the data handling of the GovernWorld Data Authority extension (`v0.7.0`) across standalone `LOCAL` zero-egress mode and optional organizational `MANAGE` pairing, matching its manifest permissions, local storage lifecycle, and Chrome Web Store disclosures. Read it alongside [`src/popup/legal.html`](../../src/popup/legal.html) and [`LICENSE`](../../LICENSE) (GovernWorld Data Authority License v1.0).
 
 ---
 
@@ -69,6 +69,8 @@ The Extension allows you to:
 
 Attribute findings are reported with masked previews only. The Extension never modifies any page attribute, and attribute values are never stored — the same no-raw-content rules described below apply to them.
 
+**Paste Shield, Send Gate, and field tags.** Paste Shield checks text you paste into editable fields (modes: Off, This tab, Always on; turning it Off turns paste checks off only). Send Gate (on by default, its own toggle, lockable by an administrator in MANAGE mode) scans the full field locally when you press Enter, Send, or submit — however the text got there (typed, pasted, dictated, pre-written, or autofilled) — and offers sanitize / send unchanged / cancel before anything leaves; nothing is flagged while you type. Where a field's label, placeholder, autocomplete type, or similar hidden attribute declares a category, the value is also protected under that declared category and mismatches are flagged for review; the declared signal is normalized locally and raw attribute text is not stored or transmitted. All of this checking is local: field values inspected by Paste Shield or Send Gate are not transmitted to GovernWorld, and only audit metadata (below) is recorded.
+
 ## 6. Local Detection and Redaction
 
 The Extension may inspect content accessible to it under the permissions granted to the Extension for the purpose of providing its disclosed detection, protection, and redaction functionality.
@@ -93,7 +95,7 @@ The Extension also stores only the following non-content data:
 
 - Settings and preferences you choose (e.g. which categories to detect).
 - Temporary scan session state that is cleared when your browser closes, including the origin (only) of tabs where you activated the paste/submit guard, remembered in session storage so the guard can re-arm after reload/navigation.
-- Local detection rules, rule metadata, and signed audit material needed for local operation.
+- Local detection rules, rule metadata, and signed audit material needed for local operation. Audit entries never contain sensitive values, page text, or document contents; the on-screen audit summary shows counts only, but the signed export is the full log and can include site hostnames, document SHA-256 hashes, policy IDs, gateway origin, and compliance reasons — review an export before sharing it.
 
 **Cloud analysis (future, optional, off by default).** If and when cloud analysis ships, it will be an opt-in, per-operation feature. Before any cloud request you will be shown exactly what is being sent (text snippets or page images), the gateway organization, the purpose, and any retention. No cloud analysis feature exists in the current version, so no scan content leaves your device today.
 
@@ -258,7 +260,7 @@ The Extension asks for the minimum permissions needed for its function:
 - `sidePanel` — show the side panel (`Alt+Shift+P`) for scanning, document redaction, notifications, and settings/account surfaces.
 - `contextMenus` — provide right-click context menu shortcuts for on-demand scanning and text masking.
 - `alarms` — schedule periodic lightweight compliance status checks and policy synchronization when paired in MANAGE mode, plus a daily on-device sweep reconciling redacted copies waiting for download (zero network calls in standalone LOCAL mode).
-- `http://*/*`, `https://*/*` (optional host access, requested at runtime) - only for the Always-on paste-protection mode when you explicitly grant it. The default install declares no install-time website host permissions; the only install-time host permission is the pinned optional pairing origin, unused in standalone LOCAL mode. Optional account-linking features, when explicitly used, contact only their configured/approved GovernWorld service origins and never transmit scan content, document bytes, or masked values.
+- `http://*/*`, `https://*/*` (optional host access, requested at runtime) - only for the Always-on paste-protection mode when you explicitly grant it. The default install declares no install-time website host permissions; the only install-time host permissions are the two pinned GovernWorld API origins (the pinned Supabase pairing origin and `https://api.governworld.acrlogic.com`), unused in standalone LOCAL mode unless an organization pairs the seat or the user links an account. Optional account-linking features, when explicitly used, contact only their configured/approved GovernWorld service origins and never transmit scan content, document bytes, or masked values.
 - `notifications` (optional, requested at runtime) - raise a notification when a scan finds sensitive data, only after you enable the toggle.
 
 The extension does not request the `tabs`, `history`, `bookmarks`, `cookies`, or `webRequest` permissions, and it does not request arbitrary `*://*` host access. See `PERMISSIONS.md` for the full justification.
@@ -386,8 +388,10 @@ LinkedIn: https://www.linkedin.com/in/andres-chavez-ramirez
 
 ## Supabase pairing (MANAGE mode only)
 
-In LOCAL mode the extension makes no network requests. If an organisation pairs a seat via the single-entry **Office Manager Coordination** section (after user confirmation of the administrator-control and non-reversible unpair notice), the extension contacts only the pinned GovernWorld Supabase project (the pinned Supabase pairing origin declared in the extension manifest) to redeem the email-bound pairing token under the 1-user = 1-seat multi-browser model, fetch signed policies, register `runtime.setUninstallURL` uninstall checks, and send a 15-minute closed-schema metadata heartbeat from an isolated telemetry sandbox (`telemetry-worker.js`) containing fixed status enums, UTC timestamps, `browser_family`, and policy/extension versions/hashes only. Unpairing requires administrator revocation or confirmed duplicate-browser replacement. It never sends browsing history, URLs, page text, form data, keystrokes or credentials.
+In LOCAL mode the extension makes no network requests. If an organisation pairs a seat via the single-entry **Office Manager Coordination** section (after user confirmation of the administrator-control and non-reversible unpair notice), the extension contacts the pinned GovernWorld Supabase project (the pinned Supabase pairing origin declared in the extension manifest), directly or via the administrator-configured local proxy described below, to redeem the email-bound pairing token under the 1-user = 1-seat multi-browser model, fetch signed policies, register `runtime.setUninstallURL` uninstall checks, and send a 15-minute closed-schema metadata heartbeat from an isolated telemetry sandbox (`telemetry-worker.js`) containing fixed status enums, UTC timestamps, `browser_family`, and policy/extension versions/hashes only. Unpairing requires administrator revocation or confirmed duplicate-browser replacement. It never sends browsing history, URLs, page text, form data, keystrokes or credentials.
+
+**Managed network routing (admin-configured, off by default).** An administrator can set `useLocalProxy` / `localProxyExtensionId` in OS-managed storage (`chrome.storage.managed`) so the MANAGE-mode Supabase management traffic above (pairing, policy delivery, heartbeat — metadata only, never page content) is sent first through a local proxy extension the administrator names, over a browser runtime port. If that proxy is unreachable or errors, the Extension falls back to a direct request to the pinned Supabase origin; that fallback is deliberate and disclosed here, not silent. No user-writable setting can configure this routing, the local proxy extension is not shipped with this Extension, and with no managed routing configured traffic goes direct exactly as described above. Routing never applies in standalone LOCAL mode, which makes no network requests.
 
 ---
 
-Last verified on: December 12, 2026
+Last verified on: December 28, 2026

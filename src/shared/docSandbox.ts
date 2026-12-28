@@ -122,6 +122,14 @@ export interface DocSandboxConfig {
 
 export interface DocSandboxState {
   configured: boolean;
+  /**
+   * Tri-state config load (H4): only "absent" (proven: storage read
+   * succeeded and no config exists) may resolve to unconfigured/setup.
+   * "corrupt" covers unreadable storage, a throwing read, and any stored
+   * value failing validation — all fail closed as locked, and setup must
+   * refuse to overwrite it (recovery is the warned reset wipe).
+   */
+  configState: "absent" | "present" | "corrupt";
   unlocked: boolean;
   stage: DocSandboxStage;
   /** Passcode attempts left in this cycle (stage "passcode" only). */
@@ -141,7 +149,7 @@ export type DocSandboxAttemptResult =
   | { ok: true }
   | {
       ok: false;
-      reason: "wrong" | "wrong-stage" | "locked24h" | "reset-required" | "not-configured";
+      reason: "wrong" | "wrong-stage" | "locked24h" | "reset-required" | "not-configured" | "corrupt";
       state: DocSandboxState;
     };
 
@@ -343,20 +351,77 @@ interface SessionUnlock {
   lastActivityAt: number;
 }
 
-function isConfig(value: unknown): value is DocSandboxConfig {
+function isB64OfLength(value: unknown, bytes: number): boolean {
+  if (typeof value !== "string" || value.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return false;
+  try {
+    return base64ToBytes(value).length === bytes;
+  } catch {
+    return false;
+  }
+}
+
+function isWrappedKey(value: unknown): value is WrappedKey {
   if (typeof value !== "object" || value === null) return false;
-  const c = value as Partial<DocSandboxConfig>;
+  const w = value as Partial<WrappedKey>;
   return (
-    c.version === DOC_SANDBOX_VERSION &&
-    typeof c.passcodeWrap === "object" &&
-    c.passcodeWrap !== null &&
-    Array.isArray(c.questions) &&
-    c.questions.length === 2 &&
-    typeof c.stage === "string" &&
-    typeof c.failedPasscodeAttempts === "number" &&
-    typeof c.cyclesFailed === "number"
+    isB64OfLength(w.saltB64, SALT_BYTES) &&
+    isB64OfLength(w.ivB64, IV_BYTES) &&
+    // AES-256-GCM wrap of the 32-byte sandbox key: 32 + 16-byte tag.
+    isB64OfLength(w.ciphertextB64, KEY_BYTES + 16) &&
+    typeof w.iterations === "number" &&
+    Number.isInteger(w.iterations) &&
+    w.iterations >= 100_000 &&
+    w.iterations <= 5_000_000
   );
 }
+
+function isQuestionRecord(value: unknown): value is SecurityQuestionRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const q = value as Partial<SecurityQuestionRecord>;
+  return (
+    typeof q.question === "string" &&
+    q.question.trim().length > 0 &&
+    q.question.length <= 500 &&
+    isB64OfLength(q.hashSaltB64, SALT_BYTES) &&
+    isB64OfLength(q.hashB64, 32) &&
+    typeof q.iterations === "number" &&
+    Number.isInteger(q.iterations) &&
+    q.iterations >= 100_000 &&
+    q.iterations <= 5_000_000 &&
+    isWrappedKey(q.wrap)
+  );
+}
+
+const DOC_SANDBOX_STAGES = new Set(["passcode", "question1", "question2", "locked24h", "reset-required"]);
+
+function isConfig(value: unknown): value is DocSandboxConfig {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const c = value as Partial<DocSandboxConfig>;
+  const counter = (v: unknown, max: number): boolean =>
+    typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
+  const timestamp = (v: unknown): boolean =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0;
+  return (
+    c.version === DOC_SANDBOX_VERSION &&
+    isWrappedKey(c.passcodeWrap) &&
+    Array.isArray(c.questions) &&
+    c.questions.length === 2 &&
+    c.questions.every(isQuestionRecord) &&
+    typeof c.stage === "string" &&
+    DOC_SANDBOX_STAGES.has(c.stage) &&
+    counter(c.failedPasscodeAttempts, DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS) &&
+    counter(c.question1Attempts, 2) &&
+    counter(c.cyclesFailed, DOC_SANDBOX_MAX_CYCLES) &&
+    (c.lockedUntil === undefined || timestamp(c.lockedUntil)) &&
+    timestamp(c.lastSeenAt) &&
+    timestamp(c.createdAt)
+  );
+}
+
+export type DocSandboxConfigLoad =
+  | { kind: "absent" }
+  | { kind: "present"; config: DocSandboxConfig }
+  | { kind: "corrupt"; reason: string };
 
 function isSessionUnlock(value: unknown): value is SessionUnlock {
   if (typeof value !== "object" || value === null) return false;
@@ -451,10 +516,28 @@ export class DocSandbox {
     return this.local !== null;
   }
 
+  /**
+   * Tri-state config load (H4). "absent" is proven only by a successful
+   * storage read returning no value. No storage, a throwing read, or a
+   * stored value failing validation is "corrupt" and fails closed.
+   */
+  async loadConfigState(): Promise<DocSandboxConfigLoad> {
+    if (!this.local) return { kind: "corrupt", reason: "Extension storage is unavailable." };
+    let raw: unknown;
+    try {
+      raw = await this.local.get(DOC_SANDBOX_STORAGE_KEY);
+    } catch {
+      return { kind: "corrupt", reason: "The document sandbox lock could not be read." };
+    }
+    if (raw === undefined || raw === null) return { kind: "absent" };
+    return isConfig(raw)
+      ? { kind: "present", config: raw }
+      : { kind: "corrupt", reason: "The document sandbox lock data is damaged." };
+  }
+
   private async loadConfig(): Promise<DocSandboxConfig | null> {
-    if (!this.local) return null;
-    const raw = await this.local.get(DOC_SANDBOX_STORAGE_KEY).catch(() => undefined);
-    return isConfig(raw) ? raw : null;
+    const loaded = await this.loadConfigState();
+    return loaded.kind === "present" ? loaded.config : null;
   }
 
   private async saveConfig(config: DocSandboxConfig): Promise<void> {
@@ -492,12 +575,34 @@ export class DocSandbox {
     await this.session.remove(DOC_SANDBOX_SESSION_KEY).catch(() => undefined);
   }
 
+  /**
+   * Skip-preference load distinguishing proven-absent from unreadable /
+   * corrupt (H4): an unreadable preference must not read as "never
+   * skipped" (that would bypass delete-on-timeout enforcement).
+   */
+  async loadSkipPreferenceState(): Promise<
+    | { kind: "absent" }
+    | { kind: "present"; preference: DocSandboxSkipPreference }
+    | { kind: "corrupt" }
+  > {
+    if (!this.local) return { kind: "corrupt" };
+    const config = await this.loadConfigState();
+    if (config.kind === "present") return { kind: "absent" };
+    if (config.kind === "corrupt") return { kind: "corrupt" };
+    let raw: unknown;
+    try {
+      raw = await this.local.get(DOC_SANDBOX_SKIP_STORAGE_KEY);
+    } catch {
+      return { kind: "corrupt" };
+    }
+    if (raw === undefined || raw === null) return { kind: "absent" };
+    return isSkipPreference(raw) ? { kind: "present", preference: raw } : { kind: "corrupt" };
+  }
+
   /** The persisted skip-passcode choice, or null when never skipped / set up. */
   async getSkipPreference(): Promise<DocSandboxSkipPreference | null> {
-    if (!this.local) return null;
-    if (await this.loadConfig()) return null;
-    const raw = await this.local.get(DOC_SANDBOX_SKIP_STORAGE_KEY).catch(() => undefined);
-    return isSkipPreference(raw) ? raw : null;
+    const loaded = await this.loadSkipPreferenceState();
+    return loaded.kind === "present" ? loaded.preference : null;
   }
 
   /**
@@ -506,7 +611,9 @@ export class DocSandbox {
    */
   async setSkipPreference(mode: DocSandboxSkipMode, askAgain: boolean): Promise<DocSandboxSkipPreference> {
     if (!this.local) throw new Error("Extension storage is unavailable.");
-    if (await this.loadConfig()) throw new Error("The document sandbox already has a passcode.");
+    const existing = await this.loadConfigState();
+    if (existing.kind === "present") throw new Error("The document sandbox already has a passcode.");
+    if (existing.kind === "corrupt") throw new Error("The document sandbox lock data is damaged, so skipping is not available. Reset the sandbox to continue.");
     const preference: DocSandboxSkipPreference = {
       mode,
       askAgain: mode === "keep-unprotected" ? askAgain : false,
@@ -593,10 +700,11 @@ export class DocSandbox {
     await this.session.set(DOC_SANDBOX_SESSION_KEY, session).catch(() => undefined);
   }
 
-  private stateFrom(config: DocSandboxConfig | null, unlocked: boolean, now: number, skipPreference: DocSandboxSkipPreference | null = null): DocSandboxState {
+  private stateFrom(config: DocSandboxConfig | null, unlocked: boolean, now: number, skipPreference: DocSandboxSkipPreference | null = null, configState: DocSandboxState["configState"] = config ? "present" : "absent"): DocSandboxState {
     if (!config) {
       return {
-        configured: false,
+        configured: configState === "corrupt",
+        configState,
         unlocked: false,
         stage: "passcode",
         passcodeAttemptsRemaining: DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS,
@@ -605,8 +713,8 @@ export class DocSandbox {
         cyclesFailed: 0,
         cyclesRemaining: DOC_SANDBOX_MAX_CYCLES,
         lockedUntil: null,
-        resetRequired: false,
-        skipPreference,
+        resetRequired: configState === "corrupt",
+        skipPreference: configState === "corrupt" ? null : skipPreference,
       };
     }
     const lockedUntil =
@@ -615,6 +723,7 @@ export class DocSandbox {
         : null;
     return {
       configured: true,
+      configState: "present",
       unlocked,
       stage: config.stage,
       passcodeAttemptsRemaining: Math.max(0, DOC_SANDBOX_MAX_PASSCODE_ATTEMPTS - config.failedPasscodeAttempts),
@@ -637,9 +746,10 @@ export class DocSandbox {
    * Load config and apply any time-based lockout expiry in one place so
    * callers never inspect a stale stage snapshot after a 24-hour lockout ends.
    */
-  private async loadNormalizedConfig(): Promise<{ config: DocSandboxConfig | null; now: number }> {
-    const config = await this.loadConfig();
-    if (!config) return { config: null, now: this.now() };
+  private async loadNormalizedConfig(): Promise<{ config: DocSandboxConfig | null; now: number; configState: DocSandboxState["configState"] }> {
+    const loaded = await this.loadConfigState();
+    if (loaded.kind !== "present") return { config: null, now: this.now(), configState: loaded.kind };
+    const config = loaded.config;
     const now = await this.effectiveNow(config);
     if (config.stage === "locked24h" && typeof config.lockedUntil === "number" && now >= config.lockedUntil) {
       config.stage = "passcode";
@@ -648,7 +758,7 @@ export class DocSandbox {
       config.lockedUntil = undefined;
       await this.saveConfig(config).catch(() => undefined);
     }
-    return { config, now };
+    return { config, now, configState: "present" };
   }
 
   /**
@@ -657,8 +767,13 @@ export class DocSandbox {
    * counters reset; failed cycles are remembered until a successful unlock).
    */
   async getState(): Promise<DocSandboxState> {
-    const { config, now } = await this.loadNormalizedConfig();
-    if (!config) return this.stateFrom(null, false, now, await this.getSkipPreference());
+    const { config, now, configState } = await this.loadNormalizedConfig();
+    if (!config) {
+      if (configState === "corrupt") return this.stateFrom(null, false, now, null, "corrupt");
+      const skip = await this.loadSkipPreferenceState();
+      if (skip.kind === "corrupt") return this.stateFrom(null, false, now, null, "corrupt");
+      return this.stateFrom(null, false, now, skip.kind === "present" ? skip.preference : null, "absent");
+    }
     const unlocked = (await this.unlockedKey()) !== null;
     return this.stateFrom(config, unlocked, now);
   }
@@ -676,8 +791,14 @@ export class DocSandbox {
     answer2: string;
   }): Promise<void> {
     if (!this.local) throw new Error("Extension storage is unavailable.");
-    const existing = await this.loadConfig();
-    if (existing) throw new Error("The document sandbox is already set up.");
+    const existing = await this.loadConfigState();
+    if (existing.kind === "present") throw new Error("The document sandbox is already set up.");
+    // H4: setup must never overwrite corrupt/unreadable lock data — that
+    // would silently orphan staged copies encrypted under the old key.
+    // Recovery is the warned reset wipe, then setup.
+    if (existing.kind === "corrupt") {
+      throw new Error("The document sandbox lock data is damaged, so setup cannot overwrite it. Reset the sandbox (this wipes staged copies) to continue.");
+    }
     const passcode = input.passcode.normalize("NFKC");
     if (passcode.length === 0) throw new Error("Choose a passcode for the document sandbox.");
     const questions = [input.question1.trim(), input.question2.trim()];
@@ -746,8 +867,12 @@ export class DocSandbox {
 
   /** One passcode attempt. Only counted in the passcode stage. */
   async tryPasscode(passcode: string): Promise<DocSandboxAttemptResult> {
-    const { config, now } = await this.loadNormalizedConfig();
-    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, now) };
+    const { config, now, configState } = await this.loadNormalizedConfig();
+    if (!config) {
+      return configState === "corrupt"
+        ? { ok: false, reason: "corrupt", state: this.stateFrom(null, false, now, null, "corrupt") }
+        : { ok: false, reason: "not-configured", state: this.stateFrom(null, false, now) };
+    }
     const unlocked = (await this.unlockedKey()) !== null;
     const state = this.stateFrom(config, unlocked, now);
     if (state.resetRequired) return { ok: false, reason: "reset-required", state };
@@ -776,8 +901,12 @@ export class DocSandbox {
    * third cycle). A correct answer to either question unlocks.
    */
   async tryAnswer(answer: string): Promise<DocSandboxAttemptResult> {
-    const { config, now } = await this.loadNormalizedConfig();
-    if (!config) return { ok: false, reason: "not-configured", state: this.stateFrom(null, false, now) };
+    const { config, now, configState } = await this.loadNormalizedConfig();
+    if (!config) {
+      return configState === "corrupt"
+        ? { ok: false, reason: "corrupt", state: this.stateFrom(null, false, now, null, "corrupt") }
+        : { ok: false, reason: "not-configured", state: this.stateFrom(null, false, now) };
+    }
     const unlocked = (await this.unlockedKey()) !== null;
     const state = this.stateFrom(config, unlocked, now);
     if (state.resetRequired) return { ok: false, reason: "reset-required", state };
@@ -955,18 +1084,22 @@ export async function withDelegatedStagedCrypto<T>(
 }
 
 /**
- * How staged-record reads/writes must behave right now. Unconfigured (no
- * passcode set yet, or no extension storage) keeps the legacy plaintext
- * path so pre-setup records and non-extension contexts keep working; once
- * configured, records are encrypted when unlocked and refused when locked.
+ * How staged-record reads/writes must behave right now (H4). Only a
+ * *proven absent* config (successful storage read, no config, no skip
+ * preference) resolves to unconfigured plaintext staging. No storage, a
+ * throwing read, corrupt config/preference, or any resolution error is
+ * locked — never plaintext it cannot prove is allowed to be plaintext.
+ * A delegated "unconfigured" from the service worker is that same proof,
+ * made by the storage-capable context.
  */
 export async function resolveStagedCrypto(sandbox: DocSandbox = docSandbox()): Promise<StagedCryptoMode> {
   // Delegated mode (offscreen document) outranks local storage, which that
   // context cannot read anyway. See DelegatedStagedCrypto above.
   if (delegatedMode) return delegatedMode;
-  if (!sandbox.storageAvailable) return { mode: "unconfigured" };
+  if (!sandbox.storageAvailable) return { mode: "locked" };
   const state = await sandbox.getState().catch(() => null);
-  if (!state || !state.configured) {
+  if (!state || state.configState === "corrupt") return { mode: "locked" };
+  if (!state.configured) {
     const preference = state?.skipPreference ?? null;
     if (!preference) return { mode: "unconfigured" };
     // Delete-on-timeout after expiry: refuse staged reads/writes until the

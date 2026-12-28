@@ -1,6 +1,6 @@
 # GovernWorld Data Authority — Store Description
 
-Listing copy for the Chrome Web Store listing (prepared for v0.6.0; live store build v0.5.1):
+Listing copy for the Chrome Web Store listing (prepared for v0.7.0; live store build v0.6.0, published December 21, 2026 — v0.7.0 publishing held pending verification):
 https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan
 Uses synthetic examples only. Keep this file in sync with the store listing.
 
@@ -28,13 +28,23 @@ you cover them up:
 
 - **Scan on demand.** Nothing scans automatically. Open the popup and press
   **Scan this page** to analyze the visible text of the current tab.
-- **Paste and prompt protection modes.** Paste Shield guards text you paste or submit into chats,
-  forms, and message composers: **Off**, **This tab** (tabs you explicitly authorize —
-  the default, needs no site access), or **Always on** (every site you visit,
-  only after you grant site access at runtime; revoking access stops it).
+- **Paste Shield & Send Gate.** Paste Shield guards text you paste into chats,
+  forms, and message composers: **Off** (paste checks off only), **This tab**
+  (tabs you explicitly authorize — the default, needs no site access), or
+  **Always on** (every site you visit, only after you grant site access at
+  runtime; revoking access stops it). **Send Gate** (on by default, its own
+  toggle) separately scans the full field when you press Enter, Send, or
+  submit — typed, pasted, dictated, pre-written, or autofilled — before it
+  leaves, even with Paste Shield Off. Nothing is flagged while you type.
   In this-tab mode the guard re-arms after page reload/navigation, and
   sign-in pages say plainly that your email is allowed there while other
   sensitive data is still blocked.
+- **Field tags & mismatches.** When a field's hidden label, placeholder, or
+  autocomplete type declares what belongs there (for example a Name field),
+  the value is protected under that declared category even if it does not
+  look like one. Mismatches are flagged yellow at the top of the findings,
+  selected by default, with a plain explanation — deselect to uncover. The
+  full content scan still runs on top; field tags only add coverage.
 - **Local only — enforced.** Scanning, detection, OCR, and redaction all run
   on your device in standalone `LOCAL` mode with zero network connections. Your
   page text and documents never leave your device, and the local pipeline has no
@@ -76,8 +86,8 @@ you cover them up:
   50 seats $249/month proposed only) add management visibility through
   Supabase — install, pairing, health, and policy status only. The paid tier
   does not track employees or their history. This extension is one
-  governance checkpoint of the larger GovernWorld ecosystem. The Spanish UI
-  translation is complete.
+  governance checkpoint of the larger GovernWorld ecosystem. The interface is available in
+  Spanish and other languages (see Settings).
 - **Checkout Guard.** Save only each card's first 4 and last 4 digits —
   never the full number — encrypted on your device. At a checkout using a
   saved card, the pay step is blocked until you enter your code (minimum
@@ -98,7 +108,7 @@ you cover them up:
   replaced by solid blocks, after your explicit confirmation.
 - **Preset policies.** Custom, HIPAA, PCI DSS, GDPR, PIPEDA, UK GDPR / NHS,
   India DPDP, Australia Privacy, Brazil LGPD, and Developer (API keys &amp;
-  secrets) presets auto-select across 24 detection categories; unchecking any
+  secrets) presets auto-select across 25 detection categories; unchecking any
   category reverts to Custom, and the change is recorded in the signed audit
   log.
 - **Side panel.** Keep scanning, document redaction, notifications, and
@@ -120,7 +130,11 @@ you cover them up:
   at the original page size, and it cannot redact anything itself — a box that
   failed to be applied can never print as a clean page.
 - **Signed audit log & compliance certificate.** Every scan, mask, document, and preset change is
-  recorded as metadata-only audit entries, and exported logs are ECDSA-signed so an edit to an export is detectable. On a paired organizational install the log cannot be deleted locally and can be sent to your administrator as a signed export you attach yourself — nothing is sent automatically.
+  recorded as audit entries with no sensitive values, page text, or document
+  contents. The on-screen summary shows counts only; the signed export is the
+  full log and can include site hostnames, document SHA-256 hashes, policy
+  IDs, gateway origin, and compliance reasons — review it before sharing.
+  Exported logs are ECDSA-signed so an edit to an export is detectable. On a paired organizational install the log cannot be deleted locally and can be sent to your administrator as a signed export you attach yourself — nothing is sent automatically.
   Generates an exportable, printable HTML Compliance Certificate for compliance recordkeeping.
 - **Custom rule migration.** Export and import user-authored detection patterns directly in the Logic tab as offline JSON files, with built-in schema validation and ReDoS protection.
 - **Policy Studio DLP governance.** Create and enforce site-specific rules (e.g. chatgpt.com, slack.com) with allow, allow-with-rules, allow-with-strict-conditions-or-redaction, or block outcomes for sensitive data categories like PHI, PCI, or API keys before submission.
@@ -134,8 +148,8 @@ you cover them up:
 
 - No install-time website access (`http://*/*` and `https://*/*` are optional at
   runtime only for always-on paste mode). Install-time `host_permissions` is
-  pinned solely to the optional enterprise coordinator origin
-  (the pinned Supabase pairing origin declared in the extension manifest), inactive with zero requests in
+  pinned solely to the two GovernWorld API origins declared in the extension
+  manifest (the pinned Supabase pairing origin and api.governworld.acrlogic.com), inactive with zero requests in
   default standalone `LOCAL` mode. No background scanning, keystroke capture, or
   network monitoring. The extension asks only for `activeTab`, `scripting`,
   `storage`, `downloads`, `offscreen`, `sidePanel`, `contextMenus`, and `alarms` (plus
@@ -203,4 +217,4 @@ See `PERMISSIONS.md` for the full justification.
 
 ---
 
-Last verified on: December 17, 2026
+Last verified on: December 28, 2026

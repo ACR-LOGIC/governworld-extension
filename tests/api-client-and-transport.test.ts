@@ -24,11 +24,11 @@ describe("API Client & Transport Security", () => {
   });
 
   it("enforces HTTPS/TLS for remote production endpoints", () => {
-    const validHttps = validateApiUrl("https://api.governworld.com");
+    const validHttps = validateApiUrl("https://api.governworld.acrlogic.com");
     expect(validHttps.valid).toBe(true);
-    expect(validHttps.normalizedUrl).toBe("https://api.governworld.com");
+    expect(validHttps.normalizedUrl).toBe("https://api.governworld.acrlogic.com");
 
-    const invalidHttp = validateApiUrl("http://api.governworld.com");
+    const invalidHttp = validateApiUrl("http://api.governworld.acrlogic.com");
     expect(invalidHttp.valid).toBe(false);
     expect(invalidHttp.error).toContain("Insecure transport rejected");
   });
@@ -54,7 +54,7 @@ describe("API Client & Transport Security", () => {
       });
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await client.get<{ status: string }>("/api/v1/extension/health");
 
     expect(res.ok).toBe(true);
@@ -76,7 +76,7 @@ describe("API Client & Transport Security", () => {
       });
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     await client.post("/api/v1/extension/events", { event: "test1" });
     await client.post("/api/v1/extension/events", { event: "test2" });
 
@@ -99,7 +99,7 @@ describe("API Client & Transport Security", () => {
       );
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await client.get("/api/v1/extension/test");
 
     expect(res.ok).toBe(false);
@@ -114,7 +114,7 @@ describe("API Client & Transport Security", () => {
   it("handles offline network errors and request timeouts safely", async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await client.get("/api/v1/extension/health");
 
     expect(res.ok).toBe(false);
@@ -145,7 +145,7 @@ describe("API Client & Transport Security", () => {
       } as unknown as Response;
     });
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await client.get("/api/v1/extension/health", { timeoutMs: 50 });
 
     expect(res.ok).toBe(false);
@@ -165,7 +165,7 @@ describe("API Client & Transport Security", () => {
       )
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await client.get("/api/v1/extension/health");
 
     expect(res.ok).toBe(false);
@@ -184,7 +184,7 @@ describe("API Client & Transport Security", () => {
       })
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await client.get("/api/v1/extension/health");
 
     expect(res.ok).toBe(false);
@@ -201,7 +201,7 @@ describe("API Client & Transport Security", () => {
       })
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await client.get("/api/v1/extension/health");
 
     expect(res.ok).toBe(false);

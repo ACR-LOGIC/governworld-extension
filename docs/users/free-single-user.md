@@ -8,7 +8,7 @@ GovernWorld Data Authority is **free for single users**: local-first, and **no a
 - Free because of the local-first promise: detection and redaction run on your device, so there are no hidden servers to pay for and no tracking of your scans.
 - No account, no sign-up, and no pairing. Standalone `LOCAL` mode is the default on install and makes zero network requests; page text and documents you scan never leave your device.
 - The paste shield's **This tab** mode is the default and needs no site access. **Always on** mode requires you to grant site access at runtime; that grant can be revoked at any time and revoking it stops always-on coverage.
-- There are no install-time website host permissions; the only install-time host permission is the pinned optional pairing origin, unused in standalone LOCAL mode.
+- There are no install-time website host permissions; the only install-time host permissions are the two pinned GovernWorld API origins (the pinned Supabase pairing origin and `https://api.governworld.acrlogic.com`), unused in standalone LOCAL mode unless an organization pairs the seat or the user links an account.
 
 ## When paid tiers apply
 
@@ -18,4 +18,4 @@ Paid seat-based tiers are extension-only, for small teams or anyone wanting mana
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

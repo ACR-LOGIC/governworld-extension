@@ -7,6 +7,7 @@
 // No colors/theme here: styling stays in shared.css / review.css.
 
 import type { Finding } from "../shared/types.js";
+import { t, type LanguageCode } from "../shared/i18n.js";
 
 export type MismatchInfo = NonNullable<Finding["mismatch"]>;
 
@@ -38,23 +39,26 @@ export function sortMismatchesFirst<T extends object & { mismatch?: unknown }>(f
   return [...findings.filter((f) => f.mismatch), ...findings.filter((f) => !f.mismatch)];
 }
 
-export function mismatchBadgeText(declaredLabel: string, detectedLabel?: string | null): string {
-  return `Mismatch — field declared ${declaredLabel}${detectedLabel ? `, detected ${detectedLabel}` : ""}`;
+export function mismatchBadgeText(declaredLabel: string, detectedLabel?: string | null, lang: LanguageCode = "en"): string {
+  return detectedLabel
+    ? t(lang, "mismatch_badge_detected", { declared: declaredLabel, detected: detectedLabel })
+    : t(lang, "mismatch_badge", { declared: declaredLabel });
 }
 
-export function createMismatchBadge(declaredLabel: string, detectedLabel?: string | null): HTMLSpanElement {
-  return el("span", "finding__badge-mismatch", mismatchBadgeText(declaredLabel, detectedLabel));
+export function createMismatchBadge(declaredLabel: string, detectedLabel?: string | null, lang: LanguageCode = "en"): HTMLSpanElement {
+  return el("span", "finding__badge-mismatch", mismatchBadgeText(declaredLabel, detectedLabel, lang));
 }
 
-export function mismatchNoteText(declaredLabel: string, detectedLabel?: string | null): string {
-  return `Yellow means review this first: this field is for ${declaredLabel}, but the value ${detectedLabel ? `looks like ${detectedLabel}` : "does not fit that"}. It is selected by default so it stays covered under ${declaredLabel}. Press and hold the eye to check the value, keep it selected to keep it covered, or deselect it to uncover.`;
+export function mismatchNoteText(declaredLabel: string, detectedLabel?: string | null, lang: LanguageCode = "en"): string {
+  const fit = detectedLabel ? t(lang, "mismatch_fit_detected", { detected: detectedLabel }) : t(lang, "mismatch_fit_none");
+  return t(lang, "mismatch_note", { declared: declaredLabel, fit });
 }
 
 /** Circled-i with hover/focus/click explanation. Note is a sibling, never stored raw value. */
-export function createMismatchInfo(declaredLabel: string, detectedLabel?: string | null): HTMLElement {
-  const text = mismatchNoteText(declaredLabel, detectedLabel);
+export function createMismatchInfo(declaredLabel: string, detectedLabel?: string | null, lang: LanguageCode = "en"): HTMLElement {
+  const text = mismatchNoteText(declaredLabel, detectedLabel, lang);
   const wrap = el("span", "finding__info-wrap");
-  const btn = markActionButton(el("button", "finding__info", "i"), `Why is this a mismatch? ${text}`);
+  const btn = markActionButton(el("button", "finding__info", "i"), `${t(lang, "mismatch_why")} ${text}`);
   btn.title = text;
   btn.setAttribute("aria-expanded", "false");
   const note = el("span", "finding__mismatch-note", text);

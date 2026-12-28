@@ -46,7 +46,7 @@ describe.skipIf(!existsSync(manifestPath))("firefox extension package", () => {
       expect(manifest.permissions ?? []).not.toContain(key);
     }
     // Same pinned Supabase host permission and runtime-only site access as Chromium.
-    expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*"]);
+    expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*", "https://api.governworld.acrlogic.com/*"]);
     expect(manifest.optional_host_permissions).toEqual(
       expect.arrayContaining(["http://*/*", "https://*/*"])
     );

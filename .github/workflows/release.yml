@@ -94,6 +94,9 @@ jobs:
           CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
         run: |
           mkdir -p artifacts
+          cp LICENSE dist/LICENSE
+          cp LICENSE dist-firefox/LICENSE
+          cp LICENSE dist-safari/LICENSE
 
           # Package Chrome build from dist/
           (cd dist && zip -r -q "../artifacts/governworld-chrome-${RELEASE_TAG}.zip" .)
@@ -105,6 +108,9 @@ jobs:
           cp docs/DEV-MODE-INSTALL.md dist-safari/INSTALL.txt
           (cd dist-safari && zip -r -q "../artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip" .)
 
+          (cd dist && tar -czf "../artifacts/governworld-chrome-${RELEASE_TAG}.tar.gz" .)
+          (cd dist-firefox && tar -czf "../artifacts/governworld-firefox-${RELEASE_TAG}.tar.gz" .)
+          (cd dist-safari && tar -czf "../artifacts/governworld-safari-handoff-${RELEASE_TAG}.tar.gz" .)
           CHROMIUM_ZIP="artifacts/governworld-chrome-${RELEASE_TAG}.zip"
           FIREFOX_ZIP="artifacts/governworld-firefox-${RELEASE_TAG}.zip"
           SAFARI_HANDOFF_ZIP="artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip"
@@ -133,24 +139,36 @@ jobs:
           echo "safari_handoff_zip=$SAFARI_HANDOFF_ZIP" >> "$GITHUB_OUTPUT"
           echo "crx_file=$CRX_FILE" >> "$GITHUB_OUTPUT"
 
-          # Generate SHA256SUMS.txt with clean asset basenames
-          (
-            cd artifacts
-            ASSET_LIST=("governworld-chrome-${RELEASE_TAG}.zip" "governworld-firefox-${RELEASE_TAG}.zip" "governworld-safari-handoff-${RELEASE_TAG}.zip")
-            if [ -n "$CRX_FILE" ]; then
-              ASSET_LIST+=("governworld-${RELEASE_TAG}.crx")
-            fi
-            sha256sum "${ASSET_LIST[@]}" > SHA256SUMS.txt
-          )
+          # Provenance gate: the tag must name this exact version and commit,
+          # so artifacts can never float under a tag they were not built from.
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$RELEASE_TAG" != "v$PKG_VERSION" ]; then
+            echo "::error::Release tag $RELEASE_TAG does not match package version v$PKG_VERSION"
+            exit 1
+          fi
+          TAG_COMMIT=$(git rev-list -n 1 "$RELEASE_TAG" 2>/dev/null || echo "")
+          if [ -n "$TAG_COMMIT" ] && [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $RELEASE_TAG points at $TAG_COMMIT, not HEAD $GITHUB_SHA"
+            exit 1
+          fi
+          ASSET_LIST=("governworld-chrome-${RELEASE_TAG}.zip" "governworld-chrome-${RELEASE_TAG}.tar.gz" "governworld-firefox-${RELEASE_TAG}.zip" "governworld-firefox-${RELEASE_TAG}.tar.gz" "governworld-safari-handoff-${RELEASE_TAG}.zip" "governworld-safari-handoff-${RELEASE_TAG}.tar.gz")
+          if [ -n "$CRX_FILE" ]; then
+            ASSET_LIST+=("governworld-${RELEASE_TAG}.crx")
+          fi
+          node scripts/write-provenance.mjs --dir artifacts --version "$PKG_VERSION" --commit "$GITHUB_SHA" --tag "$RELEASE_TAG" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --files "${ASSET_LIST[@]}"
           cat artifacts/SHA256SUMS.txt
+          cat artifacts/PROVENANCE.json
 
       - name: Verify Packaged Zip Structure
         env:
           CHROMIUM_ZIP: ${{ steps.package.outputs.chromium_zip }}
+          FIREFOX_ZIP: ${{ steps.package.outputs.firefox_zip }}
           SAFARI_HANDOFF_ZIP: ${{ steps.package.outputs.safari_handoff_zip }}
         run: |
           node scripts/verify-release-zip.mjs "$CHROMIUM_ZIP" --check-only
           unzip -l "$SAFARI_HANDOFF_ZIP" | grep -q "INSTALL.txt"
+          for z in "$CHROMIUM_ZIP" "$FIREFOX_ZIP" "$SAFARI_HANDOFF_ZIP"; do unzip -Z1 "$z" | grep -qx "LICENSE"; unzip -Z1 "$z" | grep -qx "manifest.json"; done
+          node -e 'import("./scripts/release-packaging.mjs").then(m => m.verifySums("artifacts"))'
 
       - name: Render Release Notes & Download Page
         env:
@@ -189,7 +207,7 @@ jobs:
           SAFARI_HANDOFF_ZIP: ${{ steps.package.outputs.safari_handoff_zip }}
           CRX_FILE: ${{ steps.package.outputs.crx_file }}
         run: |
-          RELEASE_ASSETS=("$CHROMIUM_ZIP" "$FIREFOX_ZIP" "$SAFARI_HANDOFF_ZIP" "artifacts/SHA256SUMS.txt" "artifacts/download-index.html")
+          RELEASE_ASSETS=("$CHROMIUM_ZIP" "artifacts/governworld-chrome-${RELEASE_TAG}.tar.gz" "$FIREFOX_ZIP" "artifacts/governworld-firefox-${RELEASE_TAG}.tar.gz" "$SAFARI_HANDOFF_ZIP" "artifacts/governworld-safari-handoff-${RELEASE_TAG}.tar.gz" "artifacts/SHA256SUMS.txt" "artifacts/PROVENANCE.json" "artifacts/download-index.html")
           if [ -n "$CRX_FILE" ]; then
             RELEASE_ASSETS+=("$CRX_FILE")
           fi

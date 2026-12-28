@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.
 import type { AuditSummary } from "../shared/auditSummary.js";
+import { t, type LanguageCode } from "../shared/i18n.js";
 
 /**
  * Activity/admin presentation for summarizeAuditLog().
@@ -23,39 +24,39 @@ function dateRange(summary: AuditSummary): string {
   return first === last ? first : `${first} – ${last}`;
 }
 
-export function renderAuditSummary(container: HTMLElement, summary: AuditSummary): void {
+export function renderAuditSummary(container: HTMLElement, summary: AuditSummary, lang: LanguageCode = "en"): void {
   container.replaceChildren();
   container.hidden = summary.totalEvents === 0;
   if (summary.totalEvents === 0) return;
 
   const heading = document.createElement("h4");
   heading.className = "audit-summary__title";
-  heading.textContent = "Audit summary — what happened, in plain terms";
+  heading.textContent = t(lang, "audit_summary_title");
   container.appendChild(heading);
 
   const note = document.createElement("p");
   note.className = "footnote audit-summary__note";
-  note.textContent = "Counts only in this summary — no sensitive values, page content, site names, or document identifiers. The signed export is the full log: it can include site hostnames, document SHA-256 hashes, policy IDs, gateway origin, and compliance reasons, but never the sensitive values themselves, page text, or document contents.";
+  note.textContent = t(lang, "audit_summary_note");
   container.appendChild(note);
 
   const grid = document.createElement("div");
   grid.className = "diag-grid";
   const items: Array<[string, string]> = [
-    ["Things recorded", String(summary.totalEvents)],
-    ["Sensitive items found", String(summary.totalFindings)],
-    ["Pages scanned", String(summary.totalPages)],
-    ["Documents checked", String(summary.distinctDocuments)],
-    ["Different sites", String(summary.distinctHosts)],
-    ["Blocked / problems", `${summary.byOutcome.denied} / ${summary.byOutcome.error}`],
+    [t(lang, "audit_label_recorded"), String(summary.totalEvents)],
+    [t(lang, "audit_label_found"), String(summary.totalFindings)],
+    [t(lang, "audit_label_pages"), String(summary.totalPages)],
+    [t(lang, "audit_label_docs"), String(summary.distinctDocuments)],
+    [t(lang, "audit_label_sites"), String(summary.distinctHosts)],
+    [t(lang, "audit_label_blocked"), `${summary.byOutcome.denied} / ${summary.byOutcome.error}`],
     [
-      "Coverage score (average / highest)",
+      t(lang, "audit_label_coverage"),
       summary.compliance.averageScore === null
         ? "—"
         : `${summary.compliance.averageScore} / ${summary.compliance.maxScore}`,
     ],
-    ["When", dateRange(summary)],
-    ["Most common kinds", topEntries(summary.findingsByCategory)],
-    ["Most common actions", topEntries(summary.byAction as Record<string, number>)],
+    [t(lang, "audit_label_when"), dateRange(summary)],
+    [t(lang, "audit_label_kinds"), topEntries(summary.findingsByCategory)],
+    [t(lang, "audit_label_actions"), topEntries(summary.byAction as Record<string, number>)],
   ];
   for (const [label, value] of items) {
     const item = document.createElement("div");
@@ -74,7 +75,7 @@ export function renderAuditSummary(container: HTMLElement, summary: AuditSummary
   if (summary.invalidEventsDropped > 0) {
     const dropped = document.createElement("p");
     dropped.className = "footnote audit-summary__note";
-    dropped.textContent = `${summary.invalidEventsDropped} invalid audit record${summary.invalidEventsDropped === 1 ? "" : "s"} ignored.`;
+    dropped.textContent = t(lang, summary.invalidEventsDropped === 1 ? "audit_invalid_one" : "audit_invalid_many", { count: summary.invalidEventsDropped });
     container.appendChild(dropped);
   }
 }

@@ -94,18 +94,26 @@ jobs:
           RELEASE_TAG: ${{ github.sha }}
         run: |
           mkdir -p artifacts
+          cp LICENSE dist/LICENSE
+          cp LICENSE dist-firefox/LICENSE
+          cp LICENSE dist-safari/LICENSE
           (cd dist && zip -r -q "../artifacts/governworld-chrome-${RELEASE_TAG}.zip" .)
           (cd dist-firefox && zip -r -q "../artifacts/governworld-firefox-${RELEASE_TAG}.zip" .)
           cp docs/DEV-MODE-INSTALL.md dist-safari/INSTALL.txt
           (cd dist-safari && zip -r -q "../artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip" .)
+          (cd dist && tar -czf "../artifacts/governworld-chrome-${RELEASE_TAG}.tar.gz" .)
+          (cd dist-firefox && tar -czf "../artifacts/governworld-firefox-${RELEASE_TAG}.tar.gz" .)
+          (cd dist-safari && tar -czf "../artifacts/governworld-safari-handoff-${RELEASE_TAG}.tar.gz" .)
           CHROMIUM_ZIP="artifacts/governworld-chrome-${RELEASE_TAG}.zip"
           FIREFOX_ZIP="artifacts/governworld-firefox-${RELEASE_TAG}.zip"
           SAFARI_ZIP="artifacts/governworld-safari-handoff-${RELEASE_TAG}.zip"
           echo "chromium_zip=$CHROMIUM_ZIP" >> "$GITHUB_OUTPUT"
           echo "firefox_zip=$FIREFOX_ZIP" >> "$GITHUB_OUTPUT"
           echo "safari_zip=$SAFARI_ZIP" >> "$GITHUB_OUTPUT"
-          sha256sum "$CHROMIUM_ZIP" "$FIREFOX_ZIP" "$SAFARI_ZIP" > artifacts/SHA256SUMS.txt
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          node scripts/write-provenance.mjs --dir artifacts --version "$PKG_VERSION" --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --files "governworld-chrome-${RELEASE_TAG}.zip" "governworld-chrome-${RELEASE_TAG}.tar.gz" "governworld-firefox-${RELEASE_TAG}.zip" "governworld-firefox-${RELEASE_TAG}.tar.gz" "governworld-safari-handoff-${RELEASE_TAG}.zip" "governworld-safari-handoff-${RELEASE_TAG}.tar.gz"
           cat artifacts/SHA256SUMS.txt
+          cat artifacts/PROVENANCE.json
 
       - name: Verify Packaged Zip Structure
         env:
@@ -130,6 +138,8 @@ jobs:
             artifacts/governworld-chrome-${{ github.sha }}.zip
             artifacts/governworld-firefox-${{ github.sha }}.zip
             artifacts/governworld-safari-handoff-${{ github.sha }}.zip
+            artifacts/*.tar.gz
             artifacts/SHA256SUMS.txt
+            artifacts/PROVENANCE.json
           retention-days: 30
           if-no-files-found: error

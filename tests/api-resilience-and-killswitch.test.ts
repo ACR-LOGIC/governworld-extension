@@ -39,7 +39,7 @@ describe("API Resilience, Kill-Switch & Version Compatibility", () => {
       )
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const health = await checkHealth(client);
 
     expect(health.reachable).toBe(true);
@@ -66,7 +66,7 @@ describe("API Resilience, Kill-Switch & Version Compatibility", () => {
       )
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const health = await checkHealth(client);
 
     expect(health.reachable).toBe(true);

@@ -43,6 +43,6 @@ describe("audit summary Activity view", () => {
       expect(html.indexOf('id="audit-summary"')).toBeGreaterThan(html.indexOf('id="audit-admin-status"'));
       expect(html.indexOf('id="audit-summary"')).toBeLessThan(html.indexOf('id="activity-list"'));
     }
-    expect(popupTs).toContain("renderAuditSummary(auditSummaryEl, summarizeAuditLog(rawAuditEvents))");
+    expect(popupTs).toContain("renderAuditSummary(auditSummaryEl, summarizeAuditLog(rawAuditEvents), currentLang)");
   });
 });

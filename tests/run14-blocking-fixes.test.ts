@@ -166,11 +166,13 @@ describe("Run14fix concurrency: delegated mode is serialized", () => {
     await tick();
     gate.resolve();
     await Promise.all([first, second]);
-    // No delegation in force now: test env has no chrome.storage, so the
-    // honest fallback is unconfigured passthrough. A leftover unlocked
-    // mode would encrypt here and decrypt the envelope below.
-    const after = await encryptForStaging("doc1", bytes("after"));
-    expect(text(after)).toBe("after");
+    // No delegation in force now: test env has no chrome.storage, which
+    // cannot prove the sandbox is unconfigured, so H4 fails closed as
+    // locked (previously this encoded a fail-open plaintext passthrough).
+    // A leftover unlocked mode would encrypt here instead of refusing.
+    await expect(encryptForStaging("doc1", bytes("after"))).rejects.toBeInstanceOf(
+      DocSandboxLockedError,
+    );
     const envelope = await encryptStagedBytes(key, "doc1", bytes("secret"));
     await expect(decryptFromStaging("doc1", envelope)).rejects.toBeInstanceOf(
       DocSandboxLockedError,

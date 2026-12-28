@@ -25,4 +25,4 @@ You can also contribute by submitting new regex/checksum patterns, opening issue
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

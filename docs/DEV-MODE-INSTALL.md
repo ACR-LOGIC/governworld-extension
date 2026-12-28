@@ -11,7 +11,7 @@ Rule: GUI load only. Google removed the `--load-extension` command-line flag
 in Chrome 137, so CLI-driven loading silently does nothing on current
 browsers — the button below is the only dev-mode path.
 
-1. Unzip `GovernWorld-Chromium-v<V>-<sha>.zip` (or point at `dist/`).
+1. Unzip `governworld-chrome-v<V>.zip` (or point at `dist/`).
 2. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`).
 3. Turn ON **Developer mode** (top-right).
 4. Click **Load unpacked**, select the unzipped folder (must contain
@@ -23,7 +23,7 @@ rebuild; click the reload icon on the extension card after `npm run build`.
 
 ## Firefox 115+ (temporary add-on)
 
-1. Unzip `GovernWorld-Firefox-v<V>-<sha>.zip` (or point at `dist-firefox/`).
+1. Unzip `governworld-firefox-v<V>.zip` (or point at `dist-firefox/`).
    Do NOT load the Chromium zip in Firefox.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…**, open the folder, select `manifest.json`.
@@ -32,12 +32,14 @@ rebuild; click the reload icon on the extension card after `npm run build`.
 Rules: temporary add-ons vanish on browser restart (reload after restart);
 Document Studio reports an explicit error where the offscreen API is absent —
 page scanning, masks, and paste protection are unaffected. Persistent install
-needs a signed `.xpi` (rename the zip) via `about:addons` →
-Install Add-on From File (unbranded/Developer Edition Firefox).
+needs a Mozilla-signed `.xpi` — renaming a zip does not sign it, and release
+Firefox refuses unsigned add-ons. Until a signed package exists, use the
+temporary add-on above, or an unbranded/Developer Edition build with
+signature enforcement disabled via `about:addons` → Install Add-on From File.
 
 ## Safari (macOS)
 
-The Safari handoff zip (`GovernWorld-Safari-handoff-*.zip`) is a packaging
+The Safari handoff zip (`governworld-safari-handoff-v<V>.zip`) is a packaging
 input, not an installable extension. To install it you must first package it
 as an app — pick one:
 
@@ -78,10 +80,17 @@ not iMessage, native apps, or iOS. Never describe it otherwise.
    part of the page, Apply, then reload — the cover must be gone (covers are
    page-lifetime only and nothing is stored).
 
-Building from source uses the exact lockfile install: `npm ci` (npm 10+),
-then `npm run build`. The live Chrome Web Store build is v0.5.1;
-v0.6.0 is in release preparation on `main`.
+Building from source yourself: requires Node.js 22.13+ and npm 10+
+(`engines` in `package.json`; there is no `.nvmrc` — with nvm, run
+`nvm install 22 && nvm use 22` first). Then the exact lockfile install:
+`npm ci`, `npm run build` (Chromium `dist/`), `npm run build:firefox`, or
+`npm run build:safari`. Self-building is for evaluation/development under the
+source-available GovernWorld Data Authority License v1.0 (see `LICENSE`):
+free for personal, non-commercial single-user use; it is not open source,
+and team/managed/organization or other commercial use needs a separate
+commercial license. The live Chrome Web Store build is v0.6.0 (published
+December 21, 2026); v0.7.0 is in final development, publishing held.
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

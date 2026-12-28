@@ -66,6 +66,7 @@ export interface ManagedPolicySettings {
   autoMaskSingleNames?: boolean;
   maxVisibleChars?: number;
   maxNodeChars?: number;
+  seatUnlocked?: boolean;
   unlockedFeatures?: string[];
 }
 
@@ -446,6 +447,13 @@ export function normalizeAndValidatePolicyBody(raw: unknown): {
     settings.maxNodeChars = rawSettings.maxNodeChars;
   }
 
+  if (rawSettings.seatUnlocked !== undefined) {
+    if (typeof rawSettings.seatUnlocked !== "boolean") {
+      throw new PolicyBodyValidationError("Invalid settings.seatUnlocked");
+    }
+    settings.seatUnlocked = rawSettings.seatUnlocked;
+  }
+
   if (rawSettings.unlockedFeatures !== undefined) {
     if (
       !Array.isArray(rawSettings.unlockedFeatures) ||
@@ -553,6 +561,10 @@ export async function buildAndSignManagedPolicyEnvelope(params: {
   );
   const effectiveSettings: ManagedPolicySettings = {
     ...normalized.settings,
+    // H1: the seat unlock state is signed into the envelope (explicit
+    // true/false so a later signed envelope re-locks). Unsigned redeem /
+    // pairing fields never carry this authority.
+    seatUnlocked: params.unlocked === true,
     userCanDisable: params.unlocked ? true : (normalized.settings.userCanDisable ?? false),
     ...(mergedUnlockedFeatures.length > 0 ? { unlockedFeatures: mergedUnlockedFeatures } : {}),
   };

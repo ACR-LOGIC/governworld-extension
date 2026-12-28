@@ -154,8 +154,9 @@ export class GovernWorldApiClient {
     const cleanPath = path.startsWith("/") ? path : `/${path}`;
     const url = `${baseUrl}${cleanPath}`;
 
-    // Re-verify transport security
-    const check = validateApiUrl(url);
+    // Re-verify transport security on the base origin (H2: validateApiUrl
+    // accepts bare allowlisted origins only, never paths).
+    const check = validateApiUrl(baseUrl);
     if (!check.valid) {
       return {
         ok: false,

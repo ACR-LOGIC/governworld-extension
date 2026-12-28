@@ -263,9 +263,14 @@ describe("M3 Fail-Closed Security Hardening", () => {
       await savePairingState(normalized);
       expect((await loadPairingState()).status).toBe("paired");
 
-      // resetSettings() must NOT wipe gw_pairing_state
+      // resetSettings() must NOT wipe gw_pairing_state. H5: it returns the
+      // effective persisted settings — paired with no verified signed
+      // policy fails closed, so the reset does not report itself as
+      // unmanaged defaults while pairing state survives.
       const reset = await resetSettings();
-      expect(reset).toEqual(DEFAULT_SETTINGS);
+      expect(reset).not.toEqual(DEFAULT_SETTINGS);
+      expect(reset.protectionMode).toBe("always-on");
+      expect(localStore.settings).toEqual(reset);
       expect(localStore[PAIRING_STATE_KEY]).toBeDefined();
       expect((await loadPairingState()).status).toBe("paired");
 
@@ -273,12 +278,12 @@ describe("M3 Fail-Closed Security Hardening", () => {
       expect((await loadPairingState()).status).toBe("local_only");
     });
 
-    it("pins host_permissions to single Supabase host without wildcards in both manifests", () => {
+    it("pins host_permissions to the two pinned GovernWorld API hosts without wildcards in both manifests", () => {
       const chromeManifest = JSON.parse(readFileSync(join(process.cwd(), "manifest.json"), "utf8"));
       const ffManifest = JSON.parse(readFileSync(join(process.cwd(), "manifest.firefox.json"), "utf8"));
 
-      expect(chromeManifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*"]);
-      expect(ffManifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*"]);
+      expect(chromeManifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*", "https://api.governworld.acrlogic.com/*"]);
+      expect(ffManifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*", "https://api.governworld.acrlogic.com/*"]);
     });
   });
 
@@ -483,11 +488,13 @@ describe("M3 Fail-Closed Security Hardening", () => {
       vi.stubGlobal("chrome", validMock.chromeMock);
       expect(await loadEnterprisePolicy()).toEqual(FAIL_CLOSED_ENTERPRISE_POLICY);
 
-      // Valid gw_applied_managed_policy with explicit trusted key -> verified + seatUnlocked
+      // Valid gw_applied_managed_policy with explicit trusted key -> verified.
+      // H1: pairingState.unlocked=true above is unsigned local storage and
+      // must NOT unlock the seat; the signed settings carry no seatUnlocked.
       const verified = await loadEnterprisePolicy({ trustedKey: pair.publicKey });
       expect(verified.managed).toBe(true);
       expect(verified.valid).toBe(true);
-      expect(verified.seatUnlocked).toBe(true);
+      expect(verified.seatUnlocked).not.toBe(true);
       expect(verified.protectionMode).toBe("always-on");
 
       // Tampered gw_applied_managed_policy -> FAIL_CLOSED

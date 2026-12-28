@@ -1,18 +1,20 @@
 # GovernWorld Data Authority on Google Chrome
 
-**Store install:** GovernWorld Data Authority is listed on the [Chrome Web Store](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) (live build v0.5.1; v0.6.0 in release preparation, publishing held). Chrome 116+ is the shipped and verified target; every automated gate runs against it.
+**Store install:** GovernWorld Data Authority is listed on the [Chrome Web Store](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) (live build v0.6.0, published December 21, 2026; v0.7.0 in final development, publishing held). Chrome 116+ is the shipped and verified target; every automated gate runs against it.
 
 **Developer mode:** build from source (`npm ci && npm run build`), then load `dist/` unpacked as below. Unload the store build first if installed — see the [developer-mode install guide](../DEV-MODE-INSTALL.md).
 
 ### Install from the Chrome Web Store (recommended)
-GovernWorld Data Authority is live on the Chrome Web Store (v0.5.1 today; v0.6.0 in release preparation):
+GovernWorld Data Authority is live on the Chrome Web Store (v0.6.0 today; v0.7.0 in final development, publishing held):
 
 1. Open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) in Chrome or Edge.
 2. Click **Add to Chrome** (or **Get** in Edge) and confirm.
 3. Click the puzzle icon in the toolbar and pin **GovernWorld Data Authority** for quick access.
 
-### Install the released build manually (no build needed)
-For other Chromium browsers, or to verify a release package yourself:
+### Install a release package manually (only if one is published)
+No signed `.crx` release package is published today — the store listing above
+is the supported install, and building from source (below) is the manual path.
+If a release package is published in future, verify it before installing:
 
 1. Open the [latest release](https://github.com/ACR-LOGIC/governworld-extension/releases/latest) and download `governworld-<version>.crx` (plus `SHA256SUMS.txt` to verify it).
 2. Open Chrome or Edge and navigate to `chrome://extensions/` (or `edge://extensions/`).
@@ -45,4 +47,4 @@ This outputs the packaged extension into the `dist/` directory.
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

@@ -19,8 +19,8 @@ describe("extension manifest disclosure contract", () => {
     expect(manifest.minimum_chrome_version).toBe("116");
   });
 
-  it("restricts automatic host_permissions to the pinned Supabase backend with zero wildcards", () => {
-    expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*"]);
+  it("restricts automatic host_permissions to the two pinned GovernWorld API hosts with zero wildcards", () => {
+    expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*", "https://api.governworld.acrlogic.com/*"]);
     for (const entry of manifest.host_permissions ?? []) {
       expect(entry).not.toContain("<all_urls>");
       expect(entry).not.toMatch(/^https?:\/\/\*/);

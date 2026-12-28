@@ -58,8 +58,10 @@ function render(state: DocSandboxState, view?: View): void {
   if (!dialog) return;
   currentView =
     view ??
-    (!state.configured
-      ? "setup"
+    (state.configState === "corrupt"
+      ? "reset-required"
+      : !state.configured
+        ? "setup"
       : state.resetRequired
         ? "reset-required"
         : state.lockedUntil !== null
@@ -160,7 +162,7 @@ function render(state: DocSandboxState, view?: View): void {
     }
     case "reset-required":
       if (title) title.textContent = docSandboxString(currentLang, "doc_sandbox_unlock_title");
-      if (explain) explain.textContent = docSandboxString(currentLang, "doc_sandbox_reset_required");
+      if (explain) explain.textContent = docSandboxString(currentLang, state.configState === "corrupt" ? "doc_sandbox_reset_warn" : "doc_sandbox_reset_required");
       if (primary) primary.textContent = docSandboxString(currentLang, "doc_sandbox_unlock_btn");
       break;
     case "skip-confirm":
@@ -249,8 +251,10 @@ async function onPrimary(): Promise<void> {
         return;
       }
       await sandbox.setup({ passcode, question1, answer1, question2, answer2 });
-      // Anything staged before setup (plaintext) is encrypted now.
-      await migratePlaintextStagedRecords().catch(() => 0);
+      // Anything staged before setup (plaintext) is encrypted now. H4: a
+      // migration failure keeps the dialog open with the error — never
+      // close(true) as if staged copies were protected when they are not.
+      await migratePlaintextStagedRecords();
       close(true);
       return;
     }
@@ -274,7 +278,7 @@ async function onPrimary(): Promise<void> {
     const result =
       currentView === "question" ? await sandbox.tryAnswer(secret) : await sandbox.tryPasscode(secret);
     if (result.ok) {
-      await migratePlaintextStagedRecords().catch(() => 0);
+      await migratePlaintextStagedRecords();
       close(true);
       return;
     }
@@ -353,12 +357,14 @@ export async function ensureDocSandboxReady(
 ): Promise<boolean> {
   currentLang = lang;
   const sandbox = docSandbox();
-  if (!sandbox.storageAvailable) return true;
+  // H4: no storage cannot prove the sandbox is unconfigured — fail closed.
+  if (!sandbox.storageAvailable) return false;
   // Skip-passcode delete-on-timeout: expiry (idle/browser close) deletes the
   // staged copies before anything can open them, exactly as chosen.
   const wiped = await sandbox.enforceSkipExpiry(wipeStagedCopies).catch(() => false);
   if (wiped && !options?.requireSetup) return false;
-  const state = await sandbox.getState();
+  const state = await sandbox.getState().catch(() => null);
+  if (!state) return false;
   if (state.configured && state.unlocked) return true;
   if (!state.configured && state.skipPreference) {
     const status = await sandbox.skipSessionStatus();
@@ -403,9 +409,9 @@ export async function ensureDocSandboxReady(
 /** True when a passcode is set and the sandbox is currently locked. */
 export async function isDocSandboxLockedForUi(): Promise<boolean> {
   const sandbox = docSandbox();
-  if (!sandbox.storageAvailable) return false;
+  if (!sandbox.storageAvailable) return true;
   const state = await sandbox.getState().catch(() => null);
-  return !!state && state.configured && !state.unlocked;
+  return !state || state.configState === "corrupt" || (state.configured && !state.unlocked);
 }
 
 /** Lock immediately (Lock sandbox now button). */

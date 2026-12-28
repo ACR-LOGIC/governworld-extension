@@ -25,7 +25,7 @@ import {
   SUPABASE_URL,
   validateSupabaseUrl,
 } from "../api/config.js";
-import { loadSupabaseSeatSession } from "../api/supabasePairing.js";
+import { loadSupabaseSeatSessionState, rotateSeatSession } from "../api/supabasePairing.js";
 import { getNetworkRouter } from "./networkRouter.js";
 import { detectBrowserFamily, type BrowserFamily } from "../shared/browserFamily.js";
 import {
@@ -38,7 +38,6 @@ import {
 import {
   enterLapsedSubscriptionContinuity,
   STORAGE_KEY_LIFECYCLE_STATE,
-  unlinkAndResetToDefaults,
 } from "../shared/multiBrowserLicensing.js";
 
 export const ALARM_NAME_HEARTBEAT = "gw_management_heartbeat";
@@ -92,7 +91,7 @@ export interface HeartbeatPayload {
 export interface HeartbeatResult {
   mode: "LOCAL" | "MANAGE";
   sent: boolean;
-  status: "idle" | "sent" | "offline" | "lapsed_continuity" | "unpaired_reset" | "error";
+  status: "idle" | "sent" | "offline" | "lapsed_continuity" | "fail_closed" | "error";
   error?: string;
   payload?: HeartbeatPayload;
   strictPayload?: Readonly<StrictTelemetryPayload>;
@@ -305,10 +304,11 @@ export async function recordCleanShutdown(): Promise<void> {
   if (!urlCheck.valid || !urlCheck.normalizedUrl) {
     return;
   }
-  const session = await loadSupabaseSeatSession();
-  if (!session?.token) {
-    return;
+  const sessionState = await loadSupabaseSeatSessionState();
+  if (sessionState.state !== "active") {
+    return; // H3: an expired token is never sent.
   }
+  const session = sessionState.session;
 
   const lastApplied = await loadLastAppliedManagedPolicy();
   const enterprisePolicy = await loadEnterprisePolicy();
@@ -452,7 +452,22 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
     status: "healthy",
   };
 
-  const session = await loadSupabaseSeatSession();
+  // H3: rotate before expiry on the heartbeat path (single-flight, shared
+  // with the policy path). Expired: no token sent, no unlink, policy kept.
+  const rotation = await rotateSeatSession();
+  if (!rotation.ok && rotation.reason === "expired") {
+    recordHeartbeatFailure();
+    return {
+      mode: "MANAGE",
+      sent: false,
+      status: "fail_closed",
+      error: rotation.error,
+      payload,
+      strictPayload,
+    };
+  }
+  const sessionState = await loadSupabaseSeatSessionState();
+  const session = rotation.ok ? rotation.session : sessionState.state === "active" ? sessionState.session : null;
   if (!session?.token) {
     recordHeartbeatFailure();
     return {
@@ -530,12 +545,18 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
       };
     }
 
-    if (res.status === 410) {
-      await unlinkAndResetToDefaults();
+    if (res.status === 410 || res.status === 401) {
+      // H5: unsigned revocation/expiry signals fail closed. No signed
+      // tombstone mechanism exists yet, so keep the last signed policy
+      // enforced, never unlink, and surface the signal.
+      recordHeartbeatFailure();
       return {
-        mode: "LOCAL",
+        mode: "MANAGE",
         sent: false,
-        status: "unpaired_reset",
+        status: "fail_closed",
+        error: "The server reported this pairing as removed or expired, but that signal couldn't be verified as genuine, so current settings stay in place. Ask your administrator to check the pairing.",
+        payload,
+        strictPayload,
       };
     }
 
@@ -551,11 +572,15 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
       };
     }
     if (bodyJson?.status === "replaced_by_repairing" || bodyJson?.status === "admin_unpaired") {
-      await unlinkAndResetToDefaults();
+      // H5: same unsigned-signal rule for body status claims.
+      recordHeartbeatFailure();
       return {
-        mode: "LOCAL",
+        mode: "MANAGE",
         sent: false,
-        status: "unpaired_reset",
+        status: "fail_closed",
+        error: "The server reported this pairing as removed or replaced, but that signal couldn't be verified as genuine, so current settings stay in place. Ask your administrator to check the pairing.",
+        payload,
+        strictPayload,
       };
     }
 

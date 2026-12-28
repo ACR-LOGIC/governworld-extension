@@ -1289,7 +1289,7 @@ function createMismatchInfo(finding: Finding): HTMLElement {
   const declared = getDisplayCategoryLabel(currentLang, finding.mismatch!.declaredCategory);
   const detected = finding.mismatch!.detectedCategory
     ? getDisplayCategoryLabel(currentLang, finding.mismatch!.detectedCategory) : null;
-  return createSharedMismatchInfo(declared, detected);
+  return createSharedMismatchInfo(declared, detected, currentLang);
 }
 
 export function renderFindings(findings: Finding[]): void {
@@ -1380,7 +1380,8 @@ export function renderFindings(findings: Finding[]): void {
       if (finding.mismatch) {
         const badge = createMismatchBadge(
           getDisplayCategoryLabel(currentLang, finding.mismatch.declaredCategory),
-          finding.mismatch.detectedCategory ? getDisplayCategoryLabel(currentLang, finding.mismatch.detectedCategory) : null
+          finding.mismatch.detectedCategory ? getDisplayCategoryLabel(currentLang, finding.mismatch.detectedCategory) : null,
+          currentLang
         );
         head.append(badge, createMismatchInfo(finding));
       }
@@ -2202,7 +2203,7 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   if (pagesCountEl) pagesCountEl.textContent = String(totalPages);
 
   const auditSummaryEl = document.getElementById("audit-summary");
-  if (auditSummaryEl) renderAuditSummary(auditSummaryEl, summarizeAuditLog(rawAuditEvents));
+  if (auditSummaryEl) renderAuditSummary(auditSummaryEl, summarizeAuditLog(rawAuditEvents), currentLang);
 
   // Compact Protection bar: current page only, from the one count summary
   // over the same findings/mask state every other surface uses. It used to
@@ -3329,7 +3330,7 @@ function renderDocFindings(): void {
       meta.append(confidence);
       if (finding.mismatch) {
         item.classList.add("finding--mismatch");
-        head.append(createMismatchBadge(getDisplayCategoryLabel(currentLang, finding.mismatch.declaredCategory)),
+        head.append(createMismatchBadge(getDisplayCategoryLabel(currentLang, finding.mismatch.declaredCategory), null, currentLang),
           createMismatchInfo(finding));
       }
       head.append(createRevealButton(preview, finding.preview, () => fetchDocumentFindingValue(lastDoc!.fileKey, finding.id)));

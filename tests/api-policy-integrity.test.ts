@@ -208,7 +208,7 @@ describe("Policy Synchronization & Cryptographic Integrity", () => {
       })
     );
 
-    const client = new GovernWorldApiClient("https://api.governworld.com");
+    const client = new GovernWorldApiClient("https://api.governworld.acrlogic.com");
     const res = await syncPolicy(client, "mock_token");
 
     expect(res.ok).toBe(false);

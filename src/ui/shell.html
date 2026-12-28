@@ -142,10 +142,10 @@
         </div>
         <p class="footnote" data-i18n="welcome_body">Scan any page on demand, guard pastes in this tab or across sites, and redact PDFs, Word docs, or images on this device.</p>
         <ul class="footnote welcome-card__explainer">
-          <li><strong>What it scans:</strong> text on the page you choose, fields you paste or type into, and documents you open here — looking for things like names, emails, phone numbers, IDs, and card numbers, in the categories you have turned on.</li>
-          <li><strong>What masking does:</strong> covers the value on your screen so it is not visible, and can sanitize a paste before it goes in.</li>
-          <li><strong>What masking does not do:</strong> it does not delete or change the website's own data, and it cannot undo anything already sent. If a value matters, check the finding before you submit.</li>
-          <li><strong>Pinned tab:</strong> a scan stays on the tab you picked. It does not follow you to other tabs — scan a new tab when you want it checked.</li>
+          <li><strong data-i18n="welcome_scans_label">What it scans:</strong> <span data-i18n="welcome_scans_body">text on the page you choose, fields you paste or type into, and documents you open here — looking for things like names, emails, phone numbers, IDs, and card numbers, in the categories you have turned on.</span></li>
+          <li><strong data-i18n="welcome_masking_label">What masking does:</strong> <span data-i18n="welcome_masking_body">covers the value on your screen so it is not visible, and can sanitize a paste before it goes in.</span></li>
+          <li><strong data-i18n="welcome_not_label">What masking does not do:</strong> <span data-i18n="welcome_not_body">it does not delete or change the website's own data, and it cannot undo anything already sent. If a value matters, check the finding before you submit.</span></li>
+          <li><strong data-i18n="welcome_pinned_label">Pinned tab:</strong> <span data-i18n="welcome_pinned_body">a scan stays on the tab you picked. It does not follow you to other tabs — scan a new tab when you want it checked.</span></li>
         </ul>
         <div class="welcome-card__actions">
           <button id="welcome-always-on-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="welcome_always_on">Enable Always-On Shield</button>
@@ -1340,7 +1340,7 @@
                 <button id="paste-mode-always-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="always-on" aria-pressed="false" data-i18n="paste_mode_always">Always On</button>
                 <button id="paste-mode-off-btn" class="btn btn--ghost btn--sm paste-mode-btn" type="button" data-paste-mode="off" aria-pressed="false" data-i18n="paste_mode_off">Off</button>
               </div>
-              <p class="footnote paste-scope-note"><strong>This Tab</strong> guards pastes only in the tab you chose. <strong>Always On</strong> guards pastes on sites you approved. <strong>Off</strong> turns paste checks off only. <strong>Send Gate</strong> (on by default) still scans the full field when you press Enter, Send, or submit — typed, pasted, dictated, pre-written, or autofilled — before it leaves. Nothing is flagged while you type. Turn Send Gate off below to stop that check too.</p>
+              <p class="footnote paste-scope-note" data-i18n="paste_scope_note">This Tab guards pastes only in the tab you chose. Always On guards pastes on sites you approved. Off turns paste checks off only. Send Gate (on by default) still scans the full field when you press Enter, Send, or submit — typed, pasted, dictated, pre-written, or autofilled — before it leaves. Nothing is flagged while you type. Turn Send Gate off below to stop that check too.</p>
               <button type="button" class="help-link help-link--sm" data-guide="guide-paste-guard" data-i18n="info_btn" data-i18n-aria-label="guide-paste-guard" aria-label="Info: Paste Guard">Info ↗</button>
             </div>
             <details id="quick-tools-more" class="overflow-menu quick-tools__more">
@@ -1353,7 +1353,7 @@
           </div>
           <label class="toggle-row">
             <input id="send-gate-toggle" type="checkbox" switch role="switch" aria-checked="true" checked />
-            <span>Send Gate (scan on Enter / Send / submit)</span>
+            <span data-i18n="send_gate_toggle">Send Gate (scan on Enter / Send / submit)</span>
           </label>
           <label class="toggle-row">
             <input id="paste-guard-toggle" type="checkbox" switch role="switch" aria-checked="true" />
@@ -1905,7 +1905,7 @@
               <div class="about-block">
                 <h4 class="about-block__title" data-i18n="residue_119">Page text and documents stay on your device</h4>
                 <ul class="footnote about-list">
-                  <li>Installs with <strong data-i18n="residue_120">no install-time host permissions</strong>. Always-on paste mode adds optional site access only if you approve it and can be revoked anytime.</li>
+                  <li>Installs with <strong data-i18n="residue_120">no install-time website host permissions</strong>. Always-on paste mode adds optional site access only if you approve it and can be revoked anytime.</li>
                   <li>Detection, OCR (<strong>Tesseract WebAssembly</strong>), and PDF/DOCX/image redaction execute inside your browser with no external model or third-party AI service.</li>
                   <li data-i18n="residue_121">Staged documents are held only in the extension's private storage while you review them and deleted when cleared or redacted.</li>
                 </ul>
@@ -2089,7 +2089,7 @@
                   <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_choose_action">Choose action</span></span>
                 </div>
                 <ol class="guide-steps footnote">
-                  <li><strong data-i18n="residue_177">This Tab (Default):</strong> Requires zero install-time host permissions; activates on the current tab once you open or scan with GovernWorld.</li>
+                  <li><strong data-i18n="residue_177">This Tab (Default):</strong> Requires zero install-time website host permissions; activates on the current tab once you open or scan with GovernWorld.</li>
                   <li><strong data-i18n="residue_178">Always On:</strong> Toggle <strong data-i18n="residue_179">Always protect all sites</strong> in <strong data-i18n="residue_180">Profile menu → Settings → Protection</strong> and approve the browser site-access prompt (revocable anytime) to guard every tab automatically.</li>
                   <li>When you paste sensitive data into ChatGPT, Claude, Gemini, Slack, or web forms, Paste Shield pauses the paste and lets you choose <strong data-i18n="residue_181">Sanitize &amp; Paste</strong>, <strong data-i18n="residue_182">Paste Unchanged</strong>, or <strong data-i18n="residue_055">Cancel</strong>.</li>
                 </ol>

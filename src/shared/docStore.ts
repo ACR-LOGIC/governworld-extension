@@ -100,39 +100,56 @@ async function putRawDocBytes(key: string, bytes: ArrayBuffer): Promise<void> {
 /**
  * Encrypt any staged records still sitting as plaintext (staged before the
  * passcode was set up). Run after setup and after unlock; a no-op while
- * locked or unconfigured. Returns how many records were migrated.
+ * unconfigured or in chosen skip mode, and a hard failure while locked
+ * (H4: callers must not report success when migration did not happen).
+ *
+ * Two-phase: (1) a readonly transaction collects the plaintext records,
+ * (2) encryption happens outside any transaction (WebCrypto is async and
+ * would let a readwrite transaction auto-commit/expire), then (3) one
+ * readwrite transaction puts every encrypted record. Any failure rejects
+ * and leaves the not-yet-migrated records untouched for a retry.
+ * Returns how many records were migrated.
  */
 export async function migratePlaintextStagedRecords(): Promise<number> {
   const cryptoMode = await resolveStagedCrypto();
+  if (cryptoMode.mode === "locked") {
+    throw new Error("The document sandbox is locked, so staged copies could not be encrypted.");
+  }
   if (cryptoMode.mode !== "unlocked") return 0;
   const db = await openDocDb();
-  let migrated = 0;
+  const plaintext: Array<{ key: string; raw: ArrayBuffer }> = [];
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, "readonly");
-    const store = tx.objectStore(STORE);
-    const req = store.openCursor();
+    const req = tx.objectStore(STORE).openCursor();
     req.onsuccess = () => {
       const cursor = req.result;
       if (!cursor) {
         resolve();
         return;
       }
-      const key = String(cursor.key);
       const raw = cursor.value as ArrayBuffer;
-      if (!raw || raw.byteLength === 0 || isEncryptedStagedBytes(raw)) {
-        cursor.continue();
-        return;
+      if (raw && raw.byteLength > 0 && !isEncryptedStagedBytes(raw)) {
+        plaintext.push({ key: String(cursor.key), raw: raw.slice(0) });
       }
-      // Encrypt and rewrite in the same transaction
-      cursor.update(encryptStagedBytes(cryptoMode.key, key, raw));
-      migrated += 1;
       cursor.continue();
     };
     req.onerror = () => reject(req.error ?? new Error("Could not migrate plaintext staged records"));
-    tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error("Could not migrate plaintext staged records"));
   });
-  return migrated;
+  if (plaintext.length === 0) return 0;
+  const encrypted: Array<{ key: string; bytes: ArrayBuffer }> = [];
+  for (const { key, raw } of plaintext) {
+    encrypted.push({ key, bytes: await encryptStagedBytes(cryptoMode.key, key, raw) });
+  }
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    for (const { key, bytes } of encrypted) store.put(bytes, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not migrate plaintext staged records"));
+    tx.onabort = () => reject(tx.error ?? new Error("Could not migrate plaintext staged records"));
+  });
+  return encrypted.length;
 }
 
 /**

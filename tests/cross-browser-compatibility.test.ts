@@ -41,8 +41,8 @@ describe("Cross-Browser Compatibility Gates (Chrome, Firefox, Edge, Safari, Brav
       expect(manifest.permissions).toContain("storage");
       expect(manifest.permissions).toContain("downloads");
       expect(manifest.permissions).toContain("contextMenus");
-      // Zero broad site access declarations; only the pinned Supabase host
-      expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*"]);
+      // Zero broad site access declarations; only the two pinned GovernWorld API hosts
+      expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*", "https://api.governworld.acrlogic.com/*"]);
     });
   });
 

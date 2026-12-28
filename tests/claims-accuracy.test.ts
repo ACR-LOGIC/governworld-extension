@@ -149,8 +149,9 @@ describe("no claim outruns the implementation", () => {
     expect(readme).toMatch(/this tab.*default|default.*this tab/i);
     expect(readme).toMatch(/grant site access/i);
     expect(readme).toMatch(/revok/i);
-    // The manifest does declare one install-time host permission (the pinned
-    // optional pairing origin), so the honest claim is scoped to websites.
+    // The manifest does declare two install-time host permissions (the pinned
+    // optional pairing origin and the billing/API origin), so the honest
+    // claim is scoped to websites.
     expect(readme).toMatch(/no install-time website host permissions/i);
     expect(readme).toMatch(/pinned optional pairing origin/i);
   });

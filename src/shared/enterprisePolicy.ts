@@ -325,22 +325,10 @@ export async function loadEnterprisePolicy(options?: LoadEnterprisePolicyOptions
         return { ...FAIL_CLOSED_ENTERPRISE_POLICY };
       }
 
-      const seatUnlocked =
-        (pairingState.status === "paired" || pairingState.status === "paired_offline") &&
-        pairingState.unlocked === true;
-
-      const mergedUnlockedFeatures = Array.from(
-        new Set([
-          ...(managedPolicyToEnterprisePolicy(check.policy).unlockedFeatures ?? []),
-          ...(Array.isArray(enrollment.unlocked_features) ? enrollment.unlocked_features : []),
-        ]),
-      );
-
-      return {
-        ...managedPolicyToEnterprisePolicy(check.policy),
-        ...(seatUnlocked ? { seatUnlocked: true } : {}),
-        ...(mergedUnlockedFeatures.length > 0 ? { unlockedFeatures: mergedUnlockedFeatures } : {}),
-      };
+      // H1: seatUnlocked/unlockedFeatures come only from the signed
+      // envelope. Unsigned pairingState.unlocked / enrollment
+      // unlocked_features in local storage must never unlock a seat.
+      return managedPolicyToEnterprisePolicy(check.policy);
     } catch {
       return { ...FAIL_CLOSED_ENTERPRISE_POLICY };
     }

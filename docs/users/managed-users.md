@@ -31,4 +31,4 @@ Starter — 7 seats, $29/month ($20/month beta). Growth — 20 seats, $69/month 
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

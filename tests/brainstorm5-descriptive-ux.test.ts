@@ -6,6 +6,7 @@ import { mismatchNoteText } from "../src/ui/findings.js";
 import { renderAuditSummary } from "../src/ui/auditSummaryView.js";
 import { summarizeAuditLog } from "../src/shared/auditSummary.js";
 import { renderPopupHtml, renderSidepanelHtml } from "./helpers/shell-html.js";
+import { t, applyI18nToDom } from "../src/shared/i18n.js";
 
 describe("brainstorm5 descriptive UX (presentation only)", () => {
   it("first-run explainer: scans, masking does/doesn't, pinned tab, honest claims", () => {
@@ -75,6 +76,26 @@ describe("brainstorm5 descriptive UX (presentation only)", () => {
     expect(text).toContain("selected by default");
     expect(text).toContain("Press and hold the eye");
     expect(text).toContain("deselect it to uncover");
+  });
+
+  it("Spanish: new descriptive copy is translated, popup-side only", () => {
+    expect(t("es", "paste_scope_note")).toContain("Send Gate (activado por defecto)");
+    expect(t("es", "paste_scope_note")).toContain("Nada se marca mientras escribes");
+    expect(t("es", "send_gate_toggle")).toContain("escanear al presionar Enter");
+    expect(t("es", "welcome_not_label")).toBe("Qué no hace el enmascarado:");
+    expect(t("es", "audit_summary_note")).toContain("nombres de host de sitios");
+    expect(mismatchNoteText("Nombre", "SSN", "es")).toContain("El amarillo significa revisa esto primero");
+    const el = document.createElement("div");
+    renderAuditSummary(el, summarizeAuditLog([
+      { ts: "2026-12-27T01:00:00.000Z", action: "page_scan_completed", outcome: "ok", counts: { ssn: 1 } },
+    ]), "es");
+    expect(el.textContent).toContain("Resumen de auditoría");
+    expect(el.textContent).toContain("Cosas registradas");
+    const host = document.createElement("div");
+    host.innerHTML = renderPopupHtml();
+    applyI18nToDom(host, "es");
+    expect(host.textContent).toContain("Qué escanea:");
+    expect(host.textContent).toContain("Pestaña fijada:");
   });
 
   it("headroom budget note states gate, baseline, correctness-first", () => {

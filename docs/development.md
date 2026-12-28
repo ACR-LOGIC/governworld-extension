@@ -74,7 +74,7 @@ The codebase includes an extensive automated test suite covering all detection a
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026
 # content.js size headroom budget
 
 The content script ships to every guarded page, so its size is a hard gate:

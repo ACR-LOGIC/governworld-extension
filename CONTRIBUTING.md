@@ -82,7 +82,7 @@ If GovernWorld helps protect your privacy or workflow, you can support ongoing m
 ## Architecture & Privacy Invariants
 
 - **Local-First Invariant:** No feature may send raw page text, document bytes, or unmasked sensitive values across the network. All detection and redaction must execute on-device.
-- **No Broad Host Permissions:** Do not add broad host permissions (`*://*` or domain-specific wildcards); the only install-time host permission is the pinned optional pairing origin, unused in LOCAL mode. All tab interactions must occur through explicit user action (`activeTab`), and website access for always-on mode stays optional, runtime-granted, and revocable.
+- **No Broad Host Permissions:** Do not add broad host permissions (`*://*` or domain-specific wildcards); the only install-time host permissions are the two pinned GovernWorld API origins (the pinned optional pairing origin and the billing/API origin), unused in LOCAL mode unless an organization pairs the seat or the user links an account. All tab interactions must occur through explicit user action (`activeTab`), and website access for always-on mode stays optional, runtime-granted, and revocable.
 - **Fail-Closed Audit:** Any operation affecting redaction policies or document outputs must generate an immutable, ECDSA-signed audit record.
 - **Clean Code & Testing:** Every new detection pattern or feature must include unit tests under `tests/` and maintain 100% test pass rates.
 
@@ -135,4 +135,4 @@ All pull requests and release builds execute `npm run gates:ci` (`scripts/run-ci
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026

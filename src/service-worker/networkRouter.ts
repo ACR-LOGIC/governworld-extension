@@ -25,6 +25,13 @@
  * managed config = direct, exactly as before this router existed.
  * No secrets are embedded here: supabaseUrl/supabaseKey come from the
  * existing pinned config (src/api/config.ts, publishable key only).
+ *
+ * TRUSTED COMPONENT (H3): when the local proxy is configured, routed
+ * requests carry the same headers as the direct request — including the
+ * `x-seat-session` device credential. The proxy extension is therefore
+ * part of the trusted computing base for the seat token: administrators
+ * must only configure a proxy they control and trust with that credential.
+ * It is never sent to any other extension or host.
  */
 
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, validateSupabaseUrl } from "../api/config.js";

@@ -661,32 +661,40 @@ export async function loadSettings(): Promise<Settings> {
   return settings;
 }
 
-export async function saveSettings(settings: Settings): Promise<void> {
+/**
+ * Persist settings under the active policy and return the *effective*
+ * persisted value (H5). A policy-load error while managed state exists
+ * refuses the save outright rather than persisting a weakening the admin
+ * never approved; with no managed state, consumer settings persist as-is.
+ */
+export async function saveSettings(settings: Settings): Promise<Settings> {
   let enforced = settings;
   try {
     const ep = await import("./enterprisePolicy.js");
     const policy = await ep.loadEnterprisePolicy();
-    if (policy && policy.managed) {
+    if (policy?.managed) {
       const po = await import("./policyOwnership.js");
       enforced = po.applySettingsWithPolicy(settings, {}, policy).settings;
     }
   } catch {
-    // If enterprise policy cannot be loaded, fail-safe persists settings as sanitized
+    let managedKeys = false;
+    try {
+      const raw = await chrome.storage.local.get(["gw_applied_managed_policy", "gw_management_enrollment", PAIRING_STATE_KEY]);
+      managedKeys = Object.values(raw).some((v) => v !== undefined && v !== null);
+    } catch { managedKeys = true; }
+    if (managedKeys) throw new Error("Settings were not saved: administrator policy could not be verified.");
   }
-  const sanitized = {
-    ...enforced,
-    // Never persist anything sensitive: only preferences and config.
-    enabledCategories: enforced.enabledCategories.filter(isCategory),
-  };
+  const sanitized = { ...enforced, enabledCategories: enforced.enabledCategories.filter(isCategory) };
   if (typeof chrome !== "undefined" && chrome?.storage?.local) {
     await chrome.storage.local.set({ [SETTINGS_KEY]: sanitized });
   }
+  return sanitized;
 }
 
 export async function resetSettings(): Promise<Settings> {
-  const defaults = { ...DEFAULT_SETTINGS };
-  await saveSettings(defaults);
-  return defaults;
+  // H5: return what was actually persisted under policy, not the defaults
+  // that were requested (a managed reset must not report itself unmanaged).
+  return saveSettings({ ...DEFAULT_SETTINGS });
 }
 
 /**

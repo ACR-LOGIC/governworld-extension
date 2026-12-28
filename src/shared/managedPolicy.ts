@@ -50,6 +50,8 @@ export interface ManagedPolicySettings {
   maxVisibleChars?: number;
   maxNodeChars?: number;
   customRules?: PolicyRule[];
+  /** Signed per-seat unlock. Only this signed field may unlock a seat. */
+  seatUnlocked?: boolean;
   unlockedFeatures?: string[];
 }
 
@@ -420,6 +422,9 @@ export async function verifyAndValidateManagedPolicy(
   if (settings.customRules !== undefined && !Array.isArray(settings.customRules)) {
     return { valid: false, code: "SCHEMA_INVALID", reason: "Invalid customRules." };
   }
+  if (settings.seatUnlocked !== undefined && typeof settings.seatUnlocked !== "boolean") {
+    return { valid: false, code: "SCHEMA_INVALID", reason: "Invalid seatUnlocked flag." };
+  }
   if (settings.unlockedFeatures !== undefined) {
     if (
       !Array.isArray(settings.unlockedFeatures) ||
@@ -509,6 +514,7 @@ export function managedPolicyToEnterprisePolicy(envelope: ManagedPolicyEnvelope)
     ...(settings.maxVisibleChars !== undefined ? { maxVisibleChars: settings.maxVisibleChars } : {}),
     ...(settings.maxNodeChars !== undefined ? { maxNodeChars: settings.maxNodeChars } : {}),
     ...(customRules ? { customRules: [...customRules] } : {}),
+    ...(settings.seatUnlocked !== undefined ? { seatUnlocked: settings.seatUnlocked } : {}),
     ...(Array.isArray(settings.unlockedFeatures) && settings.unlockedFeatures.length > 0
       ? { unlockedFeatures: [...new Set(settings.unlockedFeatures)] }
       : {}),

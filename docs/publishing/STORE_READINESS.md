@@ -1,10 +1,9 @@
 # GovernWorld Data Authority — Chrome Web Store Readiness
 
 Status of the store-submission materials for the local-first redaction
-extension. The listing is live at v0.5.1; v0.6.0 release prep completed
-December 17, 2026 (license v1.0 merged, docs synced, fresh screenshots
-captured from the 0.6.0 build) and is ready for store upload pending the
-remaining pre-upload items at the end of the checklist. All user-facing copy uses **synthetic examples only**; no real
+extension. The listing is live at v0.6.0 (December 21, 2026); v0.7.0 is in
+final development and held pending the remaining pre-upload items at the
+end of the checklist. All user-facing copy uses **synthetic examples only**; no real
 PII/PHI appears in screenshots, listing copy, or disclosures.
 
 **Copyright (c) 2026 Andres Chavez Ramirez. All rights reserved.**
@@ -34,8 +33,10 @@ PII/PHI appears in screenshots, listing copy, or disclosures.
 4. Document redaction downloads a new flattened file; the original is never
    modified or uploaded.
 5. The extension stores no raw scan content and requests no `*://*` host
-   permissions; the only install-time host permission is the pinned
-   optional pairing origin, unused in standalone LOCAL mode, and website
+   permissions; the only install-time host permissions are the two pinned
+   GovernWorld API origins (the pinned Supabase pairing origin and
+   `https://api.governworld.acrlogic.com`), unused in standalone LOCAL mode
+   unless an organization pairs the seat or the user links an account, and website
    access for always-on paste protection is optional and runtime-granted.
 6. Using the extension does not by itself make a user or organization HIPAA
    compliant.
@@ -194,4 +195,4 @@ submission targets standalone local-only operation.
 
 ---
 
-Last verified on: December 17, 2026
+Last verified on: December 28, 2026

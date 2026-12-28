@@ -44,15 +44,16 @@ const PERMISSION_DOCS = present([
 ]);
 
 describe("manifest permission declarations", () => {
-  it("requests only the single pinned Supabase host permission; site access is runtime-only", () => {
-    // Zero broad site access: only the single pinned Supabase backend host is
+  it("requests only the two pinned GovernWorld API host permissions; site access is runtime-only", () => {
+    // Zero broad site access: only the two pinned GovernWorld API hosts are
     // declared in host_permissions (no wildcards), while page access remains
     // runtime-only optional_host_permissions.
-    expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*"]);
+    expect(manifest.host_permissions).toEqual(["https://lkgcehdwasewwoieyoip.supabase.co/*", "https://api.governworld.acrlogic.com/*"]);
     expect(manifest.optional_host_permissions?.slice().sort()).toEqual(["http://*/*", "https://*/*"]);
     expect(hostPermissions.slice().sort()).toEqual([
       "http://*/*",
       "https://*/*",
+      "https://api.governworld.acrlogic.com/*",
       "https://lkgcehdwasewwoieyoip.supabase.co/*",
     ]);
   });

@@ -53,10 +53,15 @@ mkdirSync(OUT, { recursive: true });
 cpSync(dist, EXT, { recursive: true });
 const manifestPath = join(EXT, "manifest.json");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-// dist declares only the pinned Supabase pairing origin; the throwaway copy
-// adds a localhost-only grant for fixtures. Refuse anything broader.
+// dist declares only the two pinned GovernWorld API origins (Supabase pairing
+// + api.governworld.acrlogic.com); the throwaway copy adds a localhost-only
+// grant for fixtures. Refuse anything broader.
 const declaredHosts = manifest.host_permissions ?? [];
-if (declaredHosts.some((h) => !h.includes(".supabase.co/"))) {
+const PINNED_HOSTS = [
+  "https://lkgcehdwasewwoieyoip.supabase.co/*",
+  "https://api.governworld.acrlogic.com/*",
+];
+if (declaredHosts.some((h) => !PINNED_HOSTS.includes(h))) {
   console.error(`refusing to run: unexpected dist host_permissions ${declaredHosts}`);
   process.exit(1);
 }

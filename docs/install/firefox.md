@@ -17,11 +17,18 @@ without the offscreen API instead of failing silently.
 3. Navigate to the `dist-firefox/` directory and select `manifest.json`.
 4. The GovernWorld shield icon will appear in your Firefox toolbar.
 
-#### Persistent Unbranded / Developer Edition Installation:
-- Pack `dist-firefox/` into a `.zip` file, rename to `.xpi`, and install via `about:addons` > **Install Add-on From File...**.
+#### Persistent installation needs Mozilla signing:
+- Release Firefox only installs add-ons signed by Mozilla. Renaming a zip to
+  `.xpi` does **not** make it installable in release Firefox — it will be
+  refused as unsigned. Persistent install requires a Mozilla-signed `.xpi`
+  (via addons.mozilla.org signing; no AMO listing exists today), or an
+  unbranded / Developer Edition / ESR build with signature enforcement
+  disabled by policy, installed via `about:addons` > **Install Add-on From
+  File...**. For everyone else, the temporary add-on above is the path, and
+  it vanishes on restart.
 
 ---
 
 ---
 
-Last verified on: December 14, 2026
+Last verified on: December 28, 2026
