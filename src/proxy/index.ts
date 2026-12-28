@@ -149,6 +149,53 @@ export async function maybeCommitProxyReceipt(input: {
 }
 
 /**
+ * Non-blocking post-scan/redaction decision hook that extracts host/path
+ * safely, degrades cleanly on errors/timeouts, and is a complete no-op
+ * unless the proxy client is in PROXY_ATTESTED state.
+ */
+export async function commitProxyScanDecision(input: {
+  pageUrl?: string;
+  outcome: "allow" | "allow_with_rules" | "redacted" | "block";
+  categories: string[];
+  digestInput?: string;
+  targetClient?: ProxyAutoPairClient;
+  targetSigner?: ExtensionReceiptSigner;
+}): Promise<{ attest_ref: string; expires_at: string; payload_sha256: string; seq: number } | null> {
+  const activeClient = input.targetClient ?? client;
+  if (activeClient.getState() !== "PROXY_ATTESTED") {
+    return null;
+  }
+  let destHost = "unknown.local";
+  let destPath = "/";
+  if (input.pageUrl) {
+    try {
+      const parsed = new URL(input.pageUrl);
+      destHost = parsed.hostname;
+      destPath = parsed.pathname || "/";
+    } catch {
+      // Keep safe defaults for non-HTTP URLs.
+    }
+  }
+  try {
+    const payloadBytes = new TextEncoder().encode(
+      input.digestInput ?? `${destHost}|${destPath}|${input.outcome}|${input.categories.join(",")}`
+    );
+    return await maybeCommitProxyReceipt({
+      payloadBytes,
+      destHost,
+      destPath,
+      outcome: input.outcome,
+      categories: input.categories,
+      targetClient: activeClient,
+      targetSigner: input.targetSigner,
+    });
+  } catch {
+    // Degrade cleanly without interrupting standalone or Supabase-paired UX.
+    return null;
+  }
+}
+
+/**
  * Handles GW_PROXY_* extension-page messages additively without modifying
  * src/shared/messages.ts validation contracts.
  */

@@ -4,6 +4,8 @@ import {
   PROXY_SESSION_HEADER_RULE_ID,
   ProxyAutoPairClient,
   computeEffectivePolicyFloor,
+  commitProxyScanDecision,
+  getEffectivePolicyFloorWithProxy,
   handleProxyMessage,
   maybeCommitProxyReceipt,
 } from "../src/proxy/index.js";
@@ -283,6 +285,79 @@ describe("Universal Proxy additive auto-pairing bridge", () => {
     const commitMsg = sent.find((m) => m.command === "attest_commit");
     expect(typeof commitMsg?.receipt_jwt).toBe("string");
     expect((commitMsg?.receipt_jwt as string).split(".")).toHaveLength(3);
+  });
+
+  it("commitProxyScanDecision skips when STANDALONE_LOCAL and commits when PROXY_ATTESTED", async () => {
+    const standalone = new ProxyAutoPairClient();
+    const skipped = await commitProxyScanDecision({
+      pageUrl: "https://api.openai.com/v1/chat/completions",
+      outcome: "redacted",
+      categories: ["PII_SSN"],
+      targetClient: standalone,
+    });
+    expect(skipped).toBeNull();
+
+    let messageListener: ((msg: unknown) => void) | null = null;
+    const postMessage = vi.fn((payload: Record<string, unknown>) => {
+      queueMicrotask(() => {
+        if (payload.command === "pair") {
+          messageListener?.({
+            ok: true,
+            command: "pair",
+            cert_x5t_s256: "thumb-scan",
+            directive: {
+              directive_version: 1,
+              proxy_id: "gw-proxy-ep-01",
+              topology: "endpoint_daemon",
+              issued_at: "2026-12-27T08:00:00Z",
+              expires_at: "2026-12-27T09:00:00Z",
+              policy_version_floor: 7,
+              egress_rescan_mode: "strict",
+              strict_bundles: ["HIPAA_PHI"],
+              receipt_ttl_seconds: 30,
+              fail_closed_grace_seconds: 30,
+              governed_domains: ["api.openai.com"],
+              signature: "ed25519:fake",
+            },
+          });
+        } else if (payload.command === "attest_commit") {
+          messageListener?.({
+            ok: true,
+            command: "attest_commit",
+            attest_ref: "att_scan_456",
+            expires_at: "2026-12-27T08:00:30Z",
+          });
+        }
+      });
+    });
+
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        id: "jecmnmobkklaenljchbepeddmjjnffan",
+        connectNative: vi.fn(() => ({
+          onMessage: { addListener: (fn: (msg: unknown) => void) => (messageListener = fn) },
+          onDisconnect: { addListener: vi.fn() },
+          postMessage,
+          disconnect: vi.fn(),
+        })),
+      },
+    };
+
+    const paired = new ProxyAutoPairClient();
+    paired.start();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const committed = await commitProxyScanDecision({
+      pageUrl: "https://api.openai.com/v1/chat/completions",
+      outcome: "redacted",
+      categories: ["PII_SSN"],
+      targetClient: paired,
+    });
+    expect(committed?.attest_ref).toBe("att_scan_456");
+
+    // Policy floor with no global proxy directive preserves Supabase floor unchanged.
+    expect(getEffectivePolicyFloorWithProxy(1, 15)).toBe(15);
   });
 
   it("enforces a directional policy ratchet so neither authority can downgrade", () => {

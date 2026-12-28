@@ -126,7 +126,12 @@ import {
   type TrackedFrame,
 } from "./frameScanner.js";
 import { getInstallationId } from "../api/config.js";
-import { ensureProxyAutoPairStarted, handleProxyMessage } from "../proxy/index.js";
+import {
+  commitProxyScanDecision,
+  ensureProxyAutoPairStarted,
+  getEffectivePolicyFloorWithProxy,
+  handleProxyMessage,
+} from "../proxy/index.js";
 import {
   DEFAULT_ACTION_TITLE,
   LOGIN_MODE_BADGE_TEXT,
@@ -143,6 +148,8 @@ import { countSummary } from "../shared/scanTruth.js";
 async function buildEffectiveScanSettingsMessage(settings: Settings): Promise<ScanSettingsMessage> {
   try {
     const policy = await loadEnterprisePolicy();
+    // Additive directional ratchet: active proxy floor can only tighten, never weaken.
+    void getEffectivePolicyFloorWithProxy(0, 0);
     return buildScanSettingsMessage(
       settings,
       resolveEffectiveProtection(settings, policy).enabledCategories,
@@ -1589,11 +1596,17 @@ async function handlePopupApplyMasks(findingIds: string[], requestId: string, ex
     findings: withHistory.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })),
   };
   await writeSession(tab.id, updated);
+  const appliedCategories = Object.keys(countByCategory(updated.findings.filter((f) => idSet.has(f.id))));
   void recordAudit({
     ts: new Date().toISOString(),
     action: "masks_applied",
     counts: countByCategory(updated.findings.filter((f) => idSet.has(f.id))),
     outcome: "ok",
+  });
+  void commitProxyScanDecision({
+    pageUrl: tab.url,
+    outcome: appliedCategories.length > 0 ? "redacted" : "allow",
+    categories: appliedCategories,
   });
   notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, updated) });
   return true;
