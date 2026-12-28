@@ -30,7 +30,8 @@
     "alarms"
   ],
   "optional_permissions": [
-    "notifications"
+    "notifications",
+    "nativeMessaging"
   ],
   "optional_host_permissions": [
     "http://*/*",

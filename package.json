@@ -25,6 +25,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
+    "build:enterprise-manifest": "node scripts/build-enterprise-manifest.mjs",
     "build:firefox": "node scripts/build-firefox.mjs",
     "build:safari": "node scripts/build-safari.mjs",
     "build:all": "node build.mjs && node scripts/build-firefox.mjs && node scripts/build-safari.mjs",

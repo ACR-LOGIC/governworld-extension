@@ -128,6 +128,12 @@ import {
 } from "./frameScanner.js";
 import { getInstallationId } from "../api/config.js";
 import {
+  commitProxyScanDecision,
+  ensureProxyAutoPairStarted,
+  getEffectivePolicyFloorWithProxy,
+  handleProxyMessage,
+} from "../proxy/index.js";
+import {
   DEFAULT_ACTION_TITLE,
   LOGIN_MODE_BADGE_TEXT,
   loginModeSessionKey,
@@ -143,6 +149,8 @@ import { countSummary } from "../shared/scanTruth.js";
 async function buildEffectiveScanSettingsMessage(settings: Settings): Promise<ScanSettingsMessage> {
   try {
     const policy = await loadEnterprisePolicy();
+    // Additive directional ratchet: active proxy floor can only tighten, never weaken.
+    void getEffectivePolicyFloorWithProxy(0, 0);
     return buildScanSettingsMessage(
       settings,
       resolveEffectiveProtection(settings, policy).enabledCategories,
@@ -1615,11 +1623,17 @@ async function handlePopupApplyMasks(findingIds: string[], requestId: string, ex
     findings: withHistory.findings.map((f) => ({ ...f, selected: idSet.has(f.id) })),
   };
   await writeSession(tab.id, updated);
+  const appliedCategories = Object.keys(countByCategory(updated.findings.filter((f) => idSet.has(f.id))));
   void recordAudit({
     ts: new Date().toISOString(),
     action: "masks_applied",
     counts: countByCategory(updated.findings.filter((f) => idSet.has(f.id))),
     outcome: "ok",
+  });
+  void commitProxyScanDecision({
+    pageUrl: tab.url,
+    outcome: appliedCategories.length > 0 ? "redacted" : "allow",
+    categories: appliedCategories,
   });
   notifyPopup({ type: "POPUP_STATE", requestId, state: buildPopupState(settings, updated) });
   return true;
@@ -3497,6 +3511,7 @@ chrome.runtime.onStartup?.addListener(() => {
   void refreshOperatingMode();
   void scheduleHeartbeatAlarm();
   void syncUninstallHook();
+  ensureProxyAutoPairStarted();
 });
 
 chrome.runtime.onInstalled?.addListener(() => {
@@ -3507,7 +3522,18 @@ chrome.runtime.onInstalled?.addListener(() => {
   void refreshOperatingMode();
   void scheduleHeartbeatAlarm();
   void syncUninstallHook();
+  ensureProxyAutoPairStarted();
 });
+
+// Idempotent MV3 wake-time startup + permission grant listener for nativeMessaging.
+ensureProxyAutoPairStarted();
+if (typeof chrome !== "undefined" && typeof chrome.permissions?.onAdded?.addListener === "function") {
+  chrome.permissions.onAdded.addListener((added) => {
+    if (added?.permissions?.includes("nativeMessaging")) {
+      ensureProxyAutoPairStarted();
+    }
+  });
+}
 
 chrome.runtime.onSuspend?.addListener(() => {
   // Worker timeout/suspend locks the staged sandbox (partial #8); the next
@@ -4683,6 +4709,24 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
     ((raw as { type: string }).type.startsWith("OFFSCREEN_"))
   ) {
     return;
+  }
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    typeof (raw as { type?: unknown }).type === "string" &&
+    ((raw as { type: string }).type.startsWith("GW_PROXY_"))
+  ) {
+    if (!isTrustedExtensionPageSender(sender)) {
+      sendResponse({ ok: false, error: "Unauthorized sender" });
+      return;
+    }
+    const proxyType = (raw as { type: string; kid?: string }).type;
+    const proxyKid = (raw as { kid?: string }).kid;
+    void handleProxyMessage(proxyType, proxyKid).then(
+      (res) => sendResponse(res),
+      (err) => sendResponse({ ok: false, error: sanitizeErrorForLog(err) })
+    );
+    return true;
   }
   const validation = validateMessage(raw);
   if (!validation.ok) {
