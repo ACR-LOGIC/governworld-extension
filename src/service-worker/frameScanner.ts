@@ -197,6 +197,21 @@ export async function injectContentScriptAllFrames(
     }
   }
 
+  // Best-effort MAIN-world closed-shadow recorder for roots created after
+  // injection (SPA navigation). Pre-existing roots stay unmarked; Chromium
+  // scans those via chrome.dom regardless. Unsupported world = no-op.
+  try {
+    await withFrameTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        files: ["main-world-shadow-recorder.js"],
+        world: "MAIN",
+      } as Parameters<typeof chrome.scripting.executeScript>[0]),
+      timeoutMs,
+      "MAIN-world recorder injection"
+    );
+  } catch { /* recorder unsupported here */ }
+
   const frames: TrackedFrame[] = [];
   const seenIds = new Set<number>();
   if (results && results.length > 0) {

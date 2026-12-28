@@ -22,6 +22,7 @@ export type SettingOwnership = "administrator" | "user" | "system";
 export const ADMIN_CONTROLLABLE_FEATURES = [
   "protectionMode",
   "pasteGuardEnabled",
+  "sendGateEnabled",
   "enabledCategories",
   "confidenceThresholds",
   "networkDestinationPolicy",
@@ -73,6 +74,7 @@ export const SETTING_OWNERSHIP_MAP: Record<string, SettingOwnership> = {
   // --- Administrator-controlled settings ---
   protectionMode: "administrator",
   pasteGuardEnabled: "administrator", // synced alias of protectionMode
+  sendGateEnabled: "administrator", // managed users cannot disable Send Gate
   enabled: "administrator",
   enabledCategories: "administrator", // admin mandated categories cannot be disabled
   categories: "administrator",
@@ -252,6 +254,17 @@ export function validateSettingMutation(
         };
       }
       return { allowed: true, effectiveValue: requiredEnabled };
+    }
+
+    if (settingKey === "sendGateEnabled") {
+      if (proposedValue !== true) {
+        return {
+          allowed: false,
+          reason: "Administrator policy locks sendGateEnabled to true.",
+          effectiveValue: true,
+        };
+      }
+      return { allowed: true, effectiveValue: true };
     }
 
     if (settingKey === "enabledCategories" || settingKey === "categories") {
@@ -481,6 +494,7 @@ export function applySettingsWithPolicy(
   if (!policy.valid) {
     result.protectionMode = "always-on";
     result.pasteGuardEnabled = true;
+    result.sendGateEnabled = true;
     result.enabledCategories = [...ALL_CATEGORIES];
     return { settings: result, rejectedKeys };
   }
@@ -502,6 +516,9 @@ export function applySettingsWithPolicy(
 
   // Final invariant check: all locked administrator settings enforced even when requestedUpdates is {}
   if (!policy.userCanDisable) {
+    if (!isFeatureUnlockedForUser("sendGateEnabled", policy)) {
+      result.sendGateEnabled = true;
+    }
     if (!isFeatureUnlockedForUser("protectionMode", policy)) {
       const adminMode = policy.protectionMode;
       if (adminMode === "off") {

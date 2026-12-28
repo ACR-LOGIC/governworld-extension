@@ -15,6 +15,9 @@ import type { RedactionVerification } from "./verify.js";
  */
 
 import type { RedactedDocRef } from "../shared/docStore.js";
+import type { DelegatedStagedCrypto } from "../shared/docSandbox.js";
+
+export type { DelegatedStagedCrypto };
 
 export const OFFSCREEN_CHANNEL = "doc-pipeline";
 
@@ -70,6 +73,13 @@ export interface OffscreenPreviewRequest {
    * `bytes` base64 string is still accepted by the offscreen document.
    */
   documentKey: string;
+  /**
+   * Staged-crypto mode resolved by the service worker and delegated for
+   * this job only. The offscreen document has no chrome.storage, so it
+   * cannot resolve the sandbox state itself (Run14 P0); absent/invalid
+   * delegation fails closed as locked, never plaintext.
+   */
+  stagedCrypto?: DelegatedStagedCrypto;
   name: string;
   mimeType: string;
   enabledCategories: FindingCategory[];
@@ -106,6 +116,13 @@ export interface OffscreenRedactRequest {
   kind: DocKind;
   /** Key of the staged document bytes in the shared document store. */
   documentKey: string;
+  /**
+   * Staged-crypto mode resolved by the service worker and delegated for
+   * this job only. The offscreen document has no chrome.storage, so it
+   * cannot resolve the sandbox state itself (Run14 P0); absent/invalid
+   * delegation fails closed as locked, never plaintext.
+   */
+  stagedCrypto?: DelegatedStagedCrypto;
   name: string;
   mimeType: string;
   boxes: { pageIndex: number; rects: Rect[] }[];
@@ -150,6 +167,13 @@ export interface OffscreenCountRequest {
   kind: DocKind;
   /** Key of the staged document bytes in the shared document store. */
   documentKey: string;
+  /**
+   * Staged-crypto mode resolved by the service worker and delegated for
+   * this job only. The offscreen document has no chrome.storage, so it
+   * cannot resolve the sandbox state itself (Run14 P0); absent/invalid
+   * delegation fails closed as locked, never plaintext.
+   */
+  stagedCrypto?: DelegatedStagedCrypto;
   name: string;
   mimeType: string;
 }

@@ -1037,7 +1037,7 @@ describe("Mockup Layout Iteration (7 settings cards, hero, banner, tool tiles)",
     expect(popupTs).toContain('document.getElementById("tool-tile-page-masking")');
     expect((popupHtml.match(/id="apply-masks-btn"/g) || []).length).toBe(1);
     // The banner renders only for a real scan (see renderState).
-    expect(popupTs).toMatch(/showBanner = state\.scanned && !state\.error && state\.visibleChars > 0/);
+    expect(popupTs).toMatch(/showBanner = state\.scanned && !state\.scanning && !state\.error && state\.visibleChars > 0/);
   });
 
   it("adds the Document Tools card without Apply Masks / Block Sensitive Data rows", () => {

@@ -315,9 +315,9 @@ describe("mask/finding parity: page", () => {
     expect(findings).toHaveLength(3);
     const units = maskUnits(env);
     expect(units).toHaveLength(3);
-    const grouped = units.filter((u) => u.classList.contains("gw-ov-unit"));
+    const grouped = units.filter((u) => u.classList.contains("ov-unit"));
     expect(grouped).toHaveLength(1);
-    expect(grouped[0].querySelectorAll(".gw-ov-sub")).toHaveLength(2);
+    expect(grouped[0].querySelectorAll(".ov-sub")).toHaveLength(2);
     const splitFinding = findings.reduce((a, b) => (a.startOffset <= b.startOffset ? a : b));
     expect(grouped[0].getAttribute("data-finding-id")).toBe(splitFinding.id);
     expect(countSummary(findings)).toMatchObject({ detected: 3, protectedCount: 3, unprotected: 0 });
@@ -330,7 +330,7 @@ describe("mask/finding parity: page", () => {
     expect(maskUnits(env)).toHaveLength(2);
     const host = document.querySelector("[data-gw-scan-overlay]");
     const shadow = host ? env.shadows.get(host) : undefined;
-    expect(shadow?.querySelectorAll(".gw-ov-sub")).toHaveLength(0);
+    expect(shadow?.querySelectorAll(".ov-sub")).toHaveLength(0);
   });
 
   it("attr duplicate of a masked DOM value does not double-count as unprotected", async () => {

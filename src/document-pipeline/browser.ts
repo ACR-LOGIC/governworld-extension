@@ -10,6 +10,11 @@ import {
   type OffscreenResponse,
 } from "./contract.js";
 import { deleteDocBytes, getDocBytes } from "../shared/docStore.js";
+import {
+  delegatedStagedCryptoForOffscreen,
+  DocSandboxLockedError,
+  type DelegatedStagedCrypto,
+} from "../shared/docSandbox.js";
 
 /**
  * Service-worker-facing pipeline that delegates the actual work to a dedicated
@@ -221,6 +226,17 @@ function assertOk(response: OffscreenResponse, _operation: "preview" | "redact" 
   throw new Error(response.userMessage);
 }
 
+/**
+ * Resolve the sandbox mode in this storage-capable context and delegate it
+ * with the job. Locked fails here, before any bytes move: the offscreen
+ * document must never be asked to work around a locked sandbox.
+ */
+async function stagedCryptoForJob(): Promise<DelegatedStagedCrypto> {
+  const delegated = await delegatedStagedCryptoForOffscreen();
+  if (delegated.mode === "locked") throw new DocSandboxLockedError();
+  return delegated;
+}
+
 export class BrowserDocumentPipeline implements DocumentPipeline {
   async cancel(fileKey?: string): Promise<void> {
     for (const [jobId, job] of [...pending]) {
@@ -245,6 +261,7 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
   }
 
   async count(input: CountInput, fileKey?: string): Promise<number> {
+    const stagedCrypto = await stagedCryptoForJob();
     const response = await callOffscreen(
       {
         channel: OFFSCREEN_CHANNEL,
@@ -254,6 +271,7 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         // The service worker stages the file before calling; the key is the
         // same identifier it stored the bytes under.
         documentKey: input.documentKey ?? fileKey ?? "",
+        stagedCrypto,
         name: input.name,
         mimeType: input.mimeType,
       },
@@ -265,6 +283,7 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
   }
 
   async preview(input: DocumentInput): Promise<PreviewResult> {
+    const stagedCrypto = await stagedCryptoForJob();
     const response = await callOffscreen(
       {
         channel: OFFSCREEN_CHANNEL,
@@ -272,6 +291,7 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         jobId: crypto.randomUUID(),
         kind: input.kind,
         documentKey: input.documentKey ?? input.previewKeyPrefix,
+        stagedCrypto,
         name: input.name,
         mimeType: input.mimeType,
         enabledCategories: input.enabledCategories,
@@ -305,6 +325,7 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
     options?: RedactionOptions
   ): Promise<RedactedDocumentResult> {
     const effectiveOptions = options ?? input.options;
+    const stagedCrypto = await stagedCryptoForJob();
     const response = await callOffscreen(
       {
         channel: OFFSCREEN_CHANNEL,
@@ -312,6 +333,7 @@ export class BrowserDocumentPipeline implements DocumentPipeline {
         jobId: crypto.randomUUID(),
         kind: input.kind,
         documentKey: input.documentKey ?? input.previewKeyPrefix,
+        stagedCrypto,
         name: input.name,
         mimeType: input.mimeType,
         boxes,

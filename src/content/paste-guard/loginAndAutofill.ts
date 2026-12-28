@@ -315,7 +315,7 @@ export function showLoginModeIndicator(doc: Document): void {
 
     const style = doc.createElement("style");
     style.textContent = `
-      :host { all: initial; position: fixed; bottom: 14px; right: 14px; z-index: 2147483646; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      :host { all: initial; position: fixed; bottom: 14px; right: 14px; z-index: 2147483646; font-family: system-ui,sans-serif; }
       .gw-login-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 999px; background: #0f172a; color: #e2e8f0; border: 1px solid rgba(56, 189, 248, 0.45); box-shadow: 0 8px 20px rgba(0,0,0,0.35); font-size: 12px; line-height: 1.2; }
       .gw-login-dot { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; flex-shrink: 0; }
       .gw-login-dismiss { background: transparent; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; padding: 0 2px; line-height: 1; }

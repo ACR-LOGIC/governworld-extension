@@ -30,32 +30,32 @@ export function renderAuditSummary(container: HTMLElement, summary: AuditSummary
 
   const heading = document.createElement("h4");
   heading.className = "audit-summary__title";
-  heading.textContent = "Audit summary";
+  heading.textContent = "Audit summary — what happened, in plain terms";
   container.appendChild(heading);
 
   const note = document.createElement("p");
   note.className = "footnote audit-summary__note";
-  note.textContent = "Counts only — no page content, site names, or document identifiers.";
+  note.textContent = "Counts only in this summary — no sensitive values, page content, site names, or document identifiers. The signed export is the full log: it can include site hostnames, document SHA-256 hashes, policy IDs, gateway origin, and compliance reasons, but never the sensitive values themselves, page text, or document contents.";
   container.appendChild(note);
 
   const grid = document.createElement("div");
   grid.className = "diag-grid";
   const items: Array<[string, string]> = [
-    ["Events", String(summary.totalEvents)],
-    ["Findings", String(summary.totalFindings)],
-    ["Pages", String(summary.totalPages)],
-    ["Documents", String(summary.distinctDocuments)],
-    ["Sites", String(summary.distinctHosts)],
-    ["Denied / errors", `${summary.byOutcome.denied} / ${summary.byOutcome.error}`],
+    ["Things recorded", String(summary.totalEvents)],
+    ["Sensitive items found", String(summary.totalFindings)],
+    ["Pages scanned", String(summary.totalPages)],
+    ["Documents checked", String(summary.distinctDocuments)],
+    ["Different sites", String(summary.distinctHosts)],
+    ["Blocked / problems", `${summary.byOutcome.denied} / ${summary.byOutcome.error}`],
     [
-      "Compliance avg / max",
+      "Coverage score (average / highest)",
       summary.compliance.averageScore === null
         ? "—"
         : `${summary.compliance.averageScore} / ${summary.compliance.maxScore}`,
     ],
-    ["Date range", dateRange(summary)],
-    ["Top categories", topEntries(summary.findingsByCategory)],
-    ["Top actions", topEntries(summary.byAction as Record<string, number>)],
+    ["When", dateRange(summary)],
+    ["Most common kinds", topEntries(summary.findingsByCategory)],
+    ["Most common actions", topEntries(summary.byAction as Record<string, number>)],
   ];
   for (const [label, value] of items) {
     const item = document.createElement("div");

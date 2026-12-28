@@ -220,7 +220,7 @@ describe("A7: frame scan completion barrier", () => {
     const startedAt = Date.now();
     const frames = await injectContentScriptAllFrames(7, 120);
     expect(Date.now() - startedAt).toBeLessThan(1_000);
-    expect(executeCalls).toBe(2);
+    expect(executeCalls).toBe(3); // content all-frames (hangs, bounded) + top-frame fallback + MAIN-world recorder (hangs, bounded)
     expect(frames).toEqual([{ frameId: 0, documentId: "doc-top", isTopFrame: true }]);
   });
 

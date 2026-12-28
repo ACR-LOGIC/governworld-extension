@@ -514,6 +514,7 @@ describe("M3 Fail-Closed Security Hardening", () => {
         ...DEFAULT_SETTINGS,
         protectionMode: "off" as const,
         pasteGuardEnabled: false,
+        sendGateEnabled: false,
         enabledCategories: ["email" as const],
         confidenceThresholds: { ...DEFAULT_SETTINGS.confidenceThresholds, ssn: 0.9 },
         defaultRedactionStyle: "whiteout" as const,
@@ -527,6 +528,7 @@ describe("M3 Fail-Closed Security Hardening", () => {
       const enforced = applySettingsWithPolicy(weakUser, {}, lockedPolicy);
       expect(enforced.settings.protectionMode).toBe("always-on");
       expect(enforced.settings.pasteGuardEnabled).toBe(true);
+      expect(enforced.settings.sendGateEnabled).toBe(true);
       expect(enforced.settings.enabledCategories).toContain("ssn");
       expect(enforced.settings.confidenceThresholds.ssn).toBe(0.3);
       expect(enforced.settings.defaultRedactionStyle).toBe("stamp");
@@ -542,6 +544,7 @@ describe("M3 Fail-Closed Security Hardening", () => {
       expect(validateSettingMutation("defaultStampText", "[HACK]", DEFAULT_SETTINGS, lockedPolicy).allowed).toBe(false);
       expect(validateSettingMutation("autoMaskSingleNames", false, DEFAULT_SETTINGS, lockedPolicy).allowed).toBe(false);
       expect(validateSettingMutation("pasteGuardEnabled", false, DEFAULT_SETTINGS, lockedPolicy).allowed).toBe(false);
+      expect(validateSettingMutation("sendGateEnabled", false, DEFAULT_SETTINGS, lockedPolicy).allowed).toBe(false);
       expect(validateSettingMutation("networkDestinationPolicy", "managed_intranet", DEFAULT_SETTINGS, lockedPolicy).allowed).toBe(false);
       expect(validateSettingMutation("networkAllowlist", ["https://evil.test"], DEFAULT_SETTINGS, lockedPolicy).allowed).toBe(false);
       expect(validateSettingMutation("customRules", [], DEFAULT_SETTINGS, lockedPolicy).allowed).toBe(false);

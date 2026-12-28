@@ -279,6 +279,8 @@ export interface Settings {
    * so stored preferences from older versions keep working.
    */
   protectionMode: ProtectionMode;
+  /** Send Gate: scan full field on Enter/send/submit regardless of how text arrived. ON default, independent of Paste Shield. */
+  sendGateEnabled: boolean;
   /** Max visible characters scanned per page before a graceful stop. */
   maxVisibleChars: number;
   /** Per-node character cap. */
@@ -400,6 +402,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maskPlaceholders: false,
   pasteGuardEnabled: true,
   protectionMode: "this-tab",
+  sendGateEnabled: true,
   contextMenusEnabled: true,
   maxVisibleChars: 250_000,
   maxNodeChars: 10_000,
@@ -478,6 +481,7 @@ export function normalizeSettings(raw: unknown): Settings {
       ? "off"
       : base.protectionMode;
   const pasteGuardEnabled = protectionMode !== "off";
+  const sendGateEnabled = raw.sendGateEnabled !== false;
   const contextMenusEnabled = typeof raw.contextMenusEnabled === "boolean" ? raw.contextMenusEnabled : base.contextMenusEnabled;
   const maxVisibleChars =
     typeof raw.maxVisibleChars === "number" && Number.isFinite(raw.maxVisibleChars) && raw.maxVisibleChars >= 100
@@ -568,6 +572,7 @@ export function normalizeSettings(raw: unknown): Settings {
     maskPlaceholders,
     pasteGuardEnabled,
     protectionMode,
+    sendGateEnabled,
     contextMenusEnabled,
     maxVisibleChars,
     maxNodeChars,

@@ -10,8 +10,10 @@ import type { ManualRedactLabels, Rect } from "../shared/types.js";
  * controller for the lifetime of the current document. Nothing here is
  * written to storage, sent to the service worker, recorded in the audit
  * log, or visible to an administrator. Reload, navigation, or closing the
- * tab destroys the document and every cover with it. Covers are labelled
- * as manual covers, never as scan findings, and never enter finding counts.
+ * tab destroys the document and every cover with it. Covers carry no
+ * default label: empty user text paints solid black with nothing on top,
+ * and only text the user typed in the toolbar is shown. Covers are never
+ * scan findings and never enter finding counts.
  *
  * Positioning: each cover is stored in document coordinates and, when the
  * content under it can be identified, anchored to that element with a
@@ -24,6 +26,8 @@ export const MANUAL_COVER_ATTR = "data-gw-manual-redact";
 const MAX_MANUAL_COVERS = 200;
 const MIN_COVER_SIZE = 8;
 
+export type CoverTextAlign = "center" | "side";
+
 export interface ManualCover {
   id: string;
   /** Document-coordinate rectangle captured when the cover was drawn. */
@@ -33,6 +37,10 @@ export interface ManualCover {
   /** Offset of the cover's top-left from the anchor's top-left. */
   anchorDx: number;
   anchorDy: number;
+  /** Optional user text; empty = solid black, no label. */
+  text: string;
+  fontSize: number;
+  textAlign: CoverTextAlign;
 }
 
 export interface ManualRedactionController {
@@ -65,7 +73,23 @@ export function createManualRedaction(
   let preview: HTMLElement | null = null;
   let statusEl: HTMLElement | null = null;
   let dragStart: { x: number; y: number } | null = null;
+  // Toolbar text settings, applied live to every draft cover and to new
+  // covers. Re-derived from the applied covers on each start(), so
+  // cancelling also discards text edits.
+  let coverText = "";
+  let fontSize = 14;
+  let textAlign: CoverTextAlign = "center";
 
+  const mk = <K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    cls = "",
+    text = ""
+  ): HTMLElementTagNameMap[K] => {
+    const el = root.createElement(tag);
+    if (cls) el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  };
   const scrollX = () => view?.scrollX ?? 0;
   const scrollY = () => view?.scrollY ?? 0;
 
@@ -123,7 +147,17 @@ export function createManualRedaction(
       anchor,
       anchorDx,
       anchorDy,
+      text: coverText.trim(),
+      fontSize,
+      textAlign,
     };
+  }
+
+  function syncDraftText(): void {
+    draft?.forEach((cover) =>
+      Object.assign(cover, { text: coverText.trim(), fontSize, textAlign })
+    );
+    renderDraft();
   }
 
   function renderDraft(): void {
@@ -131,24 +165,24 @@ export function createManualRedaction(
     layer.replaceChildren();
     draft.forEach((cover, index) => {
       const r = clientRectOf(cover);
-      const el = root.createElement("div");
-      el.className = "gw-mr-cover";
-      el.setAttribute("data-cover-id", cover.id);
-      el.style.left = `${r.x}px`;
-      el.style.top = `${r.y}px`;
-      el.style.width = `${r.width}px`;
-      el.style.height = `${r.height}px`;
-      const tag = root.createElement("span");
-      tag.className = "gw-mr-tag";
-      tag.textContent = labels?.coverLabel ?? "Manual cover";
-      el.appendChild(tag);
-      const remove = root.createElement("button");
+      const el = mk("div", "mr-cover");
+      Object.assign(el.style, {
+        left: `${r.x}px`,
+        top: `${r.y}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
+      });
+      if (cover.text) {
+        el.setAttribute("data-align", cover.textAlign);
+        const tag = mk("span", "", cover.text);
+        tag.style.fontSize = `${cover.fontSize}px`;
+        el.appendChild(tag);
+      }
+      const remove = mk("button", "mr-remove", "×");
       remove.type = "button";
-      remove.className = "gw-mr-remove";
-      remove.textContent = "×";
       remove.setAttribute(
         "aria-label",
-        `${labels?.removeCover ?? "Remove manual cover"} ${index + 1}`
+        `${labels?.removeCover} ${index + 1}`
       );
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -158,17 +192,16 @@ export function createManualRedaction(
       layer?.appendChild(el);
     });
     if (preview) layer.appendChild(preview);
-    if (statusEl && labels) {
+    if (statusEl) {
       statusEl.textContent = labels.coverCount.replace("{count}", String(draft.length));
     }
   }
 
   function onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || !draft) return;
-    if ((event.target as Element | null)?.closest?.(".gw-mr-remove")) return;
+    if ((event.target as Element | null)?.closest?.(".mr-remove")) return;
     dragStart = { x: event.clientX, y: event.clientY };
-    preview = root.createElement("div");
-    preview.className = "gw-mr-preview";
+    preview = mk("div", "mr-preview");
     layer?.appendChild(preview);
     try {
       layer?.setPointerCapture(event.pointerId);
@@ -182,10 +215,12 @@ export function createManualRedaction(
     if (!dragStart || !preview) return;
     const x = Math.min(dragStart.x, event.clientX);
     const y = Math.min(dragStart.y, event.clientY);
-    preview.style.left = `${x}px`;
-    preview.style.top = `${y}px`;
-    preview.style.width = `${Math.abs(event.clientX - dragStart.x)}px`;
-    preview.style.height = `${Math.abs(event.clientY - dragStart.y)}px`;
+    Object.assign(preview.style, {
+      left: `${x}px`,
+      top: `${y}px`,
+      width: `${Math.abs(event.clientX - dragStart.x)}px`,
+      height: `${Math.abs(event.clientY - dragStart.y)}px`,
+    });
   }
 
   function onPointerUp(event: PointerEvent): void {
@@ -217,11 +252,7 @@ export function createManualRedaction(
   }
 
   function closeEditor(): void {
-    draft = null;
-    dragStart = null;
-    preview = null;
-    layer = null;
-    statusEl = null;
+    draft = dragStart = preview = layer = statusEl = null;
     host?.remove();
     host = null;
     root.removeEventListener("keydown", onKeyDown, true);
@@ -295,89 +326,147 @@ export function createManualRedaction(
     if (had) onChange();
   }
 
-  function onPageHide(): void {
-    // Reload / navigation / close: the document is going away and covers
-    // must not outlive it. They exist only in this closure, so dropping
-    // the references is the whole cleanup — nothing was ever stored.
+  // Reload / navigation / close: covers must not outlive the document.
+  // They exist only in this closure, so dropping the references is the
+  // whole cleanup — nothing was ever stored.
+  function dropCovers(): void {
     covers = [];
     if (draft) closeEditor();
   }
 
-  view?.addEventListener("pagehide", onPageHide);
+  view?.addEventListener("pagehide", dropCovers);
 
   return {
     start(nextLabels: ManualRedactLabels): void {
       labels = nextLabels;
       if (draft) return; // already editing; keep the in-progress draft
+      ({ text: coverText, fontSize, textAlign } = covers[0] ?? {
+        text: "",
+        fontSize: 14,
+        textAlign: "center" as const,
+      });
       draft = covers.map((cover) => ({ ...cover }));
 
-      host = root.createElement("div");
+      host = mk("div");
       host.setAttribute(MANUAL_COVER_ATTR, "");
-      Object.assign(host.style, {
-        position: "fixed",
-        inset: "0",
-        zIndex: "2147483647",
-      } as Partial<CSSStyleDeclaration>);
       // Open shadow root: the page can already remove the host element, so
       // a closed root would add no protection — and open keeps the editor
       // inspectable and testable.
       const shadow = host.attachShadow({ mode: "open" });
-      const style = root.createElement("style");
+      const style = mk("style");
       style.textContent = `
-        :host { all: initial; }
-        .gw-mr-layer { position: fixed; inset: 0; cursor: crosshair; touch-action: none; user-select: none; background: rgba(15, 23, 42, 0.18); }
-        .gw-mr-cover { position: absolute; box-sizing: border-box; background: #1a1a1a; border: 2px dashed #f59e0b; pointer-events: none; }
-        .gw-mr-tag { position: absolute; left: 4px; bottom: 4px; color: #fff; font: 600 10px system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
-        .gw-mr-remove { position: absolute; top: -12px; right: -12px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: #b91c1c; color: #fff; font-size: 15px; line-height: 1; cursor: pointer; pointer-events: auto; }
-        .gw-mr-preview { position: absolute; box-sizing: border-box; background: rgba(26,26,26,.75); border: 2px dashed #f59e0b; pointer-events: none; }
-        .gw-mr-toolbar { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: min(92vw, 760px); padding: 10px 14px; background: #111827; color: #f9fafb; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.45); font: 14px system-ui, sans-serif; }
-        .gw-mr-toolbar strong { font-size: 15px; }
-        .gw-mr-toolbar .gw-mr-hint { flex-basis: 100%; font-size: 12.5px; color: #d1d5db; }
-        .gw-mr-toolbar button { padding: 7px 14px; border-radius: 8px; border: 1px solid #4b5563; background: #1f2937; color: #f9fafb; font: inherit; cursor: pointer; }
-        .gw-mr-toolbar button.gw-mr-apply { background: #166534; border-color: #166534; font-weight: 700; }
-        .gw-mr-toolbar button:hover { filter: brightness(1.2); }
-        .gw-mr-toolbar button:focus-visible, .gw-mr-remove:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
-        .gw-mr-status { font-size: 12.5px; color: #d1d5db; }
+        :host { all: initial; position: fixed; inset: 0; z-index: 2147483647; font: 14px system-ui, sans-serif; }
+        .mr-layer { position: fixed; inset: 0; cursor: crosshair; touch-action: none; user-select: none; background: rgba(15, 23, 42, 0.18); }
+        .mr-cover, .mr-preview { position: absolute; box-sizing: border-box; border: 2px dashed #f59e0b; }
+        .mr-cover { display: flex; align-items: center; justify-content: center; overflow: hidden; background: #1a1a1a; color: #fff; font-weight: 600; line-height: 1.15; text-align: center; }
+        .mr-cover[data-align="side"] { justify-content: flex-start; text-align: left; }
+        .mr-cover span { padding: 2px 6px; overflow-wrap: anywhere; }
+        .mr-remove { position: absolute; top: -12px; right: -12px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: #b91c1c; color: #fff; cursor: pointer; }
+        .mr-preview { background: rgba(26,26,26,.75); }
+        .mr-toolbar { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: min(92vw, 760px); padding: 10px 14px; background: #111827; color: #d1d5db; border-radius: 12px; box-shadow: 0 8px 30px #000a; }
+        .mr-toolbar strong { color: #fff; }
+        .mr-hint, .mr-text-controls { flex-basis: 100%; }
+        .mr-hint, .mr-toolbar label { font-size: 12.5px; }
+        .mr-toolbar :is(button, input, select) { padding: 7px 10px; border-radius: 8px; border: 1px solid #4b5563; background: #1f2937; color: #fff; font: inherit; }
+        .mr-toolbar button { padding: 7px 14px; cursor: pointer; }
+        .mr-toolbar label, .mr-text-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+        .mr-toolbar input { width: 150px; }
+        .mr-toolbar button.mr-apply { background: #166534; border-color: #166534; font-weight: 700; }
+        .mr-toolbar button:hover { filter: brightness(1.2); }
+        .mr-toolbar :focus-visible, .mr-remove:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
       `;
       shadow.appendChild(style);
 
-      layer = root.createElement("div");
-      layer.className = "gw-mr-layer";
+      layer = mk("div", "mr-layer");
       layer.addEventListener("pointerdown", onPointerDown);
       layer.addEventListener("pointermove", onPointerMove);
       layer.addEventListener("pointerup", onPointerUp);
       layer.addEventListener("pointercancel", onPointerUp);
       shadow.appendChild(layer);
 
-      const toolbar = root.createElement("div");
-      toolbar.className = "gw-mr-toolbar";
+      const toolbar = mk("div", "mr-toolbar");
       toolbar.setAttribute("role", "toolbar");
       toolbar.setAttribute("aria-label", labels.title);
-      const title = root.createElement("strong");
-      title.textContent = labels.title;
-      const hint = root.createElement("span");
-      hint.className = "gw-mr-hint";
-      hint.textContent = labels.instructions;
-      statusEl = root.createElement("span");
-      statusEl.className = "gw-mr-status";
-      statusEl.setAttribute("role", "status");
+      const title = mk("strong", "", labels.title);
+      const hint = mk("span", "mr-hint", labels.instructions);
+      statusEl = mk("span");
       statusEl.setAttribute("aria-live", "polite");
+      const btn = (text: string, fn: () => void, cls = "") => {
+        const b = mk("button", cls, text);
+        b.type = "button";
+        b.addEventListener("click", fn);
+        return b;
+      };
+      const selectionBtn = btn(labels.coverSelection, () => coverSelection());
+      const applyBtn = btn(labels.apply, () => applyDraft(), "mr-apply");
+      const cancelBtn = btn(labels.cancel, () => cancelDraft());
 
-      const selectionBtn = root.createElement("button");
-      selectionBtn.type = "button";
-      selectionBtn.textContent = labels.coverSelection;
-      selectionBtn.addEventListener("click", () => coverSelection());
-      const applyBtn = root.createElement("button");
-      applyBtn.type = "button";
-      applyBtn.className = "gw-mr-apply";
-      applyBtn.textContent = labels.apply;
-      applyBtn.addEventListener("click", () => applyDraft());
-      const cancelBtn = root.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.textContent = labels.cancel;
-      cancelBtn.addEventListener("click", () => cancelDraft());
+      // Optional user text for the covers: empty = solid black, no label.
+      const textControls = mk("div", "mr-text-controls");
+      const field = (labelText: string, control: HTMLElement): HTMLElement => {
+        const label = mk("label");
+        label.append(labelText, control);
+        return label;
+      };
+      const sel = (
+        label: string,
+        opts: readonly (readonly [string, string])[],
+        value: string,
+        fn: (value: string) => void
+      ) => {
+        const select = mk("select");
+        select.setAttribute("aria-label", label);
+        for (const [v, text] of opts) {
+          const option = mk("option", "", text);
+          option.value = v;
+          select.appendChild(option);
+        }
+        select.value = value;
+        select.addEventListener("change", () => fn(select.value));
+        return select;
+      };
+      const textInput = mk("input");
+      textInput.type = "text";
+      textInput.maxLength = 80;
+      textInput.value = coverText;
+      textInput.placeholder = labels.textPlaceholder;
+      textInput.setAttribute("aria-label", labels.addText);
+      textInput.addEventListener("input", () => {
+        coverText = textInput.value;
+        syncDraftText();
+      });
+      textControls.append(
+        field(labels.addText, textInput),
+        field(
+          labels.fontSize,
+          sel(
+            labels.fontSize,
+            [10, 12, 14, 16, 20, 24, 32].map((n) => [String(n), `${n}px`] as const),
+            String(fontSize),
+            (value) => {
+              fontSize = Number(value) || 14;
+              syncDraftText();
+            }
+          )
+        ),
+        field(
+          labels.alignment,
+          sel(
+            labels.alignment,
+            [
+              ["center", labels.alignCenter],
+              ["side", labels.alignSide],
+            ] as const,
+            textAlign,
+            (value) => {
+              textAlign = value === "side" ? "side" : "center";
+              syncDraftText();
+            }
+          )
+        )
+      );
 
-      toolbar.append(title, selectionBtn, applyBtn, cancelBtn, statusEl, hint);
+      toolbar.append(title, selectionBtn, applyBtn, cancelBtn, statusEl, textControls, hint);
       shadow.appendChild(toolbar);
 
       root.body?.appendChild(host);
@@ -394,8 +483,10 @@ export function createManualRedaction(
         const r = clientRectOf(cover);
         return {
           kind: "mask" as const,
-          label: labels?.coverLabel ?? "Manual cover",
-          placeholder: "[MANUAL]",
+          label: cover.text,
+          ...(cover.text
+            ? { text: cover.text, fontSize: cover.fontSize, textAlign: cover.textAlign }
+            : {}),
           x: r.x,
           y: r.y,
           width: r.width,
@@ -410,9 +501,8 @@ export function createManualRedaction(
     cancelDraft,
     clear,
     destroy(): void {
-      covers = [];
-      if (draft) closeEditor();
-      view?.removeEventListener("pagehide", onPageHide);
+      dropCovers();
+      view?.removeEventListener("pagehide", dropCovers);
     },
   };
 }

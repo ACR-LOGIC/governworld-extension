@@ -14,6 +14,10 @@ import {
 } from "../document-pipeline/impl.js";
 import { resetOcr } from "../document-pipeline/ocr.js";
 import { getDocBytes, putDocBytes } from "../shared/docStore.js";
+import {
+  isDocSandboxLockedError,
+  withDelegatedStagedCrypto,
+} from "../shared/docSandbox.js";
 import { sanitizeErrorForLog } from "../shared/errorSanitizer.js";
 
 async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
@@ -88,6 +92,7 @@ chrome.runtime.onMessage?.addListener((msg: unknown, _sender, sendResponse) => {
     blobUrl?: string;
     fileKey?: string;
     findingId?: string;
+    stagedCrypto?: unknown;
   };
   if (
     req.type === "OFFSCREEN_FINDING_VALUE" &&
@@ -104,7 +109,11 @@ chrome.runtime.onMessage?.addListener((msg: unknown, _sender, sendResponse) => {
   if (req.type === "OFFSCREEN_CREATE_BLOB_URL" && typeof req.redactedKey === "string") {
     void (async () => {
       try {
-        const bytes = await getDocBytes(req.redactedKey!);
+        // No chrome.storage here: the sender delegates the sandbox mode.
+        // Absent delegation fails closed inside withDelegatedStagedCrypto.
+        const bytes = await withDelegatedStagedCrypto(req.stagedCrypto, () =>
+          getDocBytes(req.redactedKey!),
+        );
         if (!bytes || bytes.byteLength === 0) {
           sendResponse({ ok: false, error: "Redacted copy missing from IndexedDB." });
           return;
@@ -223,6 +232,12 @@ async function withJobTimeout<T>(controller: AbortController, work: Promise<T>):
 function toError(error: unknown): { code: string; userMessage: string } {
   if (error instanceof DocumentCancelledError || (error instanceof Error && error.name === "DocumentCancelledError")) {
     return { code: "DOC_CANCELLED", userMessage: "Document processing cancelled." };
+  }
+  if (isDocSandboxLockedError(error)) {
+    return {
+      code: "DOC_SANDBOX_LOCKED",
+      userMessage: "The document sandbox is locked. Unlock it with your passcode to continue.",
+    };
   }
   const message = error instanceof Error ? error.message : String(error);
   const lower = message.toLowerCase();
@@ -382,7 +397,24 @@ port.onMessage.addListener((raw: unknown) => {
       return;
     }
     try {
-      await withJobTimeout(controller, executeJob());
+      // Delegated sandbox mode for the whole job: reads, preview/page
+      // writes, redacted output. Cleared when the job ends.
+      // withDelegatedStagedCrypto serializes against blob-URL requests,
+      // which arrive outside this job slot.
+      await withDelegatedStagedCrypto(raw.stagedCrypto, async () => {
+        const job = executeJob();
+        try {
+          await withJobTimeout(controller, job);
+        } catch (error) {
+          // Timeout/cancel rejects the race while executeJob may still be
+          // running and staging bytes. Delegation (and the job slot) must
+          // stay in force until the job actually settles; clearing early
+          // let late writes fall back to no-mode plaintext staging and
+          // raced the next delegation. The timeout error still wins.
+          await job.catch(() => undefined);
+          throw error;
+        }
+      });
     } catch (error) {
       const e = toError(error);
       if (e.code !== "DOC_CANCELLED") {

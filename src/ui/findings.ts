@@ -47,7 +47,7 @@ export function createMismatchBadge(declaredLabel: string, detectedLabel?: strin
 }
 
 export function mismatchNoteText(declaredLabel: string, detectedLabel?: string | null): string {
-  return `This field is for ${declaredLabel}, but the value ${detectedLabel ? `looks like ${detectedLabel}` : "does not fit that"}. It is selected by default so it stays covered; deselect it to uncover.`;
+  return `Yellow means review this first: this field is for ${declaredLabel}, but the value ${detectedLabel ? `looks like ${detectedLabel}` : "does not fit that"}. It is selected by default so it stays covered under ${declaredLabel}. Press and hold the eye to check the value, keep it selected to keep it covered, or deselect it to uncover.`;
 }
 
 /** Circled-i with hover/focus/click explanation. Note is a sibling, never stored raw value. */

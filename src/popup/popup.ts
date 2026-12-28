@@ -2094,7 +2094,10 @@ export function renderState(state: PopupState): void {
   const bannerText = document.getElementById("scan-result-banner-text") as HTMLElement | null;
   if (banner && bannerText) {
     const summary = countSummary(state.findings, state.totalFindings, state.findingsTruncated);
-    const showBanner = state.scanned && !state.error && state.visibleChars > 0;
+    // Run14: mid-scan state can still carry scanned=true from the partial
+    // result; the banner title is "Scan Complete", so it must not show
+    // until scanning actually finishes.
+    const showBanner = state.scanned && !state.scanning && !state.error && state.visibleChars > 0;
     banner.hidden = !showBanner;
     if (showBanner) {
       banner.dataset.tone = summary.detected > 0 ? "findings" : "clean";
@@ -2181,11 +2184,17 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   }
 
   const stateToUse = currentState ?? lastState;
-  if (events.length === 0 && stateToUse?.scanned) {
+  if (stateToUse?.scanned) {
+    // Run14 tile count: with a current scan on screen, the Findings/
+    // Protected tiles must agree with the compact bar and the painted
+    // masks. Cumulative audit totals double-count every re-apply (each
+    // checkbox toggle writes a masks_applied event for the whole applied
+    // set), which showed tile 16 beside compact/masks 5. Same summary,
+    // same numbers, every surface. Pages keeps its cumulative meaning.
     const summary = countSummary(stateToUse.findings, stateToUse.totalFindings, stateToUse.findingsTruncated);
     totalFindings = summary.detected;
     totalProtected = summary.protectedCount;
-    totalPages = 1;
+    if (events.length === 0) totalPages = 1;
   }
 
   if (findingsCountEl) findingsCountEl.textContent = String(totalFindings);
@@ -2199,8 +2208,9 @@ async function refreshReviewTelemetry(currentState?: PopupState | null): Promise
   // over the same findings/mask state every other surface uses. It used to
   // show the cumulative audit totals above, and auto-masks painted on scan
   // wrote no masks_applied event — "0 items protected · 7 detected" beside
-  // six hidden findings (Dec 11 blocker). The cumulative Recent Protection
-  // tiles keep their audit-log semantics; this bar never mixes the two.
+  // six hidden findings (Dec 11 blocker). The Recent Protection tiles use
+  // this same summary while a scan is on screen (Run14); cumulative audit
+  // totals only fill them when there is no current scan.
   const compactStatsEl = document.getElementById("protection-compact-stats");
   if (compactStatsEl) {
     const summary = stateToUse?.scanned
@@ -3952,6 +3962,11 @@ export async function refreshProtectionStatus(): Promise<ProtectionStatusSnapsho
   }
 
   setModeToggle(
+    document.getElementById("send-gate-toggle") as HTMLInputElement | null,
+    effective.locked ? true : (await loadSettings()).sendGateEnabled !== false,
+    effective.locked
+  );
+  setModeToggle(
     document.getElementById("paste-guard-toggle") as HTMLInputElement | null,
     effective.mode !== "off",
     effective.locked
@@ -4420,9 +4435,14 @@ export async function initPopup(): Promise<void> {
         cancel: t(lang, "manual_redact_cancel"),
         coverSelection: t(lang, "manual_redact_cover_selection"),
         removeCover: t(lang, "manual_redact_remove_cover"),
-        coverLabel: t(lang, "manual_redact_cover_label"),
         coverCount: t(lang, "manual_redact_cover_count"),
         noSelection: t(lang, "manual_redact_no_selection"),
+        addText: t(lang, "manual_redact_add_text"),
+        textPlaceholder: t(lang, "manual_redact_text_placeholder"),
+        fontSize: t(lang, "manual_redact_font_size"),
+        alignment: t(lang, "manual_redact_alignment"),
+        alignCenter: t(lang, "manual_redact_align_center"),
+        alignSide: t(lang, "manual_redact_align_side"),
       },
     });
     // The editor lives on the page; get the ephemeral popup out of the
@@ -5147,6 +5167,22 @@ export async function initPopup(): Promise<void> {
     });
   }
 
+  const sendGateToggle = document.getElementById("send-gate-toggle") as HTMLInputElement | null;
+  if (sendGateToggle) {
+    sendGateToggle.checked = settings.sendGateEnabled !== false;
+    sendGateToggle.setAttribute("aria-checked", String(sendGateToggle.checked));
+    sendGateToggle.addEventListener("change", async () => {
+      const policy = await loadEnterprisePolicy();
+      if (policy.managed && !policy.userCanDisable && !sendGateToggle.checked) {
+        sendGateToggle.checked = true;
+        sendGateToggle.setAttribute("aria-checked", "true");
+        return;
+      }
+      const current = await loadSettings();
+      await saveSettings({ ...current, sendGateEnabled: sendGateToggle.checked });
+      sendGateToggle.setAttribute("aria-checked", String(sendGateToggle.checked));
+    });
+  }
   const pasteGuardToggle = document.getElementById("paste-guard-toggle") as HTMLInputElement | null;
   const alwaysOnToggle = document.getElementById("always-on-toggle") as HTMLInputElement | null;
   const grantAccessBtn = document.getElementById("grant-access-btn") as HTMLButtonElement | null;

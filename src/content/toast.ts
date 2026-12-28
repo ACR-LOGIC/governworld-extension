@@ -47,7 +47,7 @@ const TOAST_STYLES = `
     right: 20px;
     z-index: 2147483647;
     pointer-events: none;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: system-ui,sans-serif;
   }
 
   .gw-toast-container {

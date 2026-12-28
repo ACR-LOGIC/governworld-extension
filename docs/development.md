@@ -75,3 +75,23 @@ The codebase includes an extensive automated test suite covering all detection a
 ---
 
 Last verified on: December 14, 2026
+# content.js size headroom budget
+
+The content script ships to every guarded page, so its size is a hard gate:
+**`dist/content.js` must stay at or under 370,000 bytes.**
+
+- Baseline at the Dec 26 combined tree: **366,339 bytes** (3,661 bytes of
+  headroom). Re-measure after every change; never quote this number from
+  memory.
+- Correctness first: if a fix needs the bytes, land it, report the size
+  honestly even if temporarily over gate, and recover size in a separate
+  pass. Never trade detection recall for size.
+- Descriptive/UX copy belongs in the popup/sidepanel shell and UI modules,
+  not in the content script, so wording improvements should cost
+  `content.js` zero bytes. Check the delta in every patch summary.
+- Known recovery levers already used: esbuild `charset: "utf8"` output
+  encoding and build-time inline-CSS minification. New levers need tests
+  (minifier transforms must fail closed, never silently corrupt).
+- Any patch that grows `content.js` states old size, new size, and delta;
+  growth over ~1,000 bytes needs an explicit justification in the patch
+  summary before it is accepted.

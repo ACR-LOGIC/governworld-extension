@@ -29,6 +29,7 @@ const common = {
 const entries = [
   { entry: "src/service-worker/index.ts", out: "service-worker.js", format: "esm" },
   { entry: "src/content/content.ts", out: "content.js", format: "iife" },
+  { entry: "src/content/mainWorldShadowRecorder.ts", out: "main-world-shadow-recorder.js", format: "iife" },
   { entry: "src/offscreen/offscreen.ts", out: "offscreen.js", format: "esm" },
   // Print/PDF view. Its own entry so the print path never pulls the popup's
   // controller into the page, and so the page has no scan logic at all.

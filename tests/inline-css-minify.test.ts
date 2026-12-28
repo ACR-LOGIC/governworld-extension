@@ -48,6 +48,17 @@ describe("inline css minify", () => {
     expect(() => minifyInlineCss(src, "fixture.ts")).toThrow(/'\/' in interpolation/);
   });
 
+  it("minifies style.textContent and <style> blocks too", () => {
+    const src = [
+      "style.textContent = `\n  .c { color: #ffffff; }\n`;",
+      "host.innerHTML = `<style>\n  .d { margin: 0px; }\n</style><div></div>`;",
+    ].join("\n");
+    const { contents, count } = minifyInlineCss(src, "fixture.ts");
+    expect(count).toBe(2);
+    expect(contents).toContain(".c{color:#fff}");
+    expect(contents).toContain("<style>.d{margin:0}</style>");
+  });
+
   it.each(["build.mjs", "scripts/build-firefox.mjs", "scripts/build-safari.mjs"])(
     "%s wires the plugin",
     (file) => {

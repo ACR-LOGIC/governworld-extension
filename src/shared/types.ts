@@ -350,9 +350,15 @@ export interface ManualRedactLabels {
   cancel: string;
   coverSelection: string;
   removeCover: string;
-  coverLabel: string;
   coverCount: string;
   noSelection: string;
+  /** Optional user text shown on custom covers; empty means solid black, no label. */
+  addText: string;
+  textPlaceholder: string;
+  fontSize: string;
+  alignment: string;
+  alignCenter: string;
+  alignSide: string;
 }
 
 export type PopupMessage =

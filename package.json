@@ -1,6 +1,6 @@
 {
   "name": "governworld-chrome-extension",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "GovernWorld Data Authority: local-first data governance in the browser — PII/PHI detection, page visual masking, and flattened document redaction by Andres Chavez Ramirez (ACR LOGIC).",
   "license": "SEE LICENSE IN LICENSE",
   "author": "Andres Chavez Ramirez",

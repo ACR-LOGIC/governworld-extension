@@ -159,7 +159,7 @@ export function copyPatchedTesseractWorker(srcPath, destPath) {
 export function minifyInlineCss(source, file = "<inline>") {
   let count = 0;
   const out = source.replace(
-    /((?:\b\w*_STYLES\b|\bstyleEl\.textContent)\s*=\s*)`([^`]*)`/g,
+    /((?:\b\w*_STYLES\b|\b\w*[Ss]tyle\w*\.textContent)\s*=\s*)`([^`]*)`/g,
     (whole, prefix, css) => {
       if (!css.includes("{")) return whole;
       // Interpolations are swapped for inert placeholders, minified, then
@@ -200,7 +200,16 @@ export function minifyInlineCss(source, file = "<inline>") {
       return `${prefix}\`${min}\``;
     },
   );
-  return { contents: out, count };
+  // <style>...</style> inside innerHTML templates (family guard overlay,
+  // certificate HTML): same whitespace-only minify, interpolations refused
+  // here (none exist; fail closed rather than guess).
+  const withStyleBlocks = out.replace(/<style>([\s\S]*?)<\/style>/g, (whole, css) => {
+    if (!css.includes("{")) return whole;
+    if (css.includes("${")) throw new Error(`Refusing to minify interpolated <style> block in ${file}`);
+    count += 1;
+    return `<style>${transformSync(css, { loader: "css", minify: true }).code.trim()}</style>`;
+  });
+  return { contents: withStyleBlocks, count };
 }
 
 export function minifyInlineCssPlugin() {
@@ -209,7 +218,7 @@ export function minifyInlineCssPlugin() {
     setup(build) {
       build.onLoad({ filter: /src[\\/].*\.ts$/ }, (args) => {
         const src = readFileSync(args.path, "utf8");
-        if (!/_STYLES\s*=|styleEl\.textContent\s*=/.test(src)) return null;
+        if (!/_STYLES\s*=|\w*[Ss]tyle\w*\.textContent\s*=|<style>/.test(src)) return null;
         const { contents, count } = minifyInlineCss(src, args.path);
         if (count === 0) return null;
         return { contents, loader: "ts" };

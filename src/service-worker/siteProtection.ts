@@ -3,6 +3,7 @@ import { loadSettings } from "../shared/settings.js";
 import { loadEnterprisePolicy, resolveEffectiveProtection } from "../shared/enterprisePolicy.js";
 import {
   ALWAYS_ON_ORIGINS,
+  ALWAYS_ON_MAIN_SCRIPT_ID,
   ALWAYS_ON_SCRIPT_ID,
   queryAlwaysOnCapability,
   shouldRegisterAlwaysOn,
@@ -59,19 +60,23 @@ function scripting(): ScriptingWithRegistration | null {
   return null;
 }
 
-async function isRegistered(): Promise<boolean> {
+async function registeredIds(): Promise<Set<string>> {
   const s = scripting();
   if (!s || typeof (s as { getRegisteredContentScripts?: unknown }).getRegisteredContentScripts !== "function") {
-    return false;
+    return new Set();
   }
   try {
     const scripts = await (s as unknown as {
       getRegisteredContentScripts: (f: Record<string, unknown>) => Promise<Array<{ id: string }>>;
-    }).getRegisteredContentScripts({ ids: [ALWAYS_ON_SCRIPT_ID] });
-    return scripts.some((entry) => entry.id === ALWAYS_ON_SCRIPT_ID);
+    }).getRegisteredContentScripts({ ids: [ALWAYS_ON_SCRIPT_ID, ALWAYS_ON_MAIN_SCRIPT_ID] });
+    return new Set(scripts.map((entry) => entry.id));
   } catch {
-    return false;
+    return new Set();
   }
+}
+
+async function isRegistered(): Promise<boolean> {
+  return (await registeredIds()).has(ALWAYS_ON_SCRIPT_ID);
 }
 
 /** True when Checkout Guard or Parental Control enforcement is enabled. */
@@ -115,26 +120,51 @@ export async function syncSiteProtection(): Promise<void> {
     const wantRegistration =
       shouldRegisterAlwaysOn(effective.mode, capability) ||
       (familyGuardEnabled && capability.canRegisterContentScripts && capability.siteAccessGranted);
+    const mainScript = {
+      id: ALWAYS_ON_MAIN_SCRIPT_ID,
+      matches: [...ALWAYS_ON_ORIGINS],
+      js: ["main-world-shadow-recorder.js"],
+      runAt: "document_start",
+      allFrames: true,
+      matchOriginAsFallback: true,
+      persistAcrossSessions: true,
+      // Page world, so the recorder sees page attachShadow({mode:"closed"})
+      // calls the isolated content script cannot. Best-effort: browsers
+      // without MAIN-world registration reject it and the content script
+      // registration below must still succeed on its own.
+      world: "MAIN",
+    };
     if (wantRegistration) {
       // Already registered (the common case on every worker wake): registering
       // the same id again throws a duplicate-id error. The persisted
       // registration is what re-arms the guard on reload in always-on mode,
       // so leave a healthy one untouched instead of churning it.
-      if (await isRegistered()) return;
+      const registered = await registeredIds();
+      if (registered.has(ALWAYS_ON_SCRIPT_ID)) {
+        if (!registered.has(ALWAYS_ON_MAIN_SCRIPT_ID)) {
+          try { await s.registerContentScripts?.([mainScript]); } catch { /* unsupported MAIN world */ }
+        }
+        return;
+      }
+      const contentScript = {
+        id: ALWAYS_ON_SCRIPT_ID,
+        matches: [...ALWAYS_ON_ORIGINS],
+        js: ["content.js"],
+        runAt: "document_start",
+        allFrames: true,
+        matchOriginAsFallback: true,
+        persistAcrossSessions: true,
+      };
       try {
-        await s.registerContentScripts?.([{
-          id: ALWAYS_ON_SCRIPT_ID,
-          matches: [...ALWAYS_ON_ORIGINS],
-          js: ["content.js"],
-          runAt: "document_start",
-          allFrames: true,
-          matchOriginAsFallback: true,
-          persistAcrossSessions: true,
-        }]);
+        await s.registerContentScripts?.([contentScript, mainScript]);
       } catch {
-        // Registration rejected (e.g. permission revoked mid-call): the UI
-        // re-derives state from capability, so a failed register reads as
-        // "waiting for access", never "active".
+        try {
+          await s.registerContentScripts?.([contentScript]);
+        } catch {
+          // Registration rejected (e.g. permission revoked mid-call): the UI
+          // re-derives state from capability, so a failed register reads as
+          // "waiting for access", never "active".
+        }
       }
       return;
     }
@@ -142,7 +172,7 @@ export async function syncSiteProtection(): Promise<void> {
     // genuinely stops instead of lingering after the user opted out.
     try {
       if (await isRegistered()) {
-        await s.unregisterContentScripts?.({ ids: [ALWAYS_ON_SCRIPT_ID] });
+        await s.unregisterContentScripts?.({ ids: [ALWAYS_ON_SCRIPT_ID, ALWAYS_ON_MAIN_SCRIPT_ID] });
       }
     } catch {
       // ignore

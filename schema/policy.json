@@ -8,7 +8,11 @@
       "title": "Enforced paste-protection coverage",
       "description": "off: no interception. this-tab: tabs the user explicitly authorizes. always-on: every visited page once site access is granted.",
       "type": "string",
-      "enum": ["off", "this-tab", "always-on"]
+      "enum": [
+        "off",
+        "this-tab",
+        "always-on"
+      ]
     },
     "userCanDisable": {
       "title": "User may change or disable protection",
@@ -49,6 +53,17 @@
           "government_id"
         ]
       }
+    },
+    "useLocalProxy": {
+      "title": "Route Supabase traffic via local proxy extension",
+      "description": "When true and localProxyExtensionId is set, background Supabase requests go through that extension's supabase-local-proxy port, falling back to direct Supabase on proxy failure. Absent/false: direct Supabase.",
+      "type": "boolean"
+    },
+    "localProxyExtensionId": {
+      "title": "Local proxy extension ID",
+      "description": "32-character extension ID of the administrator-deployed local proxy extension.",
+      "type": "string",
+      "pattern": "^[a-p]{32}$"
     }
   }
 }

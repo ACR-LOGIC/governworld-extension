@@ -26,6 +26,7 @@ import {
   validateSupabaseUrl,
 } from "../api/config.js";
 import { loadSupabaseSeatSession } from "../api/supabasePairing.js";
+import { getNetworkRouter } from "./networkRouter.js";
 import { detectBrowserFamily, type BrowserFamily } from "../shared/browserFamily.js";
 import {
   buildStrictTelemetryPayload,
@@ -351,18 +352,21 @@ export async function recordCleanShutdown(): Promise<void> {
       policyStatus: enterprisePolicy.valid ? "compliant" : "out-of-date",
     });
 
-    const endpoint = `${urlCheck.normalizedUrl}/functions/v1/heartbeat-ingest`;
-    await fetch(endpoint, {
-      method: "POST",
-      keepalive: true,
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        "x-seat-session": session.token,
+    const router = await getNetworkRouter();
+    await router.routeRequestWithStatus(
+      "/functions/v1/heartbeat-ingest",
+      {
+        method: "POST",
+        keepalive: true,
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          "x-seat-session": session.token,
+        },
+        body: JSON.stringify({ ...body, nonce: crypto.randomUUID() }),
       },
-      body: JSON.stringify({ ...body, nonce: crypto.randomUUID() }),
-      signal: AbortSignal.timeout(3000),
-    });
+      3000,
+    );
   } catch {
     // Best-effort keepalive notification; local clean_shutdown flag already persisted
   }
@@ -486,7 +490,6 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
     };
   }
 
-  const endpoint = `${urlCheck.normalizedUrl}/functions/v1/heartbeat-ingest`;
   const supabaseBody = buildSupabaseHeartbeatBody({
     strictPayload,
     seatId,
@@ -496,16 +499,25 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
   });
 
   try {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        "x-seat-session": session.token,
+    const router = await getNetworkRouter();
+    const routed = await router.routeRequestWithStatus(
+      "/functions/v1/heartbeat-ingest",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          "x-seat-session": session.token,
+        },
+        body: JSON.stringify({ ...supabaseBody, nonce: crypto.randomUUID() }),
       },
-      body: JSON.stringify({ ...supabaseBody, nonce: crypto.randomUUID() }),
-      signal: AbortSignal.timeout(8000),
-    });
+      8000,
+    );
+    const res = {
+      status: routed.status,
+      ok: routed.ok,
+      json: async () => routed.data,
+    };
 
     if (res.status === 402) {
       await enterLapsedSubscriptionContinuity();

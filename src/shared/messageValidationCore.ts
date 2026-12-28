@@ -264,9 +264,14 @@ const MANUAL_REDACT_LABEL_KEYS = [
   "cancel",
   "coverSelection",
   "removeCover",
-  "coverLabel",
   "coverCount",
   "noSelection",
+  "addText",
+  "textPlaceholder",
+  "fontSize",
+  "alignment",
+  "alignCenter",
+  "alignSide",
 ] as const;
 
 export function isManualRedactLabels(value: unknown): value is import("./types.js").ManualRedactLabels {

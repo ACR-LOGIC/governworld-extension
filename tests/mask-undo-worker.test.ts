@@ -207,6 +207,21 @@ describe("worker mask undo (scan-result seeding + history preservation)", () => 
     expect(selectedIds()).toEqual(["f1", "f2", "f3"]);
   });
 
+  it("Run14: unchecking one by one, one Undo restores all masks", async () => {
+    await scanWithThreeFindings("req-stepwise");
+    // Each checkbox toggle auto-applies: 3 -> 2 -> 1 -> 0.
+    await invoke({ type: "POPUP_APPLY_MASKS", requestId: "s1", findingIds: ["f2", "f3"] }, popupSender);
+    await invoke({ type: "POPUP_APPLY_MASKS", requestId: "s2", findingIds: ["f3"] }, popupSender);
+    await invoke({ type: "POPUP_APPLY_MASKS", requestId: "s3", findingIds: [] }, popupSender);
+    expect(selectedIds()).toEqual([]);
+    // One gesture, one history entry: the full prior set.
+    expect(stored().maskHistory).toEqual([["f1", "f2", "f3"]]);
+
+    await invoke({ type: "POPUP_UNDO_MASKS", requestId: "s-undo" }, popupSender);
+    expect(selectedIds()).toEqual(["f1", "f2", "f3"]);
+    expect(stored().activeMaskIds).toEqual(["f1", "f2", "f3"]);
+  });
+
   it("mask history survives a mutation-rescan emit; undo still restores", async () => {
     const sessionId = await scanWithThreeFindings("req-mutation");
     await invoke(

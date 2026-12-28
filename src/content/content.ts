@@ -152,7 +152,7 @@ if (g.__gwRedactionContentLoaded !== true) {
   let currentSettings: ScanSettings | null = null;
   let currentCustomPatterns: CustomPattern[] = [];
   /** Manual selection ranges from CONTEXT_MASK_SELECTION (selection, not scan findings). */
-  let manualSelectionRanges: Array<{ range: Range; rects: DOMRectList; label: string; placeholder?: string }> = [];
+  let manualSelectionRanges: Array<{ range: Range; rects: DOMRectList }> = [];
   /**
    * Manual live-redaction covers (custom editing). In-memory only, page
    * lifetime: never stored, never audited, never counted as findings.
@@ -643,8 +643,8 @@ if (g.__gwRedactionContentLoaded !== true) {
       );
       if (unit) items.push(unit);
     }
-    // Manual covers: labelled as manual, appended after scan masks, and
-    // deliberately absent from findings/counts/truth states.
+    // Custom covers: no default label (only optional user text), appended
+    // after scan masks, absent from findings/counts/truth states.
     for (const rect of manualRedaction.getOverlayRects()) {
       items.push(rect);
     }
@@ -655,11 +655,13 @@ if (g.__gwRedactionContentLoaded !== true) {
       } catch {
         continue;
       }
+      // Context-masked selection: solid cover, no default label — even
+      // when scan placeholders/labels are enabled.
       const unit = maskUnitItem(
         Array.from(fresh).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })),
         padding,
-        msr.label,
-        msr.placeholder
+        "",
+        undefined
       );
       if (unit) items.push(unit);
     }
@@ -2270,12 +2272,7 @@ if (g.__gwRedactionContentLoaded !== true) {
             const rects = range.getClientRects();
             const padding = 4;
             // Store for recalculation on scroll/resize
-            manualSelectionRanges.push({
-              range,
-              rects,
-              label: "Manual cover",
-              ...(placeholdersEnabled ? { placeholder: "[REDACTED]" } : {}),
-            });
+            manualSelectionRanges.push({ range, rects });
             // Render through the shared overlay path so scan masks and
             // manual covers coexist instead of replacing each other.
             recomputeOverlay(padding);

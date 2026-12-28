@@ -4,7 +4,19 @@ All notable changes to GovernWorld Data Authority are documented in this file.
 
 ## [Unreleased]
 
-Nothing yet beyond 0.6.0.
+## [0.7.0] - 2026-12-27
+
+Internal merged build (not yet published to any store).
+
+- **Send Gate:** scans the full field on Enter, Send, or form submit —
+  typed, pasted, dictated, pre-written, or autofilled — before it leaves.
+  On by default, its own toggle. Paste Shield Off now means paste checks
+  off only. Nothing is flagged while typing.
+- Button/navigation stand-out polish (dark + light, reduced-motion safe).
+- Descriptive UX: first-run explainer, Paste Shield/Send Gate scope note,
+  audit export preview, mismatch explanation.
+- Run14 fixes: encrypted staged-document handling under concurrency
+  (fail-closed), Undo-all coalescing, popup tile counts, scanning banner.
 
 ## [0.6.0] - 2026-12-17
 

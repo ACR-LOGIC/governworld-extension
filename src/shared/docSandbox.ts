@@ -837,12 +837,133 @@ export type StagedCryptoMode =
   | { mode: "locked" };
 
 /**
+ * Wire form of the staged-crypto decision, for contexts that cannot read
+ * chrome.storage at all. The offscreen document is the case that matters
+ * (Run14 P0): Chrome gives offscreen documents `chrome.runtime` only, so
+ * `chrome.storage` is undefined there and `setAccessLevel` cannot grant it.
+ * Without delegation the offscreen fell back to "unconfigured": encrypted
+ * staged records threw locked on read, and anything it wrote (previews,
+ * redacted pages, output) would have been staged as plaintext.
+ *
+ * The service worker — which can read storage — resolves the mode and
+ * delegates it per job over the trusted 1:1 port (sender verified as this
+ * extension's offscreen.html). One exception: OFFSCREEN_CREATE_BLOB_URL is
+ * sent with chrome.runtime.sendMessage, which broadcasts to every
+ * extension context with a runtime listener (popup, side panel, review),
+ * not just the offscreen document — so on that path keyB64 is visible to
+ * any of this extension's own pages that happen to be listening. Web
+ * pages cannot receive runtime messages, and no other extension can, so
+ * the key stays inside this extension's trust domain, but it is NOT a
+ * 1:1 delivery and must not be described as one. Routing the blob
+ * request over the port would close that residual.
+ * The unlocked key therefore exists in offscreen memory only for the
+ * duration of one serialized delegation (see withDelegatedStagedCrypto),
+ * the same trust domain that already holds the decrypted document bytes
+ * while processing them. It is never persisted by the offscreen document.
+ */
+export type DelegatedStagedCrypto =
+  | { mode: "unconfigured" }
+  | { mode: "skipped-unprotected" }
+  | { mode: "unlocked"; keyB64: string }
+  | { mode: "locked" };
+
+export function isDelegatedStagedCrypto(value: unknown): value is DelegatedStagedCrypto {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as { mode?: unknown; keyB64?: unknown };
+  if (v.mode === "unconfigured" || v.mode === "skipped-unprotected" || v.mode === "locked") return true;
+  if (v.mode !== "unlocked" || typeof v.keyB64 !== "string") return false;
+  try {
+    return base64ToBytes(v.keyB64).length === KEY_BYTES;
+  } catch {
+    return false;
+  }
+}
+
+/** Resolve here (storage-capable context) and package for delegation. */
+export async function delegatedStagedCryptoForOffscreen(
+  sandbox: DocSandbox = docSandbox(),
+): Promise<DelegatedStagedCrypto> {
+  const mode = await resolveStagedCrypto(sandbox);
+  switch (mode.mode) {
+    case "unlocked":
+      return { mode: "unlocked", keyB64: bytesToBase64(mode.key) };
+    case "skipped-unprotected":
+      return { mode: "skipped-unprotected" };
+    case "locked":
+      return { mode: "locked" };
+    default:
+      return { mode: "unconfigured" };
+  }
+}
+
+let delegatedMode: StagedCryptoMode | null = null;
+/** FIFO mutex tail serializing every delegated-mode critical section. */
+let delegatedQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Run `work` with a delegated staged-crypto mode in force.
+ *
+ * The mode is module-global, so delegations MUST serialize: document jobs
+ * already run one at a time, but OFFSCREEN_CREATE_BLOB_URL arrives on
+ * runtime.onMessage outside the job slot. Unserialized, a blob request
+ * landing mid-job overwrote the job's mode (an unlocked job then staged
+ * plaintext under a skipped/unconfigured blob delegation), and
+ * interleaved completion restored a stale previous mode, leaving an
+ * unlocked mode + key resident after locking. The FIFO mutex below makes
+ * every delegation atomic: a concurrent caller waits, its mode is only
+ * installed once the prior section has fully settled and cleared, and
+ * completion always clears to null — never to a captured previous mode.
+ *
+ * Not reentrant: `work` must not call withDelegatedStagedCrypto again
+ * (it would wait on itself). No caller nests; staged reads/writes inside
+ * `work` consult resolveStagedCrypto, which reads the installed mode.
+ *
+ * An absent/invalid delegation is "locked", never "unconfigured": a
+ * storage-less context must fail closed rather than stage plaintext it
+ * cannot prove is allowed to be plaintext.
+ */
+export async function withDelegatedStagedCrypto<T>(
+  delegated: unknown,
+  work: () => Promise<T>,
+): Promise<T> {
+  const prior = delegatedQueue;
+  let release!: () => void;
+  delegatedQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await prior;
+  if (!isDelegatedStagedCrypto(delegated)) {
+    delegatedMode = { mode: "locked" };
+  } else if (delegated.mode === "unlocked") {
+    delegatedMode = { mode: "unlocked", key: base64ToBytes(delegated.keyB64) };
+  } else if (delegated.mode === "skipped-unprotected") {
+    delegatedMode = {
+      mode: "skipped-unprotected",
+      preference: { mode: "keep-unprotected", askAgain: false, chosenAt: 0 },
+    };
+  } else {
+    delegatedMode = { mode: delegated.mode };
+  }
+  try {
+    return await work();
+  } finally {
+    // Clear unconditionally (never restore a captured mode) and only then
+    // admit the next delegation, so no key material outlives its section.
+    delegatedMode = null;
+    release();
+  }
+}
+
+/**
  * How staged-record reads/writes must behave right now. Unconfigured (no
  * passcode set yet, or no extension storage) keeps the legacy plaintext
  * path so pre-setup records and non-extension contexts keep working; once
  * configured, records are encrypted when unlocked and refused when locked.
  */
 export async function resolveStagedCrypto(sandbox: DocSandbox = docSandbox()): Promise<StagedCryptoMode> {
+  // Delegated mode (offscreen document) outranks local storage, which that
+  // context cannot read anyway. See DelegatedStagedCrypto above.
+  if (delegatedMode) return delegatedMode;
   if (!sandbox.storageAvailable) return { mode: "unconfigured" };
   const state = await sandbox.getState().catch(() => null);
   if (!state || !state.configured) {

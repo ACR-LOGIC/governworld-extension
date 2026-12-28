@@ -19,15 +19,20 @@ const SETTINGS = {
 };
 
 const LABELS: ManualRedactLabels = {
-  title: "Custom editing",
+  title: "Cover sections",
   instructions: "Drag to draw a cover. Nothing is saved.",
   apply: "Apply covers",
   cancel: "Cancel",
   coverSelection: "Cover selection",
-  removeCover: "Remove manual cover",
-  coverLabel: "Manual cover",
-  coverCount: "{count} manual cover(s)",
+  removeCover: "Remove cover",
+  coverCount: "{count} cover(s)",
   noSelection: "Select text first.",
+  addText: "Add text",
+  textPlaceholder: "Optional text",
+  fontSize: "Font size",
+  alignment: "Alignment",
+  alignCenter: "Center",
+  alignSide: "Side",
 };
 
 function sampleFinding(overrides: Record<string, unknown> = {}): Record<string, unknown> {

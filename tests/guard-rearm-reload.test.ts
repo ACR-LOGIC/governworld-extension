@@ -63,7 +63,7 @@ function stubChrome(settings: Record<string, unknown> = { protectionMode: "this-
     scripting: {
       registerContentScripts: vi.fn(async () => undefined),
       unregisterContentScripts: vi.fn(async () => undefined),
-      getRegisteredContentScripts: async () => [{ id: "governworld-always-on" }],
+      getRegisteredContentScripts: async () => [{ id: "governworld-always-on" }, { id: "governworld-always-on-main" }],
     },
   });
   return { session, badge };

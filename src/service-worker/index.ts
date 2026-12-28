@@ -111,6 +111,7 @@ import {
 } from "./redactedDownloads.js";
 import { docDeleteFile, docGetStagedStats, docStoreFile } from "../shared/docDb.js";
 import { ensureOffscreenDocument } from "../document-pipeline/browser.js";
+import { delegatedStagedCryptoForOffscreen } from "../shared/docSandbox.js";
 import {
   FRAME_INJECT_TIMEOUT_MS,
   FRAME_PROBE_TIMEOUT_MS,
@@ -309,6 +310,34 @@ function sameIdSet(a: string[], b: string[]): boolean {
 function pushMaskHistory(state: SessionState, previousIds: string[]): SessionState {
   const history = [...(state.maskHistory ?? []), previousIds];
   return { ...state, maskHistory: history.slice(-MAX_MASK_HISTORY) };
+}
+
+function isSubsetIds(a: readonly string[], b: readonly string[]): boolean {
+  const setB = new Set(b);
+  return a.every((id) => setB.has(id));
+}
+
+/**
+ * History snapshot for one apply (Run14 undo-all): each checkbox toggle
+ * auto-applies, so unchecking 8 masks one by one used to push 8,7,6,... and
+ * Undo restored 1, then 2, instead of all 8 in one press. A run of
+ * same-direction applies (only removing, or only adding) is ONE user
+ * gesture: keep the earliest snapshot, push nothing for the steps inside
+ * the run. Changing direction starts a new undo step.
+ */
+function snapshotMaskHistory(
+  state: SessionState,
+  previousIds: string[],
+  nextIds: string[]
+): SessionState {
+  if (sameIdSet(previousIds, nextIds)) return state;
+  const top = state.maskHistory?.[state.maskHistory.length - 1];
+  if (top) {
+    const removalRun = isSubsetIds(nextIds, previousIds) && isSubsetIds(previousIds, top);
+    const additionRun = isSubsetIds(previousIds, nextIds) && isSubsetIds(top, previousIds);
+    if (removalRun || additionRun) return state;
+  }
+  return pushMaskHistory(state, previousIds);
 }
 
 /** Finding IDs a scan result says are painted (selected) right now. */
@@ -1579,9 +1608,7 @@ async function handlePopupApplyMasks(findingIds: string[], requestId: string, ex
   // Legacy sessions written before scan-result seeding have no
   // activeMaskIds; the selected findings are the painted set.
   const previousIds = session.activeMaskIds ?? selectedFindingIds(session.findings);
-  const withHistory = sameIdSet(previousIds, findingIds)
-    ? session
-    : pushMaskHistory(session, previousIds);
+  const withHistory = snapshotMaskHistory(session, previousIds, findingIds);
   const updated: SessionState = {
     ...withHistory,
     activeMaskIds: [...findingIds],
@@ -1663,7 +1690,8 @@ async function handlePopupRemoveMasks(requestId: string, explicitTabId?: number)
     }
   }
   const previousIds = session.activeMaskIds ?? selectedFindingIds(session.findings);
-  const withHistory = previousIds.length > 0 ? pushMaskHistory(session, previousIds) : session;
+  const withHistory =
+    previousIds.length > 0 ? snapshotMaskHistory(session, previousIds, []) : session;
   const updated: SessionState = {
     ...withHistory,
     activeMaskIds: [],
@@ -1971,6 +1999,7 @@ async function createRedactedDownloadUrl(
         type: "OFFSCREEN_CREATE_BLOB_URL",
         redactedKey,
         mimeType,
+        stagedCrypto: await delegatedStagedCryptoForOffscreen(),
       })) as { ok?: boolean; blobUrl?: string } | undefined;
       if (resp?.ok && typeof resp.blobUrl === "string" && resp.blobUrl.startsWith("blob:")) {
         return { url: resp.blobUrl, blobUrl: resp.blobUrl };
@@ -3391,18 +3420,11 @@ async function openBillingPortal(requestId: string): Promise<void> {
 
 void chrome.storage.local.remove([ACCOUNT_KEY_CREDENTIAL]);
 
-// Open chrome.storage.session to trusted extension contexts so the offscreen
-// document can read the document sandbox unlock key written by the popup.
-// Without this, the offscreen document falls back to a per-context memory
-// store and cannot decrypt staged document bytes — every document job fails
-// with "This document could not be processed."
-void (async () => {
-  try {
-    await chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
-  } catch {
-    // Best-effort: session storage access level may already be configured.
-  }
-})();
+// NOTE (Run14 P0): chrome.storage.session.setAccessLevel cannot grant
+// chrome.storage to the offscreen document — offscreen documents get
+// chrome.runtime only. The sandbox mode is therefore resolved here and
+// delegated per document job (see DelegatedStagedCrypto in
+// shared/docSandbox.ts); do not re-add a setAccessLevel "fix" for this.
 
 let startupCleanupError: unknown;
 let startupPurge: Promise<void> = Promise.resolve();

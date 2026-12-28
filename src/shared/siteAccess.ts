@@ -24,6 +24,7 @@ export const ALWAYS_ON_ORIGINS = ["http://*/*", "https://*/*"] as const;
 
 /** Registration entry the service worker installs when always-on is armed. */
 export const ALWAYS_ON_SCRIPT_ID = "governworld-always-on";
+export const ALWAYS_ON_MAIN_SCRIPT_ID = "governworld-always-on-main";
 
 export interface AlwaysOnCapability {
   /** chrome.scripting.registerContentScripts exists and is callable. */

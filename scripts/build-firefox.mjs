@@ -42,6 +42,7 @@ const common = {
 const entries = [
   { entry: "src/service-worker/index.ts", out: "service-worker.js", format: "esm" },
   { entry: "src/content/content.ts", out: "content.js", format: "iife" },
+  { entry: "src/content/mainWorldShadowRecorder.ts", out: "main-world-shadow-recorder.js", format: "iife" },
   { entry: "src/offscreen/offscreen.ts", out: "offscreen.js", format: "esm" },
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
   // Theme-only bootstrap for the static legal/privacy pages.

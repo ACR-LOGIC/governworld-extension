@@ -19,6 +19,16 @@ export interface OverlayRect extends Rect {
   /** When set, the mask block renders this label in white on top (e.g. [SSN]). */
   placeholder?: string;
   /**
+   * Optional user text on a custom cover. Custom covers have no default
+   * label/placeholder: empty text paints solid black with nothing on top.
+   * Scan masks keep using `placeholder` and are unaffected.
+   */
+  text?: string;
+  /** Font size (px) for `text`; clamped when painted. */
+  fontSize?: number;
+  /** `text` alignment: centered (default) or against the side. */
+  textAlign?: "center" | "side";
+  /**
    * Grouped mask unit (Item 3 parity): a wrapped occurrence paints one
    * sub-rect per line inside ONE overlay element, so visible mask units
    * equal selected findings instead of counting line fragments. The
@@ -54,61 +64,55 @@ const OVERLAY_STYLES = `
   position: fixed;
   inset: 0;
   z-index: 2147483646;
-  pointer-events: none;
 }
-.gw-ov-layer {
+.ov-layer {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  pointer-events: none;
 }
-.gw-ov-rect {
+.ov-rect, .ov-sub {
   position: absolute;
   box-sizing: border-box;
-  pointer-events: none;
 }
-.gw-ov-rect[data-kind="mask"] {
+.ov-rect[data-kind="mask"], .ov-sub {
   background-color: ${MASK_COLOR};
   border: ${MASK_BORDER};
 }
-.gw-ov-rect[data-kind="highlight"] {
+.ov-rect[data-kind="highlight"] {
   background-color: ${HIGHLIGHT_COLOR};
   border: ${HIGHLIGHT_BORDER};
   border-radius: 2px;
 }
-.gw-ov-layer[data-blocking="true"] > .gw-ov-rect[data-kind="mask"] {
+.ov-layer[data-blocking="true"] :is(.ov-rect[data-kind="mask"], .ov-sub) {
   pointer-events: auto;
 }
-.gw-ov-rect.gw-ov-unit {
+.ov-rect.ov-unit {
   background-color: transparent;
   border: none;
-  pointer-events: none;
 }
-.gw-ov-sub {
-  position: absolute;
-  box-sizing: border-box;
-  pointer-events: none;
-  background-color: ${MASK_COLOR};
-  border: ${MASK_BORDER};
-}
-.gw-ov-layer[data-blocking="true"] .gw-ov-sub {
-  pointer-events: auto;
-}
-.gw-ov-rect[data-has-placeholder="true"],
-.gw-ov-sub[data-has-placeholder="true"] {
+[data-has-placeholder],
+[data-has-text] {
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   white-space: nowrap;
   color: #fff;
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: system-ui, sans-serif;
   font-weight: 600;
   font-size: 10px;
   line-height: 1;
   letter-spacing: 0.04em;
   text-align: center;
   text-transform: uppercase;
+}
+[data-has-text] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 1.15;
+  padding: 2px 6px;
 }
 `;
 
@@ -135,7 +139,7 @@ export function createOverlay(
   shadow.appendChild(styleEl);
 
   const layer = root.createElement("div");
-  layer.className = "gw-ov-layer";
+  layer.className = "ov-layer";
   layer.setAttribute("data-blocking", "false");
   shadow.appendChild(layer);
 
@@ -145,27 +149,48 @@ export function createOverlay(
   let destroyed = false;
   let recalculator: (() => OverlayRect[] | void) | undefined = onRecalculate;
 
+  // Custom-cover user text: centered in the box at any size by default,
+  // against the side when chosen, at the chosen font size. No max-width
+  // expansion (unlike scan placeholders) — text stays inside its cover.
+  const paintText = (el: HTMLElement, rect: OverlayRect): boolean => {
+    const text = rect.kind === "mask" ? rect.text?.trim() : "";
+    if (!text) return false;
+    const side = rect.textAlign === "side";
+    el.setAttribute("data-has-text", "true");
+    Object.assign(el.style, {
+      fontSize: `${Math.min(72, Math.max(8, rect.fontSize || 14))}px`,
+      justifyContent: side ? "flex-start" : "center",
+      textAlign: side ? "left" : "center",
+    });
+    el.textContent = text;
+    return true;
+  };
+
   const applyStyle = (el: HTMLElement, rect: OverlayRect) => {
-    el.className = "gw-ov-rect";
-    el.style.left = `${rect.x}px`;
-    el.style.top = `${rect.y}px`;
-    el.style.width = `${rect.width}px`;
-    el.style.height = `${rect.height}px`;
+    el.className = "ov-rect";
+    Object.assign(el.style, {
+      left: `${rect.x}px`,
+      top: `${rect.y}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
     el.setAttribute("data-kind", rect.kind);
     el.setAttribute("data-label", rect.label);
     if (rect.findingId) el.setAttribute("data-finding-id", rect.findingId);
     if (rect.subRects && rect.subRects.length > 1) {
       // One element per mask unit; sub-rects positioned relative to the
       // unit bounds so the group moves/removes as a single mask.
-      el.classList.add("gw-ov-unit");
+      el.classList.add("ov-unit");
       rect.subRects.forEach((sub, i) => {
         const subEl = root.createElement("div");
-        subEl.className = "gw-ov-sub";
-        subEl.style.left = `${sub.x - rect.x}px`;
-        subEl.style.top = `${sub.y - rect.y}px`;
-        subEl.style.width = `${sub.width}px`;
-        subEl.style.height = `${sub.height}px`;
-        if (i === 0 && rect.kind === "mask" && rect.placeholder) {
+        subEl.className = "ov-sub";
+        Object.assign(subEl.style, {
+          left: `${sub.x - rect.x}px`,
+          top: `${sub.y - rect.y}px`,
+          width: `${sub.width}px`,
+          height: `${sub.height}px`,
+        });
+        if (i === 0 && !paintText(subEl, rect) && rect.kind === "mask" && rect.placeholder) {
           subEl.setAttribute("data-has-placeholder", "true");
           subEl.style.maxWidth = `${Math.max(sub.width, MAX_PLACEHOLDER_WIDTH)}px`;
           subEl.textContent = rect.placeholder;
@@ -174,7 +199,7 @@ export function createOverlay(
       });
       return;
     }
-    if (rect.kind === "mask" && rect.placeholder) {
+    if (!paintText(el, rect) && rect.kind === "mask" && rect.placeholder) {
       el.setAttribute("data-has-placeholder", "true");
       el.style.maxWidth = `${Math.max(rect.width, MAX_PLACEHOLDER_WIDTH)}px`;
       el.textContent = rect.placeholder;
@@ -186,20 +211,8 @@ export function createOverlay(
     if (rects.length > 0 && !host.isConnected && root.body) {
       root.body.appendChild(host);
     }
-    const vw = Math.max(
-      1,
-      root.defaultView?.innerWidth ||
-        root.documentElement?.clientWidth ||
-        (typeof window !== "undefined" ? window.innerWidth : 0) ||
-        1024
-    );
-    const vh = Math.max(
-      1,
-      root.defaultView?.innerHeight ||
-        root.documentElement?.clientHeight ||
-        (typeof window !== "undefined" ? window.innerHeight : 0) ||
-        768
-    );
+    const vw = Math.max(1, root.defaultView?.innerWidth || root.documentElement?.clientWidth || 1024);
+    const vh = Math.max(1, root.defaultView?.innerHeight || root.documentElement?.clientHeight || 768);
     const fragment = root.createDocumentFragment();
     for (const rect of rects) {
       if (
@@ -222,17 +235,16 @@ export function createOverlay(
     layer.replaceChildren(fragment);
   };
 
-  const schedulePaint = () => {
-    if (raf) return;
+  const schedule = () => {
+    if (!rects.length || raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
       paint();
     });
   };
-
-  const schedule = () => {
-    if (rects.length === 0) return;
-    schedulePaint();
+  const cancelRaf = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
   };
 
   const triggerRecalculate = () => {
@@ -248,24 +260,16 @@ export function createOverlay(
     }
   };
 
-  const onScroll = () => {
-    triggerRecalculate();
-    schedule();
-  };
-  const onResize = () => {
+  const onViewport = () => {
     triggerRecalculate();
     schedule();
   };
 
-  root.defaultView?.addEventListener("scroll", onScroll, { passive: true, capture: true });
-  root.defaultView?.addEventListener("resize", onResize, { passive: true });
+  root.defaultView?.addEventListener("scroll", onViewport, { passive: true, capture: true });
+  root.defaultView?.addEventListener("resize", onViewport, { passive: true });
 
-  const observer = typeof ResizeObserver !== "undefined"
-    ? new ResizeObserver(() => {
-        triggerRecalculate();
-        schedule();
-      })
-    : null;
+  const observer =
+    typeof ResizeObserver !== "undefined" ? new ResizeObserver(onViewport) : null;
   observer?.observe(root.body);
 
   root.body.appendChild(host);
@@ -273,10 +277,7 @@ export function createOverlay(
   return {
     render(items) {
       rects = items;
-      if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
+      cancelRaf();
       paint();
     },
     setBlocking(value: boolean) {
@@ -295,20 +296,14 @@ export function createOverlay(
     },
     clear() {
       rects = [];
-      if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
+      cancelRaf();
       layer.replaceChildren();
     },
     destroy() {
       destroyed = true;
-      if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
-      root.defaultView?.removeEventListener("scroll", onScroll, true);
-      root.defaultView?.removeEventListener("resize", onResize);
+      cancelRaf();
+      root.defaultView?.removeEventListener("scroll", onViewport, true);
+      root.defaultView?.removeEventListener("resize", onViewport);
       observer?.disconnect();
       host.remove();
     },

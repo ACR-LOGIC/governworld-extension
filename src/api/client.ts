@@ -5,7 +5,8 @@
  * installation tracking, token authorization, and privacy-safe error normalization.
  */
 
-import { getApiUrl, getInstallationId, CURRENT_EXTENSION_VERSION, validateApiUrl } from "./config.js";
+import { getApiUrl, getInstallationId, CURRENT_EXTENSION_VERSION, SUPABASE_URL, validateApiUrl, validateSupabaseUrl } from "./config.js";
+import { getNetworkRouter } from "../service-worker/networkRouter.js";
 import type { ApiErrorDetails } from "./types.js";
 
 export interface RequestOptions {
@@ -204,28 +205,51 @@ export class GovernWorldApiClient {
       const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
-        const response = await fetch(url, {
-          method,
-          headers,
-          body: body !== undefined ? JSON.stringify(body) : undefined,
-          signal: controller.signal,
-        });
-
+        // Supabase traffic (pairing / policy-deliver / seat-unpair) goes
+        // through the background NetworkRouter split: local proxy native
+        // messaging when admin-configured, direct Supabase otherwise /
+        // on proxy failure. Non-Supabase API traffic is unchanged.
+        const supabaseCheck = validateSupabaseUrl(SUPABASE_URL);
+        const isSupabaseTraffic =
+          supabaseCheck.valid && baseUrl === supabaseCheck.normalizedUrl;
+        let response: { ok: boolean; status: number };
         let responseData: unknown = null;
-        const contentType = response.headers.get("content-type") || "";
-        if (contentType.includes("application/json")) {
-          try {
-            responseData = await response.json();
-          } catch (bodyError) {
-            if ((bodyError as Error)?.name === "AbortError") throw bodyError;
-            responseData = null;
-          }
+        if (isSupabaseTraffic) {
+          const router = await getNetworkRouter();
+          const routed = await router.routeRequestWithStatus(
+            cleanPath,
+            {
+              method,
+              headers,
+              body: body !== undefined ? JSON.stringify(body) : undefined,
+            },
+            timeoutMs,
+          );
+          response = { ok: routed.ok, status: routed.status };
+          responseData = routed.data;
         } else {
-          try {
-            responseData = await response.text();
-          } catch (bodyError) {
-            if ((bodyError as Error)?.name === "AbortError") throw bodyError;
-            responseData = null;
+          const fetchResponse = await fetch(url, {
+            method,
+            headers,
+            body: body !== undefined ? JSON.stringify(body) : undefined,
+            signal: controller.signal,
+          });
+          response = { ok: fetchResponse.ok, status: fetchResponse.status };
+          const contentType = fetchResponse.headers.get("content-type") || "";
+          if (contentType.includes("application/json")) {
+            try {
+              responseData = await fetchResponse.json();
+            } catch (bodyError) {
+              if ((bodyError as Error)?.name === "AbortError") throw bodyError;
+              responseData = null;
+            }
+          } else {
+            try {
+              responseData = await fetchResponse.text();
+            } catch (bodyError) {
+              if ((bodyError as Error)?.name === "AbortError") throw bodyError;
+              responseData = null;
+            }
           }
         }
 

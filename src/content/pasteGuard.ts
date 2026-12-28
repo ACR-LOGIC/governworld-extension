@@ -7,7 +7,7 @@ import {
   isMedicalDictionaryLoaded,
 } from "./detectors/medicalDictionary.js";
 import type { ClinicMode } from "../shared/types.js";
-import { showToast } from "./toast.js";
+import { showToast, type ToastLevel } from "./toast.js";
 import type { RawMatch } from "./detect.js";
 import { ALL_CATEGORIES, DEFAULT_SETTINGS, normalizeSettings, PAIRING_STATE_KEY } from "../shared/settings.js";
 import type { FindingCategory, ProtectionMode, Settings } from "../shared/settings.js";
@@ -22,7 +22,7 @@ import {
 import { STORAGE_KEY_ENROLLMENT } from "../shared/managedPolicy.js";
 import { applySettingsWithPolicy } from "../shared/policyOwnership.js";
 import type { CustomPattern } from "../shared/customPatterns.js";
-import { recordAudit } from "../shared/audit.js";
+import { recordAudit, type AuditEvent } from "../shared/audit.js";
 import { evaluateSitePolicies, findMatchingFullSiteBlockPolicy, matchesUrlPattern, parseSitePolicy, SITE_POLICIES_KEY, type SitePolicy } from "../shared/policyStudio.js";
 import { classifyDestination } from "../shared/destinationClassifier.js";
 import { evaluateComplianceScore, extractComplianceFindings } from "../shared/complianceScore.js";
@@ -87,6 +87,7 @@ import { CATEGORY_LABELS, getFindingDisplayName } from "./paste-guard/constants.
 import { categoryOffDisclosureStrings } from "./paste-guard/categoryOffStrings.js";
 export { CATEGORY_OFF_DISCLOSURE_STRINGS, categoryOffDisclosureStrings } from "./paste-guard/categoryOffStrings.js";
 import { proceedStrings } from "./paste-guard/proceedStrings.js";
+import { getAccessibleShadowRoot, isRecordedClosedShadowHost } from "./normalization/shadow.js";
 export { PROCEED_STRINGS, proceedStrings } from "./paste-guard/proceedStrings.js";
 
 /** Pure detector helper for paste inspection */
@@ -481,6 +482,11 @@ export function getElementText(target: HTMLElement): string {
   if (editable) {
     return editable.innerText ?? editable.textContent ?? "";
   }
+  // role=textbox custom editors (no contenteditable): text is the content.
+  const textbox = (target.getAttribute?.("role") || "").toLowerCase() === "textbox"
+    ? target
+    : (target.closest?.("[role='textbox']") as HTMLElement | null);
+  if (textbox) return textbox.innerText ?? textbox.textContent ?? "";
   return "";
 }
 
@@ -528,7 +534,10 @@ export function replaceElementText(
   }
   const editable = target.isContentEditable
     ? target
-    : (target.closest?.(CE_SELECTOR) as HTMLElement | null);
+    : (target.closest?.(CE_SELECTOR) as HTMLElement | null) ??
+      ((target.getAttribute?.("role") || "").toLowerCase() === "textbox"
+        ? target
+        : (target.closest?.("[role='textbox']") as HTMLElement | null));
   if (editable) {
     if (typeof editable.innerText === "string") {
       editable.innerText = text;
@@ -553,7 +562,7 @@ export function isPromptOrSendableInput(target: unknown): target is HTMLElement 
   const tag = (target as any).tagName?.toUpperCase() || "";
   if (tag === "INPUT") {
     const type = ((target as any).type || "").toLowerCase();
-    return ["text", "search", "url"].includes(type);
+    return ["text", "search", "url", "email", "tel", "number", ""].includes(type);
   }
   if (tag === "TEXTAREA") {
     const el = target as any;
@@ -623,12 +632,17 @@ export interface ActiveDialogHandle {
 }
 
 /** Stylesheet for the isolated Shadow DOM modal */
+const auditPolicyEnforced = (host: string | undefined, extra: Omit<AuditEvent, "ts" | "action" | "host">): void => {
+  if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    void recordAudit({ ts: new Date().toISOString(), action: "policy_enforced", host, ...extra }).catch(() => {});
+  }
+};
 const MODAL_STYLES = `
 :host {
   all: initial;
   position: fixed;
   z-index: 2147483647;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: system-ui,sans-serif;
   font-size: 13px;
   line-height: 1.4;
   color: #e2e8f0;
@@ -1491,7 +1505,7 @@ export function renderFullSiteBlockShield(doc: Document, policy: SitePolicy): HT
         flex-direction: column !important;
         align-items: center !important;
         justify-content: center !important;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+        font-family: system-ui,sans-serif !important;
         padding: 24px !important;
         box-sizing: border-box !important;
         text-align: center !important;
@@ -1643,16 +1657,7 @@ export function renderFullSiteBlockShield(doc: Document, policy: SitePolicy): HT
     shadow.appendChild(card);
     (doc.body || doc.documentElement).appendChild(host);
 
-    if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      void recordAudit({
-        ts: new Date().toISOString(),
-        action: "policy_enforced",
-        host: doc.defaultView?.location?.hostname,
-        policyId: policy.id,
-        policyAction: "block_site",
-        outcome: "denied",
-      }).catch(() => {});
-    }
+    auditPolicyEnforced(doc.defaultView?.location?.hostname, { policyId: policy.id, policyAction: "block_site", outcome: "denied", });
 
     return host;
   } catch {
@@ -1715,6 +1720,8 @@ export function isEditableElement(el: unknown): el is HTMLElement {
   if (el.isContentEditable) return true;
   if (el.getAttribute?.("contenteditable") === "plaintext-only") return true;
   if (typeof el.closest === "function" && el.closest(CE_SELECTOR)) return true;
+  if ((el.getAttribute?.("role") || "").toLowerCase() === "textbox") return true;
+  if (typeof el.closest === "function" && el.closest("[role='textbox']")) return true;
   if (el.ownerDocument && el.ownerDocument.designMode === "on") return true;
   return false;
 }
@@ -1765,6 +1772,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   let pendingExceptedCount = 0;
   let cachedPolicy: EnterprisePolicy = { ...NO_ENTERPRISE_POLICY };
   let cachedMode: ProtectionMode = cachedSettings.protectionMode;
+  let cachedSendGate = cachedSettings.sendGateEnabled !== false;
   let cachedEnabledCategories: FindingCategory[] = [...cachedSettings.enabledCategories];
   let cachedMedicalDictionaryEnabled = cachedSettings.medicalDictionaryEnabled === true;
   let cachedClinicMode: ClinicMode = cachedSettings.clinicMode ?? "general";
@@ -1888,6 +1896,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     return ok;
   };
 
+  const toastIf = (title: string, message: string, level: ToastLevel, durationMs = 4000): void => {
+    if (effectiveSettings.notificationPrefs?.toastEnabled) showToast({ title, message, level, durationMs });
+  };
   /** Plain failure toast: never claim a paste landed when it did not. */
   const toastInsertFailure = (sanitized: boolean): void => {
     if (!effectiveSettings.notificationPrefs?.toastEnabled) return;
@@ -2015,11 +2026,12 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     effectiveSettings = enforced;
     const eff = resolveEffectiveProtection(enforced, cachedPolicy);
     cachedMode = eff.mode;
+    cachedSendGate = enforced.sendGateEnabled !== false;
     cachedEnabledCategories = eff.enabledCategories;
     cachedMedicalDictionaryEnabled = enforced.medicalDictionaryEnabled === true;
     cachedClinicMode = enforced.clinicMode ?? "general";
-    if (cachedMode === "off") {
-      // Protection off means off: do not keep decrypted values in memory.
+    if (cachedMode === "off" && !cachedSendGate) {
+      // Both off: do not keep decrypted values in memory.
       cachedPriorityItems = [];
       if (cachedPriorityState === "unlocked") cachedPriorityState = "unknown";
     }
@@ -2066,7 +2078,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
    * rather than silently dropping or inventing protection.
    */
   const refreshPriorityItems = async (): Promise<void> => {
-    if (cachedMode === "off") {
+    if (cachedMode === "off" && !cachedSendGate) {
       cachedPriorityItems = [];
       return;
     }
@@ -2309,6 +2321,61 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     );
   };
 
+  const findingsOf = (text: string, field?: HTMLElement): [RawMatch[], RawMatch[]] => {
+    const matches = detectGuardFindings(text, field);
+    return [matches, detectDisabledCategoryFindings(text, matches)];
+  };
+  const loginAllowed = (target: HTMLElement, matches: RawMatch[], disabledCount: number,
+    combined?: string, track = true): boolean => {
+    const allowance = disabledCount > 0 ? { allowed: false as const }
+      : evaluateLoneLoginEmailAllowance(target, matches, doc,
+          (v) => detectGuardFindings(v), combined);
+    if (!allowance.allowed) return false;
+    if (track && allowance.form && isInputElement(target)) {
+      trackAllowedLoginField(allowance.form, target as HTMLInputElement);
+    }
+    showLoginModeIndicator(doc);
+    notifyLoginModeBadge(true);
+    void recordLoginModeAllowance(pageOrigin());
+    return true;
+  };
+  const policyCompliance = (text: string, matches: RawMatch[], kind: "paste" | "share" | "upload") => {
+    const url = pageUrl();
+    const destination = classifyDestination(url);
+    const policyEval = evaluateSitePolicies(cachedSitePolicies, url, matches);
+    const complianceEval = evaluateComplianceScore(
+      extractComplianceFindings(text, matches), destination, kind);
+    return {
+      destination, policyEval, complianceEval,
+      isPolicyBlocked: policyEval.hasMatch && policyEval.action === "block",
+      isComplianceBlocked: complianceEval.decision === "BLOCK",
+      isRedactOnly: policyEval.hasMatch && policyEval.action === "redact",
+      isWarnOnly: policyEval.hasMatch && policyEval.action === "warn",
+    };
+  };
+  const auditBlocked = (pc: ReturnType<typeof policyCompliance>): void =>
+    auditPolicyEnforced(pageHostname(), { policyId: pc.policyEval.matchedPolicy?.id, policyAction: pc.isPolicyBlocked ? "block" : "compliance_block", complianceScore: pc.complianceEval.riskScore, complianceBand: pc.complianceEval.riskBand, complianceReason: pc.complianceEval.reason, destinationCategory: pc.destination.category, complianceAction: "BLOCK", outcome: "denied", });
+
+  const auditOk = (pc: ReturnType<typeof policyCompliance>): void =>
+    auditPolicyEnforced(pageHostname(), { policyId: pc.policyEval.matchedPolicy?.id, policyAction: pc.policyEval.action, outcome: "ok", });
+  const blockedDialog = (target: HTMLElement, matches: RawMatch[],
+    pc: ReturnType<typeof policyCompliance>, subtitle: string, toastMsg: string,
+    title?: string, complianceReason?: string): void => {
+    auditBlocked(pc);
+    const t = title || (pc.isPolicyBlocked
+      ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked");
+    try {
+      openDialog(target, matches, {
+        title: t, subtitle,
+        complianceScore: pc.complianceEval.riskScore,
+        complianceBand: pc.complianceEval.riskBand,
+        complianceReason: complianceReason ?? pc.complianceEval.reason,
+        policyBlocked: true, onSanitize: () => {}, onCancel: () => {},
+      });
+      toastIf(t, toastMsg, "danger");
+    } catch { /* fail closed */ }
+  };
+
   const categoryOffLabels = (matches: RawMatch[]): string =>
     [...new Set(matches.map((m) => CATEGORY_LABELS[m.category] ?? m.category))].join(", ");
 
@@ -2366,8 +2433,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // Proceed/Sanitize restore this selection when they insert.
     const saved = savedSelection ?? captureTextSelection(target);
 
-    const matches = detectGuardFindings(text, target);
-    const disabledMatches = detectDisabledCategoryFindings(text, matches);
+    const [matches, disabledMatches] = findingsOf(text, target);
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a paste must not pass silently: intercept and
     // disclose, offering an explicit proceed-anyway or unlock path. The same
@@ -2441,26 +2507,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         combinedResultValue = existingVal.slice(0, s) + text + existingVal.slice(e);
       }
     }
-    const loginAllowance =
-      disabledMatches.length > 0
-        ? { allowed: false as const }
-        : evaluateLoneLoginEmailAllowance(
-            target,
-            matches,
-            doc,
-            (otherVal) => detectGuardFindings(otherVal),
-            combinedResultValue
-          );
-    if (loginAllowance.allowed) {
-      if (loginAllowance.form && isInputElement(target)) {
-        trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
-      }
-      showLoginModeIndicator(doc);
-      notifyLoginModeBadge(true);
-      const origin = pageOrigin();
-      void recordLoginModeAllowance(origin);
-      return;
-    }
+    if (loginAllowed(target, matches, disabledMatches.length, combinedResultValue)) return;
 
     recentlyInterceptedTargets.set(target, Date.now());
 
@@ -2472,14 +2519,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       originalEvent.stopPropagation();
     }
 
-    const currentUrl = pageUrl();
-    const destination = classifyDestination(currentUrl);
-    const complianceFindings = extractComplianceFindings(text, matches);
-    const complianceEval = evaluateComplianceScore(complianceFindings, destination, "paste");
-    const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
+    const pc = policyCompliance(text, matches, "paste");
+    const { policyEval, complianceEval, isPolicyBlocked, isComplianceBlocked, isRedactOnly, isWarnOnly } = pc;
 
-    const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
-    const isComplianceBlocked = complianceEval.decision === "BLOCK";
     // Mixed paste: enabled findings drive policy/compliance, but a
     // disabled-category value in the same paste is listed and disclosed,
     // and Sanitize redacts it too — never left raw in "sanitized" text.
@@ -2487,65 +2529,18 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const mixedNote = categoryOffMixedNote(disabledMatches);
 
     if (isPolicyBlocked || isComplianceBlocked) {
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void recordAudit({
-          ts: new Date().toISOString(),
-          action: "policy_enforced",
-          host: pageHostname(),
-          policyId: policyEval.matchedPolicy?.id,
-          policyAction: isPolicyBlocked ? "block" : "compliance_block",
-          complianceScore: complianceEval.riskScore,
-          complianceBand: complianceEval.riskBand,
-          complianceReason: complianceEval.reason,
-          destinationCategory: destination.category,
-          complianceAction: "BLOCK",
-          outcome: "denied",
-        }).catch(() => {});
-      }
-      try {
-        openDialog(target, allMatches, {
-          title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-          subtitle:
-            (isPolicyBlocked
-              ? `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits pasting ${policyEval.matchedCategories.join(", ")} on this site.`
-              : complianceEval.reason) + mixedNote,
-          complianceScore: complianceEval.riskScore,
-          complianceBand: complianceEval.riskBand,
-          complianceReason: complianceEval.reason + mixedNote,
-          policyBlocked: true,
-          onSanitize: () => {},
-          onCancel: () => {},
-        });
-        if (effectiveSettings.notificationPrefs?.toastEnabled) {
-          showToast({
-            title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-            message: isPolicyBlocked
-              ? `Pasting blocked by policy "${policyEval.matchedPolicy?.name}".`
-              : complianceEval.reason,
-            level: "danger",
-            durationMs: 4000,
-          });
-        }
-      } catch {
-        // fail closed
-      }
+      blockedDialog(target, allMatches, pc,
+        (isPolicyBlocked
+          ? `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits pasting ${policyEval.matchedCategories.join(", ")} on this site.`
+          : complianceEval.reason) + mixedNote,
+        isPolicyBlocked ? `Pasting blocked by policy "${policyEval.matchedPolicy?.name}".` : complianceEval.reason,
+        undefined, complianceEval.reason + mixedNote);
       return;
     }
 
-    const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
-    const isWarnOnly = policyEval.hasMatch && policyEval.action === "warn";
 
     if (policyEval.hasMatch && (isRedactOnly || isWarnOnly)) {
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void recordAudit({
-          ts: new Date().toISOString(),
-          action: "policy_enforced",
-          host: pageHostname(),
-          policyId: policyEval.matchedPolicy?.id,
-          policyAction: policyEval.action,
-          outcome: "ok",
-        }).catch(() => {});
-      }
+      auditOk(pc);
     }
 
     try {
@@ -2599,11 +2594,14 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   const stopEventPropagation = (e: Event): void => {
-    if (typeof e.stopImmediatePropagation === "function") {
-      e.stopImmediatePropagation();
-    } else if (typeof e.stopPropagation === "function") {
-      e.stopPropagation();
-    }
+    if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+    else if (typeof e.stopPropagation === "function") e.stopPropagation();
+  };
+  const blockEvent = (e: Event): void => { e.preventDefault(); stopEventPropagation(e); };
+  const dialogBlock = (e: Event): boolean => {
+    if (!isDialogActive()) return false;
+    blockEvent(e);
+    return true;
   };
 
   const approvedSyntheticEvents = new WeakSet<Event>();
@@ -2665,30 +2663,101 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     return postText.slice(prefixLen, postEnd);
   };
 
+  // Paste/drop into a closed root retargets to the host, but the
+  // clipboard text itself is readable: scan it. Accessible root
+  // (Chromium): hand the inner editable to the normal paste flow so
+  // Sanitize inserts inside. Inaccessible: block with an honest dialog
+  // — sanitized text cannot be inserted into a root we cannot reach,
+  // and Proceed replays the event on the host, which may not land.
+  // Clean paste passes and timestamps the host so the following
+  // beforeinput insertFromPaste (often dataTransfer-null) is not
+  // re-blocked as unscannable. Paste Shield Off passes untouched
+  // (Send Gate still gates the send); the paste itself is editor
+  // evidence for that gate either way.
+  const closedPaste = (host: HTMLElement, text: string, e: Event, unscannable = false): boolean => {
+    editorHosts.add(host);
+    if (dialogBlock(e)) return true;
+    if (cachedMode === "off") return false;
+    if (!unscannable && !text.trim()) return false;
+    const [matches, disabled] = unscannable ? [[], []] as [RawMatch[], RawMatch[]] : findingsOf(text, host);
+    if (!unscannable && !matches.length && !disabled.length && !priorityUnchecked()) {
+      cleanPasteAt.set(host, Date.now());
+      return false;
+    }
+    blockEvent(e);
+    const root = getAccessibleShadowRoot(host);
+    if (root && !unscannable) {
+      const inner = editablesIn(root);
+      let active: Element | null = root.activeElement;
+      while (active && getAccessibleShadowRoot(active)?.activeElement) {
+        active = getAccessibleShadowRoot(active)!.activeElement;
+      }
+      const target = (active && inner.includes(active as HTMLElement) ? active : inner[0]) as HTMLElement | undefined;
+      if (target) { handlePastedContent(text, target, e); return true; }
+    }
+    const pc = policyCompliance(text, matches, "paste");
+    const { policyEval, complianceEval, isPolicyBlocked, isComplianceBlocked, isRedactOnly, isWarnOnly } = pc;
+    const blocked = (policyEval.hasMatch && policyEval.action === "block") ||
+      complianceEval.decision === "BLOCK";
+    try {
+      openDialog(host, [...matches, ...disabled], {
+        title: "GovernWorld — Paste into closed component",
+        subtitle: unscannable
+          ? "Paste into a closed component; clipboard text could not be read or scanned. Keep blocked, or proceed anyway (replay may not reach the inner composer)."
+          : "Sensitive paste intercepted, but sanitized text cannot be inserted into this closed component. Keep blocked, or proceed anyway (replay may not reach the inner composer; turn Paste Shield off in the popup to paste here regularly).",
+        sanitizeLabel: "Keep blocked",
+        rawLabel: blocked ? undefined : "Proceed anyway",
+        onSanitize: () => {},
+        onRaw: () => {
+          approvedSyntheticEvents.add(e);
+          try { host.dispatchEvent(e); } catch { /* replay is best-effort */ }
+        },
+        onCancel: () => {},
+      });
+    } catch { /* fail closed: paste stays blocked */ }
+    return true;
+  };
+  const closedHostOf = (e: Event): HTMLElement | null => {
+    const host = eventEls(e)[0];
+    return host && isHtmlElement(host) && (host.tagName || "").includes("-") && !host.shadowRoot
+      ? host : null;
+  };
+  const editableOf = (e: Event): HTMLElement | null => {
+    for (const el of eventEls(e)) {
+      const target = resolveEditableTarget(el);
+      if (target && isEditableElement(target)) return target;
+    }
+    return null;
+  };
+
   const onPaste = (e: ClipboardEvent) => {
-    const target = e.target;
-    if (!isEditableElement(target)) return;
-    if (isDialogActive()) {
-      e.preventDefault();
-      stopEventPropagation(e);
+    if (approvedSyntheticEvents.has(e)) return;
+    const target = editableOf(e);
+    if (!target) {
+      const host = closedHostOf(e);
+      if (host) closedPaste(host, extractClipboardText(e.clipboardData), e);
       return;
     }
-
+    if (dialogBlock(e)) return;
     const text = extractClipboardText(e.clipboardData);
-    if (text) {
-      handlePastedContent(text, target, e);
-    }
+    if (text) handlePastedContent(text, target, e);
   };
 
   const onBeforeInput = (e: InputEvent) => {
     if (e.inputType !== "insertFromPaste" && e.inputType !== "insertFromDrop") return;
-    const target = e.target;
-    if (!isEditableElement(target)) return;
-    if (isDialogActive()) {
-      e.preventDefault();
-      stopEventPropagation(e);
+    const target = editableOf(e);
+    if (!target) {
+      const host = closedHostOf(e);
+      if (host) {
+        const text = extractClipboardText(e.dataTransfer);
+        if (text) closedPaste(host, text, e);
+        else if (cachedMode !== "off" && Date.now() - (cleanPasteAt.get(host) || 0) > 1000) {
+          closedPaste(host, "", e, true);
+        } else editorHosts.add(host);
+      }
       return;
     }
+    if (dialogBlock(e)) return;
     if (cachedMode === "off") return;
 
     const text = extractClipboardText(e.dataTransfer);
@@ -2717,8 +2786,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       const diff = extractInsertedDiff(preText, postText);
       if (!diff) return;
 
-      const diffMatches = detectGuardFindings(diff, target);
-      const diffDisabled = detectDisabledCategoryFindings(diff, diffMatches);
+      const [diffMatches, diffDisabled] = findingsOf(diff, target);
       const candidateText =
         diffMatches.length > 0 || diffDisabled.length > 0 ? diff : postText;
       const matches =
@@ -2736,25 +2804,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         return;
       }
 
-      const loginAllowance =
-        disabledMatches.length > 0 || matches.length === 0
-          ? { allowed: false as const }
-          : evaluateLoneLoginEmailAllowance(
-              target,
-              matches,
-              doc,
-              (otherVal) => detectGuardFindings(otherVal),
-              postText
-            );
-      if (loginAllowance.allowed) {
+      if (matches.length && loginAllowed(target, matches, disabledMatches.length, postText)) {
         autofillTracker.markInspected(key, postText);
-        if (loginAllowance.form && isInputElement(target)) {
-          trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
-        }
-        showLoginModeIndicator(doc);
-        notifyLoginModeBadge(true);
-        const origin = pageOrigin();
-        void recordLoginModeAllowance(origin);
         return;
       }
 
@@ -2810,18 +2861,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const blockingPolicy = matchingPolicies.find((p) => p.action === "block");
     if (blockingPolicy) {
       onReject();
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void recordAudit({
-          ts: new Date().toISOString(),
-          action: "policy_enforced",
-          host: pageHostname(),
-          policyId: blockingPolicy.id,
-          policyAction: "block",
-          destinationCategory: destCategory as any,
-          complianceAction: "BLOCK",
-          outcome: "denied",
-        }).catch(() => {});
-      }
+      auditPolicyEnforced(pageHostname(), { policyId: blockingPolicy.id, policyAction: "block", destinationCategory: destCategory as any, complianceAction: "BLOCK", outcome: "denied", });
       try {
         openDialog(anchor, [], {
           title: "GovernWorld — Upload Blocked",
@@ -2830,14 +2870,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
           onSanitize: () => {},
           onCancel: () => {},
         });
-        if (effectiveSettings.notificationPrefs?.toastEnabled) {
-          showToast({
-            title: "GovernWorld — Upload Blocked",
-            message: `Blocked "${file.name}" under policy "${blockingPolicy.name}".`,
-            level: "danger",
-            durationMs: 4000,
-          });
-        }
+        toastIf("GovernWorld — Upload Blocked", `Blocked "${file.name}" under policy "${blockingPolicy.name}".`, "danger");
       } catch {
         // fail closed
       }
@@ -2871,17 +2904,23 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
   };
 
   const onDrop = async (e: DragEvent) => {
-    if (cachedMode === "off") return;
+    markEditor(e);
     const rawTarget = e.target;
-    const editable = isEditableElement(rawTarget);
+    const editable = isEditableElement(rawTarget) || !!editableOf(e);
+    // Text dropped into a closed root: scan the payload like a paste.
+    if (!editable) {
+      const host = closedHostOf(e);
+      const text = host ? extractClipboardText(e.dataTransfer) : "";
+      if (host && text) { closedPaste(host, text, e); return; }
+    }
+    if (cachedMode === "off") return;
     const files = e.dataTransfer?.files;
     const hasFiles = Boolean(files && files.length > 0);
     const currentUrl = pageUrl();
     const { inspect, dest, matchingPolicies } = shouldInspectFileTransfer(currentUrl);
     if (isDialogActive()) {
       if (editable || (hasFiles && inspect)) {
-        e.preventDefault();
-        stopEventPropagation(e);
+        blockEvent(e);
       }
       return;
     }
@@ -2891,8 +2930,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       // intercepted when actual files are dropped on a guarded destination.
       // Plain text dropped onto non-editable DOM remains untouched.
       if (!hasFiles || !inspect || !files) return;
-      e.preventDefault();
-      stopEventPropagation(e);
+      blockEvent(e);
       const anchor = isHtmlElement(rawTarget) ? rawTarget : (doc.body || doc.documentElement);
       for (const file of Array.from(files)) {
         if (isInspectableTextFile(file) && typeof file.text === "function") {
@@ -2901,9 +2939,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
             if (fileText) {
               const matches = detectGuardFindings(fileText);
               if (matches.length > 0) {
-                const complianceFindings = extractComplianceFindings(fileText, matches);
-                const complianceEval = evaluateComplianceScore(complianceFindings, dest, "upload");
-                const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
+                const pc = policyCompliance(fileText, matches, "upload");
+                const { policyEval, complianceEval, isPolicyBlocked, isComplianceBlocked, isRedactOnly } = pc;
                 const blocked =
                   complianceEval.decision === "BLOCK" || (policyEval.hasMatch && policyEval.action === "block");
                 try {
@@ -2952,10 +2989,9 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       return;
     }
 
-    const target = rawTarget;
+    const target = (editableOf(e) ?? rawTarget) as HTMLElement;
     // Synchronous preventDefault to block the drop before any async work
-    e.preventDefault();
-    stopEventPropagation(e);
+    blockEvent(e);
 
     const text = extractClipboardText(e.dataTransfer);
     if (text) {
@@ -2997,98 +3033,237 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     void onDrop(e as DragEvent);
   };
 
-  const SEND_BUTTON_SELECTOR = "button[data-testid*='send'], button[aria-label*='Send' i], button[type='submit']";
-  const COMPOSER_CONTAINER_SELECTOR = "[data-testid*='chat'], [class*='chat'], [class*='prompt'], [class*='composer'], form";
-
   const isDisabledButton = (btn: HTMLElement): boolean =>
     Boolean((btn as HTMLButtonElement).disabled) || btn.getAttribute?.("aria-disabled") === "true";
 
   const matchesSendButtonSelector = (el: HTMLElement): boolean => {
-    if (el.tagName !== "BUTTON") return false;
+    const tag = el.tagName?.toUpperCase() || "";
+    const attrType = (el.getAttribute?.("type") || "").toLowerCase();
+    if ((tag === "BUTTON" || tag === "INPUT") && (attrType === "submit" || attrType === "image")) return true;
+    // A container wrapping the composer is not a send control, however it
+    // is labelled ("Send a message" region): clicking into it must pass.
+    // Editable elements themselves are gated on Enter/submit, not as buttons.
+    // A wrapper whose only light text is "Send" (the composer sits in a
+    // closed root, invisible to textContent) must not swallow the event
+    // as a send button either: a real control inside it is the control.
+    if (tag === "BODY" || tag === "HTML") return false;
     try {
-      if (typeof el.matches === "function") {
-        return el.matches(SEND_BUTTON_SELECTOR);
-      }
-    } catch {
-      // ignore selector mismatch in minimal DOM shims
+      if (el.querySelector?.("textarea,[contenteditable],[role='textbox'],button,[role='button'],input[type='submit']")) return false;
+    } catch { /* mock DOM */ }
+    const labelledBy = (el.getAttribute?.("aria-labelledby") || "")
+      .split(/\s+/).filter(Boolean)
+      .map((id) => { try { return el.ownerDocument?.getElementById(id)?.textContent || ""; } catch { return ""; } })
+      .join(" ");
+    const attrLabel = ["data-testid", "data-action", "name", "aria-label", "alt", "title", "value"]
+      .map((a) => el.getAttribute?.(a) || "").concat(labelledBy).join(" ").toLowerCase();
+    const attrLabelled = /\b(send|submit)\b/.test(attrLabel) || attrLabel.includes("send-") || attrLabel.includes("send_");
+    // Non-button send controls (div/span/li/p with a Send label or short
+    // Send text) are as much a send path as <button>: gate them too.
+    // Text must be short and lead with send/submit, so prose mentioning
+    // sending ("please send the report", "Sender info") does not match.
+    const text = (el.textContent || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const textLabelled = text.length <= 32 && /^(send|submit)\b/.test(text);
+    if (attrLabelled || textLabelled) return true;
+    // Implicit submit: <button> missing/invalid type defaults to submit
+    // when form-associated. FP guard: chat toolbars forget type="button"
+    // (Cancel/Attach/Model/menu toggles) — a labelled non-send or toggle
+    // default button passes the click gate; a real submission is still
+    // caught by the submit-event gate. Unlabelled/icon (↑) stays gated.
+    if (tag === "BUTTON" && !["button", "reset", "submit"].includes(attrType) &&
+        (el.closest?.("form") || el.getAttribute?.("form"))) {
+      if (el.hasAttribute?.("aria-haspopup") || el.hasAttribute?.("aria-expanded") || el.hasAttribute?.("aria-pressed")) return false;
+      const label = `${attrLabel} ${text}`;
+      return !(/[a-z]{2,}/.test(label) &&
+        !/\b(send|submit|reply|publish|post|share|save|ask|generate|go|continue|confirm|apply|search|login|sign|join|create|start|run|done|finish|complete|checkout|pay|book|order|register|verify|approve|accept|comment|next|ok|yes)\b/.test(label));
     }
-    const testId = (el.getAttribute?.("data-testid") || "").toLowerCase();
-    const aria = (el.getAttribute?.("aria-label") || "").toLowerCase();
-    const btnType = (el.getAttribute?.("type") || (el as HTMLButtonElement).type || "").toLowerCase();
-    return testId.includes("send") || aria.includes("send") || btnType === "submit";
+    // Icon-only controls identified only by class/id (send-icon, icon-send,
+    // submitBtn, #sendButton): exact send/submit token, so sender/sending/
+    // unsend do not match. Gate only blocks when composer holds findings.
+    const ident = `${el.id || ""} ${el.getAttribute?.("class") || ""}`
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/);
+    return ident.includes("send") || ident.includes("submit");
   };
 
   const resolveSendButtonFromTarget = (rawTarget: unknown): HTMLElement | null => {
-    if (!isHtmlElement(rawTarget)) return null;
-    if (rawTarget.id?.startsWith("gw-btn-")) return null;
-    let btn: HTMLElement | null = null;
+    const start = rawTarget as Element | null;
+    if (!start || typeof start !== "object") return null;
+    if ((start as HTMLElement).id?.startsWith("gw-btn-")) return null;
     try {
-      if (typeof rawTarget.closest === "function") {
-        btn = rawTarget.closest(SEND_BUTTON_SELECTOR) as HTMLElement | null;
+      if ((start as HTMLElement).closest?.("[id^='gw-'], [id^='__governworld']")) return null;
+    } catch { /* mock DOM */ }
+    // Icon/svg/path children: walk up through every element ancestor,
+    // including a labelled <svg> itself, to the actionable control.
+    let node: Element | null = start;
+    for (let depth = 0; node && depth < 64; depth++) {
+      if (matchesSendButtonSelector(node as HTMLElement)) {
+        return isDisabledButton(node as HTMLElement) ? null : (node as HTMLElement);
       }
-    } catch {
-      btn = null;
-    }
-    if (!btn && matchesSendButtonSelector(rawTarget)) {
-      btn = rawTarget;
-    }
-    if (!btn || isDisabledButton(btn)) return null;
-    let inComposer = false;
-    try {
-      inComposer = Boolean(btn.closest?.(COMPOSER_CONTAINER_SELECTOR));
-    } catch {
-      inComposer = false;
-    }
-    return inComposer ? btn : null;
-  };
-
-  const findSendButton = (target: HTMLElement): HTMLElement | null => {
-    let container: Element | null = null;
-    try {
-      container = target.closest?.(COMPOSER_CONTAINER_SELECTOR) ?? target.parentElement;
-    } catch {
-      container = target.parentElement ?? null;
-    }
-    if (!container || typeof container.querySelector !== "function") return null;
-    try {
-      const btn = container.querySelector(SEND_BUTTON_SELECTOR);
-      if (isHtmlElement(btn) && !isDisabledButton(btn)) {
-        return btn;
-      }
-    } catch {
-      // ignore unsupported selector in mock DOMs
+      node = node.parentElement;
     }
     return null;
   };
 
-  const findComposerInputForSendButton = (btn: HTMLElement): HTMLElement | null => {
-    let container: Element | null = null;
+  // Composed events from shadow DOM retarget e.target to the host at the
+  // document listener; composedPath() still names the real inner nodes.
+  const eventEls = (e: Event): Element[] => {
     try {
-      container = btn.closest?.(COMPOSER_CONTAINER_SELECTOR) ?? btn.parentElement;
-    } catch {
-      container = btn.parentElement ?? null;
-    }
-    if (!container || typeof container.querySelectorAll !== "function") return null;
+      const path = e.composedPath?.() || [];
+      const els = path.filter((n) => n && (n as Node).nodeType === 1) as Element[];
+      if (els.length) return els;
+    } catch { /* mock DOM */ }
+    return e.target && (e.target as Node).nodeType === 1 ? [e.target as Element] : [];
+  };
+  // querySelectorAll piercing open shadow roots (clean light fields must
+  // not shadow a sensitive shadow composer, and vice versa).
+  const deepAll = (root: ParentNode, selector: string, out: Element[] = []): Element[] => {
+    try { out.push(...Array.from(root.querySelectorAll(selector))); } catch { /* mock */ }
     try {
-      const candidates = Array.from(
-        container.querySelectorAll(
-          "textarea, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox'], input[type='text'], input[type='search'], input[type='url'], input:not([type])"
-        )
-      );
-      let firstPromptInput: HTMLElement | null = null;
-      for (const candidate of candidates) {
-        if (!isHtmlElement(candidate) || !isEditableElement(candidate)) continue;
-        if (!isPromptOrSendableInput(candidate)) continue;
-        if (!firstPromptInput) firstPromptInput = candidate;
-        if (getElementText(candidate).trim().length > 0) return candidate;
+      for (const el of Array.from(root.querySelectorAll("*"))) {
+        // chrome.dom pierces closed roots in Chromium: scannable, not blocked.
+        const sh = getAccessibleShadowRoot(el);
+        if (sh) deepAll(sh, selector, out);
       }
-      return firstPromptInput;
-    } catch {
-      return null;
-    }
+    } catch { /* mock */ }
+    return out;
   };
 
-  const dispatchApprovedSend = (target: HTMLElement, explicitBtn?: HTMLElement | null): void => {
+  // Closed-host editor evidence: a recorded/marked/intent host the user
+  // has actually typed/pasted into (events retarget to the host), or that
+  // holds focus inside its root. Mere closed-root existence is NOT
+  // evidence — innocuous widgets (datepicker, video player) have closed
+  // roots too and must pass. Firefox residual: a generic-named closed
+  // composer, pre-filled, with no intent/typing/focus evidence, clicked
+  // via its send control or a light-DOM Send, cannot be told apart from
+  // such a widget where chrome.dom is unavailable (Firefox/Safari) and
+  // passes; Enter/submit/insertParagraph/paste still gate on event shape,
+  // focus, or the clipboard text itself.
+  const editorHosts = new WeakSet<Element>();
+  const cleanPasteAt = new WeakMap<Element, number>();
+  const pairedBtns = new WeakSet<Element>();
+  const composerIntent = (el: HTMLElement): boolean =>
+    /(^|[^a-z])(chat|composer|prompt|textbox)([^a-z]|$)/.test(
+      `${el.tagName} ${el.id} ${el.getAttribute?.("class") || ""} ${el.getAttribute?.("aria-label") || ""} ${el.getAttribute?.("role") || ""} ${el.getAttribute?.("title") || ""}`.toLowerCase());
+  const focusEvidence = (el: Element): boolean => {
+    let a: Element | null = doc.activeElement;
+    while (a) {
+      if (a === el) return !el.hasAttribute?.("tabindex") && el.getAttribute?.("contenteditable") !== "true";
+      a = (a as HTMLElement).shadowRoot?.activeElement || null;
+    }
+    return false;
+  };
+  const closedEvidence = (el: Element): boolean =>
+    isRecordedClosedShadowHost(el) || !!el.hasAttribute?.("data-gw-closed-shadow") ||
+    composerIntent(el as HTMLElement) || editorHosts.has(el) || focusEvidence(el);
+  const markEditor = (e: Event): void => {
+    const el = eventEls(e)[0];
+    if (el && (el.tagName || "").includes("-") && !getAccessibleShadowRoot(el) && closedEvidence(el)) {
+      editorHosts.add(el);
+    }
+  };
+  const editablesIn = (root: ParentNode): HTMLElement[] =>
+    deepAll(root, "textarea,[contenteditable],[role='textbox'],input")
+      .filter((c): c is HTMLElement => isHtmlElement(c) && isEditableElement(c) &&
+        ((c as HTMLInputElement).type || "").toLowerCase() !== "password");
+  const allSends = (root: ParentNode): HTMLElement[] =>
+    deepAll(root, "button,[role='button'],input,div,span,li,p,a,img,svg")
+      .filter((el): el is HTMLElement => isHtmlElement(el) && !isDisabledButton(el) && matchesSendButtonSelector(el));
+  // Two-send pairing: when every composer has its own send control, the
+  // clicked send belongs to the nearest preceding composer (else nearest
+  // following), so a clean composer is not FP-blocked by a sensitive one
+  // elsewhere. Fewer sends than composers stays fail-closed (sensitive
+  // preference in the caller).
+  const nearestInOrder = (el: Element, list: HTMLElement[], root: ParentNode, before: boolean): HTMLElement | null => {
+    // Composed-tree order: shadow contents sit at their host's position,
+    // so nested composers/sends pair with their neighbours, not by the
+    // breadth-first order a piercing querySelectorAll would give.
+    const order = new Map<Element, number>();
+    let next = 0;
+    const walk = (n: ParentNode): void => {
+      for (const child of Array.from(n.children || [])) {
+        order.set(child, next++);
+        const sh = getAccessibleShadowRoot(child);
+        if (sh) walk(sh);
+        walk(child);
+      }
+    };
+    walk(root);
+    const at = order.get(el);
+    if (at === undefined) return null;
+    const sorted = [...list].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    const rev = [...sorted].reverse();
+    const near = (l: HTMLElement[], lt: boolean) =>
+      l.find((c) => lt ? (order.get(c) ?? 0) < at : (order.get(c) ?? 0) > at);
+    return near(before ? rev : sorted, before) || near(before ? sorted : rev, !before) || null;
+  };
+  const pairComposer = (btn: HTMLElement, list: HTMLElement[], sends: HTMLElement[], root: ParentNode): HTMLElement | null =>
+    list.length > 1 && sends.length >= list.length ? nearestInOrder(btn, list, root, true) : null;
+
+  const findSendButton = (target: HTMLElement): HTMLElement | null => {
+    // Approved-send replay must press THIS composer's send, not the
+    // first send on the page, when several composers each have one.
+    const sends = allSends(doc);
+    return sends.length > 1 ? nearestInOrder(target, sends, doc, false) || sends[0] : sends[0] || null;
+  };
+
+  const findComposerInputForSendButton = (btn: HTMLElement): HTMLElement | null => {
+    pairedBtns.delete(btn); // re-earned below only if pairing applies now
+    // Climb to body (crossing shadow hosts), collecting editables piercing
+    // shadow roots. A clean field must not shadow a sensitive one: prefer
+    // the first field with findings, else first non-empty, else first.
+    const seen = new Set<Element>();
+    let candidates: HTMLElement[] = [];
+    const collect = (root: ParentNode) => {
+      for (const c of editablesIn(root)) {
+        if (!seen.has(c)) { seen.add(c); candidates.push(c); }
+      }
+    };
+    // Form-associated button submits only its form: scope to that form so
+    // a sensitive composer elsewhere cannot FP-block an unrelated form.
+    // No editable in the form -> fall through to the climb (SPA composer).
+    const formId = btn.getAttribute?.("form");
+    const form = btn.closest?.("form") || (formId ? doc.getElementById(formId) : null);
+    if (form) {
+      collect(form);
+      if (formId) collect(doc);
+      // collect(doc) above would widen; keep only form-associated fields.
+      if (formId) {
+        candidates = candidates.filter(
+          (c) => form.contains(c) || c.getAttribute?.("form") === formId
+        );
+      }
+    }
+    if (!candidates.length) {
+      let node: Element | null = btn;
+      for (let depth = 0; node && depth < 64; depth++) {
+        collect(node);
+        if (node === doc.body || node === doc.documentElement) break;
+        node = node.parentElement ||
+          ((node.getRootNode?.() as ShadowRoot | undefined)?.host as Element | undefined) || null;
+      }
+    }
+    if (candidates.length > 1) {
+      const paired = pairComposer(btn, candidates, allSends(doc), doc);
+      if (paired) { pairedBtns.add(btn); return paired; }
+    }
+    let firstNonEmpty: HTMLElement | null = null;
+    for (const c of candidates) {
+      const text = getElementText(c);
+      if (!text.trim()) continue;
+      if (!firstNonEmpty) firstNonEmpty = c;
+      const [matches, disabled] = findingsOf(text, c);
+      if (disabled.length) return c;
+      if (matches.length) {
+        // A lone login email must not shadow a real finding elsewhere.
+        const login = evaluateLoneLoginEmailAllowance(c, matches, doc, (v) => detectGuardFindings(v));
+        if (!login.allowed) return c;
+      } else if (priorityUnchecked()) return c;
+    }
+    return firstNonEmpty || candidates[0] || null;
+  };
+
+  const dispatchApprovedSend = (target: HTMLElement, explicitBtn?: HTMLElement | null, activationType?: string): void => {
     try {
       const form = target.closest?.("form") as HTMLFormElement | null;
       if (form) {
@@ -3103,12 +3278,19 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     const btn = explicitBtn && !isDisabledButton(explicitBtn) ? explicitBtn : findSendButton(target);
     if (btn) {
+      // Replay the activation the site actually sends on: a pointerdown/
+      // mousedown sender never sees a synthetic click, and re-pressing
+      // would loop the dialog on unchanged text.
+      const replay = activationType && ["click", "dblclick", "beforeinput", "pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend"].includes(activationType)
+        ? activationType : "click";
       const clickEv =
-        typeof MouseEvent === "function"
-          ? new MouseEvent("click", { bubbles: true, cancelable: true })
+        replay === "beforeinput" && typeof InputEvent === "function"
+          ? new InputEvent(replay, { inputType: "insertParagraph", bubbles: true, composed: true, cancelable: true })
+          : typeof MouseEvent === "function"
+          ? new MouseEvent(replay, { bubbles: true, composed: true, cancelable: true })
           : typeof Event === "function"
-            ? new Event("click", { bubbles: true, cancelable: true })
-            : ({ type: "click", bubbles: true, cancelable: true } as Event);
+            ? new Event(replay, { bubbles: true, cancelable: true })
+            : ({ type: replay, bubbles: true, cancelable: true } as Event);
       approvedSyntheticEvents.add(clickEv);
       try {
         btn.dispatchEvent(clickEv);
@@ -3137,13 +3319,13 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     originalEvent: Event,
     explicitBtn?: HTMLElement | null
   ): void => {
-    if (!isEditableElement(target) || !isPromptOrSendableInput(target)) return;
+    if (!isEditableElement(target)) return;
+    if (((target as HTMLInputElement).type || "").toLowerCase() === "password") return;
 
     const text = getElementText(target);
     if (!text || text.trim().length === 0) return;
 
-    const matches = detectGuardFindings(text, target);
-    const disabledMatches = detectDisabledCategoryFindings(text, matches);
+    const [matches, disabledMatches] = findingsOf(text, target);
     // A locked vault means Priority Items cannot be checked. Even when no
     // detector match is found, a prompt submission must not pass silently:
     // intercept and disclose, offering an explicit proceed-anyway or unlock.
@@ -3151,11 +3333,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const priorityLocked = priorityUnchecked();
     if (matches.length === 0 && disabledMatches.length === 0 && !priorityLocked) return;
     if (matches.length === 0 && (priorityLocked || disabledMatches.length > 0)) {
-      originalEvent.preventDefault();
-      stopEventPropagation(originalEvent);
+      blockEvent(originalEvent);
       if (disabledMatches.length > 0) {
         showCategoryOffDialog(target, disabledMatches, () => {
-          dispatchApprovedSend(target, explicitBtn);
+          dispatchApprovedSend(target, explicitBtn, originalEvent.type);
         });
         return;
       }
@@ -3174,91 +3355,26 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
 
     // Item 3: Login-aware input guard — allow a lone email ONLY in the primary username/email
     // field of an active login-classified form (text is already the full field value on Enter/Send).
-    const loginAllowance =
-      disabledMatches.length > 0
-        ? { allowed: false as const }
-        : evaluateLoneLoginEmailAllowance(target, matches, doc, (otherVal) =>
-            detectGuardFindings(otherVal)
-          );
-    if (loginAllowance.allowed) {
-      if (loginAllowance.form && isInputElement(target)) {
-        trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
-      }
-      showLoginModeIndicator(doc);
-      notifyLoginModeBadge(true);
-      const origin = pageOrigin();
-      void recordLoginModeAllowance(origin);
-      return;
-    }
+    if (loginAllowed(target, matches, disabledMatches.length)) return;
 
-    originalEvent.preventDefault();
-    stopEventPropagation(originalEvent);
+    blockEvent(originalEvent);
 
-    const currentUrl = pageUrl();
-    const destination = classifyDestination(currentUrl);
-    const complianceFindings = extractComplianceFindings(text, matches);
-    const complianceEval = evaluateComplianceScore(complianceFindings, destination, "paste");
-    const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
+    const pc = policyCompliance(text, matches, "paste");
+    const { policyEval, complianceEval, isPolicyBlocked, isComplianceBlocked, isRedactOnly, isWarnOnly } = pc;
 
-    const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
-    const isComplianceBlocked = complianceEval.decision === "BLOCK";
     const allMatches = [...matches, ...disabledMatches];
     const mixedNote = categoryOffMixedNote(disabledMatches);
 
     if (isPolicyBlocked || isComplianceBlocked) {
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void recordAudit({
-          ts: new Date().toISOString(),
-          action: "policy_enforced",
-          host: pageHostname(),
-          policyId: policyEval.matchedPolicy?.id,
-          policyAction: isPolicyBlocked ? "block" : "compliance_block",
-          complianceScore: complianceEval.riskScore,
-          complianceBand: complianceEval.riskBand,
-          complianceReason: complianceEval.reason,
-          destinationCategory: destination.category,
-          complianceAction: "BLOCK",
-          outcome: "denied",
-        }).catch(() => {});
-      }
-      try {
-        openDialog(target, allMatches, {
-          title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-          subtitle:
-            `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits prompts containing ${policyEval.matchedCategories.join(", ")} on this site.` +
-            mixedNote,
-          policyBlocked: true,
-          onSanitize: () => {},
-          onCancel: () => {},
-        });
-        if (effectiveSettings.notificationPrefs?.toastEnabled) {
-          showToast({
-            title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-            message: `Prompt blocked by policy "${policyEval.matchedPolicy?.name}".`,
-            level: "danger",
-            durationMs: 4000,
-          });
-        }
-      } catch {
-        // fail closed
-      }
+      blockedDialog(target, allMatches, pc,
+        `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits prompts containing ${policyEval.matchedCategories.join(", ")} on this site.` + mixedNote,
+        `Prompt blocked by policy "${policyEval.matchedPolicy?.name}".`);
       return;
     }
 
-    const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
-    const isWarnOnly = policyEval.hasMatch && policyEval.action === "warn";
 
     if (policyEval.hasMatch && (isRedactOnly || isWarnOnly)) {
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void recordAudit({
-          ts: new Date().toISOString(),
-          action: "policy_enforced",
-          host: pageHostname(),
-          policyId: policyEval.matchedPolicy?.id,
-          policyAction: policyEval.action,
-          outcome: "ok",
-        }).catch(() => {});
-      }
+      auditOk(pc);
     }
 
     try {
@@ -3276,18 +3392,11 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         onSanitize: () => {
           const sanitized = sanitizePastedText(text, allMatches, effectiveSettings.defaultStampText);
           replaceElementText(target, sanitized);
-          if (effectiveSettings.notificationPrefs?.toastEnabled) {
-            showToast({
-              title: "GovernWorld — Prompt Shield",
-              message: "Prompt sanitized safely before submission.",
-              level: "success",
-              durationMs: 3500,
-            });
-          }
-          dispatchApprovedSend(target, explicitBtn);
+          toastIf("GovernWorld — Prompt Shield", "Prompt sanitized safely before submission.", "success", 3500);
+          dispatchApprovedSend(target, explicitBtn, originalEvent.type);
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
-          dispatchApprovedSend(target, explicitBtn);
+          dispatchApprovedSend(target, explicitBtn, originalEvent.type);
         },
         onCancel: () => {},
       });
@@ -3296,49 +3405,252 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
   };
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (approvedSyntheticEvents.has(e) || cachedMode === "off") return;
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
-    const target = e.target;
-    if (!isHtmlElement(target) || !isEditableElement(target)) return;
-    if (!isPromptOrSendableInput(target)) return;
-    if (isDialogActive()) {
-      e.preventDefault();
-      e.stopPropagation();
+  // Closed shadow roots are unscannable by platform design: shadowRoot is
+  // null and composedPath() trims to the host, so a composer/send inside
+  // one gives the gate no text to scan. Fail closed on the send-shaped
+  // events that retarget to a custom-element host instead of passing them
+  // silently. Proceed-anyway replays on the host, which may not reach the
+  // inner composer; the dialog says so and names the Send Gate toggle.
+  // Narrow: a hyphenated tag alone is not evidence, and neither is a
+  // recorded/marked closed root by itself — innocuous widgets
+  // (date-picker, video-player) have closed roots and must pass clicks,
+  // Enter, and unrelated light-DOM Sends. Plausible composer = composer
+  // intent in the host's naming, observed typing/pasting into it
+  // (editorHosts), or focus evidence: a host that cannot itself take
+  // focus yet sits in the activeElement chain has a focused element
+  // inside its root. Submit/insertParagraph keep the wider
+  // recorded/marked net: those event shapes only fire from a form/editor.
+  // Hosts whose closed root chrome.dom can read are NOT exempt: events
+  // still retarget to the host, so accessibleHostGate below scans inside
+  // the root at event time instead of passing unscanned.
+  const isClosedShadowHost = (el: Element | undefined, intentRequired = true): el is HTMLElement =>
+    !!el && isHtmlElement(el) && !getAccessibleShadowRoot(el) &&
+    (el.tagName || "").includes("-") &&
+    !((el as HTMLElement).id || "").startsWith("__governworld") &&
+    !(el as HTMLElement).closest?.("[id^='gw-'], [id^='__governworld']") &&
+    (!intentRequired || composerIntent(el as HTMLElement) || editorHosts.has(el) || focusEvidence(el));
+  const hasPlausibleClosedComposer = (scope: ParentNode = doc): boolean => {
+    try {
+      // deepAll pierces open roots: a closed composer nested inside an
+      // open component is invisible to a light-DOM query.
+      return deepAll(scope, "*").some((el) => isClosedShadowHost(el));
+    } catch { return false; }
+  };
+  const blockUnscannableClosedShadow = (host: HTMLElement, e: Event, btn?: HTMLElement | null): void => {
+    blockEvent(e);
+    try {
+      openDialog(host, [], {
+        title: "GovernWorld — Cannot scan this composer",
+        subtitle:
+          "Closed shadow-DOM component: its text cannot be scanned before it leaves. Keep blocked, or proceed anyway (replay may not reach the inner composer; turn Send Gate off in the popup to send here regularly).",
+        sanitizeLabel: "Keep blocked",
+        rawLabel: "Proceed anyway",
+        onSanitize: () => {},
+        onRaw: () => dispatchApprovedSend(host, btn ?? null, e.type),
+        onCancel: () => {},
+      });
+    } catch {
+      // Fail closed: dialog fault leaves the send blocked.
+    }
+  };
+
+  // Accessible closed root (Chromium chrome.dom): readable, but send-shaped
+  // events still retarget to the host, so scan the inner composer here.
+  // Returns true when handled (blocked with dialog, or scanned clean).
+  const accessibleHostGate = (host: Element | undefined, e: Event, kind: string): boolean => {
+    if (!host || !isHtmlElement(host) || host.shadowRoot) return false;
+    const root = getAccessibleShadowRoot(host);
+    if (!root) return false;
+    if (dialogBlock(e)) return true;
+    const editables = editablesIn(root);
+    const pick = (list: HTMLElement[] = editables): HTMLElement | null => {
+      let firstNonEmpty: HTMLElement | null = null;
+      for (const c of list) {
+        const text = getElementText(c);
+        if (!text.trim()) continue;
+        if (!firstNonEmpty) firstNonEmpty = c;
+        if (detectGuardFindings(text, c).length || priorityUnchecked()) return c;
+      }
+      return firstNonEmpty || list[0] || null;
+    };
+    const sends = allSends(root);
+    const active = (root as ShadowRoot).activeElement as HTMLElement | null;
+    const isSpaceKey = kind === "enter" && ((e as KeyboardEvent).key === " " || (e as KeyboardEvent).code === "Space");
+    if (kind === "click") {
+      if (!sends.length) return false;
+      // Identify the clicked send by pointer coords across ALL sends:
+      // checking only the first let a second (sensitive) send escape
+      // and FP-blocked the first (clean) one. Coords outside every send
+      // = some other inner control (attach/model) — pass. Zero coords
+      // (keyboard/synthetic) use the focused send, else fail closed.
+      const me = e as MouseEvent;
+      let btn: HTMLElement | null = null;
+      if (me.clientX || me.clientY) {
+        const rects = sends.map((b) => { try { return b.getBoundingClientRect(); } catch { return null; } });
+        btn = sends[rects.findIndex((r) => !!r?.width && me.clientX >= r.left && me.clientX <= r.right &&
+          me.clientY >= r.top && me.clientY <= r.bottom)] || null;
+        if (!btn && rects.some((r) => r?.width)) return true;
+      }
+      const identified = !!btn || !!(active && sends.includes(active));
+      btn = btn || (active && sends.includes(active) ? active : null) || sends[0];
+      // Unidentified multi-send click (zero coords, no focus): fail
+      // closed on the sensitive composer instead of pairing to the first.
+      const composer = (identified ? pairComposer(btn, editables, sends, root) : null) ||
+        pick() || findComposerInputForSendButton(btn);
+      if (!composer) return false;
+      handlePromptSubmission(composer, e, btn);
+      return true;
+    }
+    if (active && isHtmlElement(active)) {
+      // Nested closed root: focus sits in the inner component.
+      if (active !== host && !active.shadowRoot && getAccessibleShadowRoot(active)) {
+        return accessibleHostGate(active, e, kind);
+      }
+      if (isEditableElement(active)) {
+        if (!isSpaceKey) {
+          handlePromptSubmission(active, e,
+            sends.length > 1 ? nearestInOrder(active, sends, root, false) : sends[0] || null);
+        }
+        return true;
+      }
+      if (sends.includes(active)) {
+        const composer = pairComposer(active, editables, sends, root) || pick() || findComposerInputForSendButton(active);
+        if (composer) handlePromptSubmission(composer, e, active);
+        return true;
+      }
+      if (kind !== "submit") return true; // Enter/Space on another inner control
+    }
+    const form = kind === "submit" ? deepAll(root, "form")[0] : undefined;
+    if (isSpaceKey) return editables.length > 0; // Space in a composer is typing
+    const scoped = form ? editables.filter((c) => deepAll(form, "*").includes(c)) : editables;
+    const composer = pick(scoped.length ? scoped : editables);
+    if (composer) { handlePromptSubmission(composer, e, sends[0] || null); return true; }
+    return !!form;
+  };
+
+  // Shared send-control gate (click/press/keyboard activation). A clean
+  // readable composer must not shadow a plausible closed composer the
+  // same Send may submit: fail closed unscannable. Paired two-send
+  // buttons are exempt — their composer is identified. Form-associated
+  // sends only consider closed composers inside their own form.
+  const gateSend = (btn: HTMLElement, e: Event): void => {
+    if (dialogBlock(e)) return;
+    const formId = btn.getAttribute?.("form");
+    const scope = btn.closest?.("form") || (formId ? doc.getElementById(formId) : null) || doc;
+    const composer = findComposerInputForSendButton(btn);
+    if (!composer) {
+      if (hasPlausibleClosedComposer(scope)) blockUnscannableClosedShadow(btn, e, btn);
       return;
     }
+    const text = getElementText(composer);
+    const [found, disabledFound] = text.trim() ? findingsOf(text, composer) : [[], []];
+    const clean = !found.length && !disabledFound.length && !priorityUnchecked();
+    if (clean && !pairedBtns.has(btn) && hasPlausibleClosedComposer(scope)) {
+      blockUnscannableClosedShadow(btn, e, btn);
+      return;
+    }
+    handlePromptSubmission(composer, e, btn);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (approvedSyntheticEvents.has(e) || !cachedSendGate) return;
+    const isEnter =
+      e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter" ||
+      e.keyCode === 13 || (e as KeyboardEvent).which === 13;
+    const isSpace = e.key === " " || e.key === "Spacebar" || e.code === "Space";
+    if ((!isEnter && !isSpace) || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    const els = eventEls(e);
+    let target: HTMLElement | null = null;
+    for (const el of els) { target = resolveEditableTarget(el); if (target) break; }
+    if (!target || !isEditableElement(target)) {
+      // Closed host first: Enter retargeted from inside a closed root is
+      // never keyboard activation of a light-DOM ancestor that merely
+      // reads "Send" in light text. Space only gates when the focused
+      // inner element is the send control (accessible gate); in an
+      // unscannable root Space is typing, never gated.
+      if (accessibleHostGate(els[0], e, "enter")) return;
+      if (isEnter && isClosedShadowHost(els[0])) {
+        if (dialogBlock(e)) return;
+        blockUnscannableClosedShadow(els[0], e);
+        return;
+      }
+      // Keyboard activation of a focused (non-button) send control.
+      let btn: HTMLElement | null = null;
+      for (const el of els) { btn = resolveSendButtonFromTarget(el); if (btn) break; }
+      if (btn) gateSend(btn, e);
+      return;
+    }
+    if (!isEnter) return; // Space inside the composer is typing, never gated.
+    if (dialogBlock(e)) return;
     handlePromptSubmission(target, e);
   };
 
   const onSendButtonClick = (e: Event) => {
-    if (approvedSyntheticEvents.has(e) || cachedMode === "off") return;
-    const btn = resolveSendButtonFromTarget(e.target);
-    if (!btn) return;
-    if (isDialogActive()) {
-      e.preventDefault();
-      stopEventPropagation(e);
+    if (approvedSyntheticEvents.has(e) || !cachedSendGate) return;
+    // Sites that send on pointerdown/mousedown/touchstart escape a
+    // click-only gate; gate the press itself. Primary button only, so
+    // right/middle press (context menu) passes untouched.
+    if (e.type !== "click" && typeof (e as MouseEvent).button === "number" && (e as MouseEvent).button !== 0) return;
+    const els = eventEls(e);
+    // Closed host first (see onKeyDown): a plausible closed composer's
+    // invisible send control gates before any light ancestor reading
+    // "Send". Innocuous closed widgets pass through to the button search
+    // (e.g. a closed icon component inside a light Send button).
+    if (accessibleHostGate(els[0], e, "click")) return;
+    if (isClosedShadowHost(els[0])) {
+      if (dialogBlock(e)) return;
+      blockUnscannableClosedShadow(els[0], e);
       return;
     }
-    const composerInput = findComposerInputForSendButton(btn);
-    if (!composerInput) return;
-    handlePromptSubmission(composerInput, e, btn);
+    let btn: HTMLElement | null = null;
+    for (const el of els) { btn = resolveSendButtonFromTarget(el); if (btn) break; }
+    if (btn) gateSend(btn, e);
+  };
+
+  // CE editors send on beforeinput insertParagraph/insertLineBreak (the
+  // Enter that never becomes a keydown the page acts on). insertText and
+  // other typing pass: no mid-typing flags.
+  const onBeforeInputSend = (e: InputEvent) => {
+    if (approvedSyntheticEvents.has(e) || !cachedSendGate) return;
+    if (e.inputType !== "insertParagraph" && e.inputType !== "insertLineBreak") return;
+    let target: HTMLElement | null = null;
+    const els = eventEls(e);
+    for (const el of els) { target = resolveEditableTarget(el); if (target) break; }
+    if (!target || !isEditableElement(target)) {
+      if (accessibleHostGate(els[0], e, "beforeinput")) return;
+      // insertParagraph only fires from an editor: strong evidence even
+      // when the host name carries no composer intent.
+      if (isClosedShadowHost(els[0], false)) {
+        if (dialogBlock(e)) return;
+        blockUnscannableClosedShadow(els[0], e);
+      }
+      return;
+    }
+    if (dialogBlock(e)) return;
+    handlePromptSubmission(target, e);
   };
 
   const onSubmit = (e: Event) => {
-    if (cachedMode === "off") return;
-    const form = e.target as HTMLFormElement | null;
-    if (!form || typeof form.querySelectorAll !== "function") return;
-    if (approvedSendForms.has(form)) return;
-    if (isDialogActive()) {
-      e.preventDefault();
-      stopEventPropagation(e);
+    if (!cachedSendGate) return;
+    const els = eventEls(e);
+    const form = (els.find((el) => el.tagName === "FORM") || e.target) as HTMLFormElement | null;
+    if (!form || form.tagName !== "FORM" || typeof form.querySelectorAll !== "function") {
+      if (accessibleHostGate(els[0], e, "submit")) return;
+      // Submit retargeted to a closed-shadow host: inner form unscannable.
+      // Wider net than click/Enter — submit only fires from a form.
+      if (isClosedShadowHost(els[0], false) && closedEvidence(els[0])) {
+        if (dialogBlock(e)) return;
+        blockUnscannableClosedShadow(els[0], e);
+      }
       return;
     }
+    if (approvedSendForms.has(form)) return;
+    if (dialogBlock(e)) return;
 
-    const inputs: Array<HTMLInputElement | HTMLTextAreaElement> = [];
+    const inputs: HTMLElement[] = [];
     if (typeof form.querySelectorAll === "function") {
       try {
-        const found = form.querySelectorAll("input, textarea");
+        const found = deepAll(form, "input, textarea, [contenteditable], [role='textbox']");
         if (found && found.length > 0) {
           inputs.push(...(Array.from(found) as any));
         }
@@ -3349,7 +3661,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     if (inputs.length === 0 && (form as any).children) {
       const walk = (n: any) => {
         const t = (n.tagName || "").toUpperCase();
-        if (t === "INPUT" || t === "TEXTAREA") inputs.push(n);
+        if (t === "INPUT" || t === "TEXTAREA" || n.getAttribute?.("contenteditable") !== null && n.getAttribute?.("contenteditable") !== undefined || n.getAttribute?.("role") === "textbox") inputs.push(n);
         for (const ch of n.children || []) walk(ch);
       };
       walk(form);
@@ -3358,35 +3670,23 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const foundMatches: RawMatch[] = [];
     const disabledFound: RawMatch[] = [];
     const sensitiveFields: Array<{
-      input: HTMLInputElement | HTMLTextAreaElement;
+      input: HTMLElement;
       value: string;
       matches: RawMatch[];
     }> = [];
     let culpritElement: HTMLElement | null = null;
 
     for (const input of inputs) {
-      const type = (input.type || "").toLowerCase();
+      const type = ((input as HTMLInputElement).type || "").toLowerCase();
       if (["password", "hidden", "submit", "button", "checkbox", "radio", "file"].includes(type)) continue;
-      const val = input.value || "";
+      if (!isEditableElement(input)) continue;
+      const val = getElementText(input);
       if (!val || val.length < 3) continue;
-      const matches = detectGuardFindings(val, input);
-      const disabledMatches = detectDisabledCategoryFindings(val, matches);
+      const [matches, disabledMatches] = findingsOf(val, input);
       if (matches.length > 0 || disabledMatches.length > 0) {
         // Item 3 + Item 7: allow lone login email (including autofilled) without blocking login submit.
         // Never when a turned-off-category value is present: it was not checked.
-        const loginAllowance =
-          disabledMatches.length > 0
-            ? { allowed: false as const }
-            : evaluateLoneLoginEmailAllowance(input, matches, doc, (otherVal) =>
-                detectGuardFindings(otherVal)
-              );
-        if (loginAllowance.allowed) {
-          showLoginModeIndicator(doc);
-          notifyLoginModeBadge(true);
-          const origin = pageOrigin();
-          void recordLoginModeAllowance(origin);
-          continue;
-        }
+        if (loginAllowed(input, matches, disabledMatches.length, undefined, false)) continue;
         foundMatches.push(...matches);
         disabledFound.push(...disabledMatches);
         // field.matches is the merged list Sanitize redacts / Unchanged restores.
@@ -3427,10 +3727,14 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // Same for a typed value in a turned-off category — unchecked, and a GET
     // form would leak it into the URL, so disclosure fires before navigation.
     const priorityLocked = priorityUnchecked();
-    if (foundMatches.length === 0 && disabledFound.length === 0 && !priorityLocked) return;
+    if (foundMatches.length === 0 && disabledFound.length === 0 && !priorityLocked) {
+      // Clean readable fields must not shadow a plausible closed
+      // composer inside the same form: its text would submit unscanned.
+      if (hasPlausibleClosedComposer(form)) blockUnscannableClosedShadow(form, e);
+      return;
+    }
     if (foundMatches.length === 0 && disabledFound.length > 0) {
-      e.preventDefault();
-      stopEventPropagation(e);
+      blockEvent(e);
       quarantineSensitiveFields();
       showCategoryOffDialog(
         culpritElement ?? form,
@@ -3471,15 +3775,10 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
       e.stopPropagation();
     }
 
-    const currentUrl = pageUrl();
-    const destination = classifyDestination(currentUrl);
-    const combinedFormText = inputs.map((i) => i.value || "").join("\n");
-    const complianceFindings = extractComplianceFindings(combinedFormText, foundMatches);
-    const complianceEval = evaluateComplianceScore(complianceFindings, destination, "share");
-    const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, foundMatches);
+    const combinedFormText = inputs.map((i) => getElementText(i)).join("\n");
+    const pc = policyCompliance(combinedFormText, foundMatches, "share");
+    const { policyEval, complianceEval, isPolicyBlocked, isComplianceBlocked, isRedactOnly, isWarnOnly } = pc;
 
-    const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
-    const isComplianceBlocked = complianceEval.decision === "BLOCK";
 
     // Quarantine before any dialog, same as autofill: the raw values leave
     // the fields now (held only in this closure), so a programmatic
@@ -3490,59 +3789,15 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const mixedNote = categoryOffMixedNote(disabledFound);
 
     if (isPolicyBlocked || isComplianceBlocked) {
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void recordAudit({
-          ts: new Date().toISOString(),
-          action: "policy_enforced",
-          host: pageHostname(),
-          policyId: policyEval.matchedPolicy?.id,
-          policyAction: isPolicyBlocked ? "block" : "compliance_block",
-          complianceScore: complianceEval.riskScore,
-          complianceBand: complianceEval.riskBand,
-          complianceReason: complianceEval.reason,
-          destinationCategory: destination.category,
-          complianceAction: "BLOCK",
-          outcome: "denied",
-        }).catch(() => {});
-      }
-      try {
-        openDialog(culpritElement ?? form, allFoundMatches, {
-          title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-          subtitle:
-            `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits form submission containing ${policyEval.matchedCategories.join(", ")} on this site. Sensitive fields were cleared.` +
-            mixedNote,
-          policyBlocked: true,
-          onSanitize: () => {},
-          onCancel: () => {},
-        });
-        if (effectiveSettings.notificationPrefs?.toastEnabled) {
-          showToast({
-            title: isPolicyBlocked ? "GovernWorld — Policy Blocked" : "GovernWorld — Compliance Blocked",
-            message: `Form submission blocked by policy "${policyEval.matchedPolicy?.name}".`,
-            level: "danger",
-            durationMs: 4000,
-          });
-        }
-      } catch {
-        // fail closed
-      }
+      blockedDialog(culpritElement ?? form, allFoundMatches, pc,
+        `Policy "${policyEval.matchedPolicy?.name}" strictly prohibits form submission containing ${policyEval.matchedCategories.join(", ")} on this site. Sensitive fields were cleared.` + mixedNote,
+        `Form submission blocked by policy "${policyEval.matchedPolicy?.name}".`);
       return;
     }
 
-    const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
-    const isWarnOnly = policyEval.hasMatch && policyEval.action === "warn";
 
     if (policyEval.hasMatch && (isRedactOnly || isWarnOnly)) {
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void recordAudit({
-          ts: new Date().toISOString(),
-          action: "policy_enforced",
-          host: pageHostname(),
-          policyId: policyEval.matchedPolicy?.id,
-          policyAction: policyEval.action,
-          outcome: "ok",
-        }).catch(() => {});
-      }
+      auditOk(pc);
     }
 
     try {
@@ -3571,14 +3826,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
             autofillTracker.markInspected(field.input, sanitized);
             replaceElementText(field.input, sanitized, { focus: false });
           }
-          if (effectiveSettings.notificationPrefs?.toastEnabled) {
-            showToast({
-              title: "GovernWorld — Form Shield",
-              message: "Form fields sanitized safely.",
-              level: "success",
-              durationMs: 3500,
-            });
-          }
+          toastIf("GovernWorld — Form Shield", "Form fields sanitized safely.", "success", 3500);
           resubmitApproved();
         },
         onRaw: (isRedactOnly || complianceEval.decision === "MASK") ? undefined : () => {
@@ -3612,11 +3860,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     const files = Array.from(target.files);
     const hasInspectable = files.some((file) => isInspectableTextFile(file) || isBinaryDocumentFile(file));
     if (!hasInspectable) return;
-    if (isDialogActive()) {
-      e.preventDefault();
-      stopEventPropagation(e);
-      return;
-    }
+    if (dialogBlock(e)) return;
 
     // Stop host page upload listeners synchronously BEFORE awaiting file.text(),
     // eliminating the race where frameworks read target.files in the same turn.
@@ -3632,57 +3876,18 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
               const matches = detectGuardFindings(fileText);
               if (matches.length > 0) {
                 intercepted = true;
-                const complianceFindings = extractComplianceFindings(fileText, matches);
-                const complianceEval = evaluateComplianceScore(complianceFindings, dest, "upload");
-                const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
-                const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
-                const isComplianceBlocked = complianceEval.decision === "BLOCK";
-                const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
+                const pc = policyCompliance(fileText, matches, "upload");
+                const { policyEval, complianceEval, isPolicyBlocked, isComplianceBlocked, isRedactOnly } = pc;
 
                 if (isPolicyBlocked || isComplianceBlocked) {
                   e.preventDefault();
                   target.value = "";
-                  if (typeof chrome !== "undefined" && chrome.storage?.local) {
-                    void recordAudit({
-                      ts: new Date().toISOString(),
-                      action: "policy_enforced",
-                      host: pageHostname(),
-                      policyId: policyEval.matchedPolicy?.id,
-                      policyAction: isPolicyBlocked ? "block" : "compliance_block",
-                      complianceScore: complianceEval.riskScore,
-                      complianceBand: complianceEval.riskBand,
-                      complianceReason: complianceEval.reason,
-                      destinationCategory: dest.category,
-                      complianceAction: "BLOCK",
-                      outcome: "denied",
-                    }).catch(() => {});
-                  }
-                  try {
-                    openDialog(target, matches, {
-                      title: "GovernWorld — Upload Blocked",
-                      subtitle: isPolicyBlocked
-                        ? `Policy "${policyEval.matchedPolicy?.name}" blocks uploading ${policyEval.matchedCategories.join(", ")} on this site.`
-                        : complianceEval.reason,
-                      complianceScore: complianceEval.riskScore,
-                      complianceBand: complianceEval.riskBand,
-                      complianceReason: complianceEval.reason,
-                      policyBlocked: true,
-                      onSanitize: () => {},
-                      onCancel: () => {},
-                    });
-                    if (effectiveSettings.notificationPrefs?.toastEnabled) {
-                      showToast({
-                        title: "GovernWorld — Upload Blocked",
-                        message: isPolicyBlocked
-                          ? `Upload blocked by policy "${policyEval.matchedPolicy?.name}".`
-                          : complianceEval.reason,
-                        level: "danger",
-                        durationMs: 4000,
-                      });
-                    }
-                  } catch {
-                    // fail closed
-                  }
+                  blockedDialog(target, matches, pc,
+                    isPolicyBlocked
+                      ? `Policy "${policyEval.matchedPolicy?.name}" blocks uploading ${policyEval.matchedCategories.join(", ")} on this site.`
+                      : complianceEval.reason,
+                    isPolicyBlocked ? `Upload blocked by policy "${policyEval.matchedPolicy?.name}".` : complianceEval.reason,
+                    "GovernWorld — Upload Blocked");
                   return;
                 }
 
@@ -3885,20 +4090,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     // Item 3 + Item 7: allow lone email autofill on login-classified forms (warn-only indicator).
-    const loginAllowance = evaluateLoneLoginEmailAllowance(target, matches, doc, (otherVal) =>
-      detectGuardFindings(otherVal)
-    );
-    if (loginAllowance.allowed) {
-      restore(val);
-      if (loginAllowance.form && isInputElement(target)) {
-        trackAllowedLoginField(loginAllowance.form, target as HTMLInputElement);
-      }
-      showLoginModeIndicator(doc);
-      notifyLoginModeBadge(true);
-      const origin = pageOrigin();
-      void recordLoginModeAllowance(origin);
-      return;
-    }
+    if (loginAllowed(target, matches, 0)) { restore(val); return; }
 
     // Non-login form (or non-email sensitive PII): treat autofill
     // identically to a paste. Quarantine FIRST: the intercepted raw
@@ -3918,14 +4110,8 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     }
 
     const cancelValue = quarantineValue;
-    const currentUrl = pageUrl();
-    const destination = classifyDestination(currentUrl);
-    const complianceFindings = extractComplianceFindings(val, matches);
-    const complianceEval = evaluateComplianceScore(complianceFindings, destination, "paste");
-    const policyEval = evaluateSitePolicies(cachedSitePolicies, currentUrl, matches);
-    const isPolicyBlocked = policyEval.hasMatch && policyEval.action === "block";
-    const isComplianceBlocked = complianceEval.decision === "BLOCK";
-    const isRedactOnly = policyEval.hasMatch && policyEval.action === "redact";
+    const pc = policyCompliance(val, matches, "paste");
+    const { policyEval, complianceEval, isPolicyBlocked, isComplianceBlocked, isRedactOnly } = pc;
     const strings = proceedStrings(cachedSettings.language);
     const keptSubtitle = (keptInPlace ? strings.autofillExistingKept : strings.autofillNewValueRemoved)
       .replace("{count}", String(matches.length))
@@ -4017,16 +4203,25 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     // Attribute selector alongside the property: some DOM implementations
     // (and plaintext-only in older engines) lack isContentEditable.
     return (node.closest?.(CE_SELECTOR) as HTMLElement | null) ??
+      (node.closest?.("[role='textbox']") as HTMLElement | null) ??
       (node.isContentEditable ? node : null);
   };
 
   const onTrackKeystroke = (e: Event): void => {
+    // Typing into a closed root retargets to the host: editor evidence
+    // for the Send Gate (Enter/Space activation alone is not evidence).
+    if (e.type === "beforeinput") markEditor(e);
+    else {
+      const key = (e as KeyboardEvent).key;
+      if ((key && key.length === 1 && key !== " ") || key === "Backspace" || key === "Delete") markEditor(e);
+    }
     const target = resolveEditableTarget(e.target);
     if (!target) return;
     autofillTracker.recordKeystroke(target, Date.now(), getElementText(target));
   };
 
   const onAutofillInputOrChange = (e: Event): void => {
+    markEditor(e);
     // No dialog-active early return: a fill landing while a dialog is open
     // is quarantined and queued by inspectPotentialAutofill, never ignored.
     if (cachedMode === "off") return;
@@ -4092,41 +4287,40 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
     void onFileInputChange(e);
   };
 
+  const ROOT_LISTENERS: Array<[string, EventListener, boolean | AddEventListenerOptions]> = [
+    ["paste", onPaste as EventListener, true],
+    ["beforeinput", onBeforeInput as EventListener, true],
+    ["beforeinput", onTrackKeystroke, true],
+    ["drop", handleDropEvent, true],
+    ["keydown", onTrackKeystroke, true],
+    ["keydown", onKeyDown as EventListener, true],
+    ["keyup", onKeyDown as EventListener, true],
+    ["keypress", onKeyDown as EventListener, true],
+    ["click", onSendButtonClick, true],
+    ["dblclick", onSendButtonClick, true],
+    ["beforeinput", onBeforeInputSend as EventListener, true],
+    ["pointerdown", onSendButtonClick, true],
+    ["mousedown", onSendButtonClick, true],
+    ["touchstart", onSendButtonClick, { capture: true, passive: false }],
+    ["pointerup", onSendButtonClick, true],
+    ["mouseup", onSendButtonClick, true],
+    ["touchend", onSendButtonClick, { capture: true, passive: false }],
+    ["submit", onSubmit as EventListener, true],
+    ["change", handleFileInputEvent, true],
+    ["animationstart", onAnimationStart, true],
+    ["input", onAutofillInputOrChange, true],
+    ["change", onAutofillInputOrChange, true],
+    ["focus", onFocusOrBlurCheck, true],
+    ["blur", onFocusOrBlurCheck, true],
+  ];
   const attachToRoot = (root: Document | ShadowRoot): void => {
     if (attachedRoots.has(root)) return;
     attachedRoots.add(root);
     attachedList.push(root);
-    root.addEventListener("paste", onPaste as EventListener, true);
-    root.addEventListener("beforeinput", onBeforeInput as EventListener, true);
-    root.addEventListener("beforeinput", onTrackKeystroke, true);
-    root.addEventListener("drop", handleDropEvent, true);
-    root.addEventListener("keydown", onTrackKeystroke, true);
-    root.addEventListener("keydown", onKeyDown as EventListener, true);
-    root.addEventListener("click", onSendButtonClick, true);
-    root.addEventListener("submit", onSubmit as EventListener, true);
-    root.addEventListener("change", handleFileInputEvent, true);
-    root.addEventListener("animationstart", onAnimationStart, true);
-    root.addEventListener("input", onAutofillInputOrChange, true);
-    root.addEventListener("change", onAutofillInputOrChange, true);
-    root.addEventListener("focus", onFocusOrBlurCheck, true);
-    root.addEventListener("blur", onFocusOrBlurCheck, true);
+    for (const [type, fn, opts] of ROOT_LISTENERS) root.addEventListener(type, fn, opts);
   };
-
   const detachFromRoot = (root: Document | ShadowRoot): void => {
-    root.removeEventListener("paste", onPaste as EventListener, true);
-    root.removeEventListener("beforeinput", onBeforeInput as EventListener, true);
-    root.removeEventListener("beforeinput", onTrackKeystroke, true);
-    root.removeEventListener("drop", handleDropEvent, true);
-    root.removeEventListener("keydown", onTrackKeystroke, true);
-    root.removeEventListener("keydown", onKeyDown as EventListener, true);
-    root.removeEventListener("click", onSendButtonClick, true);
-    root.removeEventListener("submit", onSubmit as EventListener, true);
-    root.removeEventListener("change", handleFileInputEvent, true);
-    root.removeEventListener("animationstart", onAnimationStart, true);
-    root.removeEventListener("input", onAutofillInputOrChange, true);
-    root.removeEventListener("change", onAutofillInputOrChange, true);
-    root.removeEventListener("focus", onFocusOrBlurCheck, true);
-    root.removeEventListener("blur", onFocusOrBlurCheck, true);
+    for (const [type, fn, opts] of ROOT_LISTENERS) root.removeEventListener(type, fn, opts as EventListenerOptions);
   };
 
   /** Attach to every reachable same-document surface under a scope. */
