@@ -130,7 +130,6 @@ import { getInstallationId } from "../api/config.js";
 import {
   commitProxyScanDecision,
   ensureProxyAutoPairStarted,
-  getEffectivePolicyFloorWithProxy,
   handleProxyMessage,
 } from "../proxy/index.js";
 import {
@@ -149,8 +148,6 @@ import { countSummary } from "../shared/scanTruth.js";
 async function buildEffectiveScanSettingsMessage(settings: Settings): Promise<ScanSettingsMessage> {
   try {
     const policy = await loadEnterprisePolicy();
-    // Additive directional ratchet: active proxy floor can only tighten, never weaken.
-    void getEffectivePolicyFloorWithProxy(0, 0);
     return buildScanSettingsMessage(
       settings,
       resolveEffectiveProtection(settings, policy).enabledCategories,
@@ -4722,10 +4719,20 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
     }
     const proxyType = (raw as { type: string; kid?: string }).type;
     const proxyKid = (raw as { kid?: string }).kid;
-    void handleProxyMessage(proxyType, proxyKid).then(
-      (res) => sendResponse(res),
-      (err) => sendResponse({ ok: false, error: sanitizeErrorForLog(err) })
-    );
+    const proxyConfirmThumb = (raw as { jwk_thumbprint?: unknown }).jwk_thumbprint;
+    void (async () => {
+      try {
+        sendResponse(
+          await handleProxyMessage(
+            proxyType,
+            proxyKid,
+            typeof proxyConfirmThumb === "string" ? proxyConfirmThumb : undefined
+          )
+        );
+      } catch (err) {
+        sendResponse({ ok: false, error: sanitizeErrorForLog(err) });
+      }
+    })();
     return true;
   }
   const validation = validateMessage(raw);

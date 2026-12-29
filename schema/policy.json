@@ -64,6 +64,24 @@
       "description": "32-character extension ID of the administrator-deployed local proxy extension.",
       "type": "string",
       "pattern": "^[a-p]{32}$"
+    },
+    "proxyTrustProxyId": {
+      "title": "GovernWorld proxy trust pin: proxy ID",
+      "description": "Administrator-provisioned proxy identity for native-messaging pairing. When any proxyTrust* key is present, pairing must match the pin exactly; no first-use trust is accepted.",
+      "type": "string",
+      "pattern": "^\\S{1,128}$"
+    },
+    "proxyTrustJwkThumbprint": {
+      "title": "GovernWorld proxy trust pin: directive-signing JWK thumbprint",
+      "description": "RFC 7638 SHA-256 thumbprint (base64url) of the proxy directive-signing public JWK, provisioned by the administrator out of band.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "proxyTrustCertX5tS256": {
+      "title": "GovernWorld proxy trust pin: certificate thumbprint",
+      "description": "Expected proxy certificate thumbprint (x5t#S256). Omit only if the proxy presents no certificate; a presented certificate must then be absent to pair.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._~+/=-]{1,128}$"
     }
   }
 }

@@ -4,20 +4,16 @@
  * Leaves all Supabase pairing, D9 rotation, and standalone behavior untouched.
  */
 import { ExtensionReceiptSigner } from "./es256Signer.js";
-import { computeEffectivePolicyFloor } from "./policyRatchet.js";
 import {
-  PROXY_SESSION_HEADER_RULE_ID,
   ProxyAutoPairClient,
+  destPathPrefix,
   type ActivationDirective,
   type ProxyPairState,
+  type ProxyTrustPin,
 } from "./proxyAutoPair.js";
 
-export {
-  ExtensionReceiptSigner,
-  PROXY_SESSION_HEADER_RULE_ID,
-  ProxyAutoPairClient,
-  computeEffectivePolicyFloor,
-};
+export { ExtensionReceiptSigner, ProxyAutoPairClient, destPathPrefix };
+export type { ProxyTrustPin };
 export type { ActivationDirective, ProxyPairState };
 
 const signer = new ExtensionReceiptSigner();
@@ -32,11 +28,13 @@ export function getProxySigner(): ExtensionReceiptSigner {
   return signer;
 }
 
+/**
+ * True only when Chrome has confirmed the optional nativeMessaging grant
+ * (checked in ProxyAutoPairClient.start). The mere presence of the
+ * connectNative function is not a grant and must not be reported as one.
+ */
 export function hasNativeMessagingPermission(): boolean {
-  return (
-    typeof chrome !== "undefined" &&
-    typeof chrome.runtime?.connectNative === "function"
-  );
+  return client.isPermissionGranted();
 }
 
 /**
@@ -66,6 +64,8 @@ export function getProxyStatus(): {
   certThumbprint: string | null;
   nativeMessagingGranted: boolean;
   seq: number;
+  pendingTrustPin: ProxyTrustPin | null;
+  trustPinCorrupt: boolean;
 } {
   const directive = client.getDirective();
   return {
@@ -75,16 +75,11 @@ export function getProxyStatus(): {
     certThumbprint: client.getCertThumbprint(),
     nativeMessagingGranted: hasNativeMessagingPermission(),
     seq: client.getCurrentSeq(),
+    pendingTrustPin: client.getPendingTrustPin(),
+    trustPinCorrupt: client.isTrustPinCorrupt(),
   };
 }
 
-export function getEffectivePolicyFloorWithProxy(
-  localFloor: number,
-  supabaseFloor: number
-): number {
-  const proxyFloor = client.getDirective()?.policy_version_floor ?? 0;
-  return computeEffectivePolicyFloor({ localFloor, supabaseFloor, proxyFloor });
-}
 
 export async function exportProxyPublicJWK(kid = "ext-es256-1") {
   return signer.exportPublicJWK(kid);
@@ -95,7 +90,6 @@ export async function exportProxyPublicJWK(kid = "ext-es256-1") {
  * Complete no-op unless proxy client is in PROXY_ATTESTED state.
  */
 export async function maybeCommitProxyReceipt(input: {
-  payloadBytes: Uint8Array;
   destHost: string;
   destPath: string;
   outcome: "allow" | "allow_with_rules" | "redacted" | "block";
@@ -118,7 +112,6 @@ export async function maybeCommitProxyReceipt(input: {
   const nowSec = Math.floor(Date.now() / 1000);
 
   return activeClient.commitAttestationReceipt(
-    input.payloadBytes,
     input.destHost,
     input.destPath,
     input.outcome,
@@ -139,7 +132,7 @@ export async function maybeCommitProxyReceipt(input: {
           categories_redacted: c.outcome === "redacted" ? c.categories_checked : [],
           payload_sha256: c.payload_sha256,
           dest_host: c.dest_host,
-          dest_path_prefix: c.dest_path_prefix,
+          dest_path_prefix: destPathPrefix(c.dest_path_prefix),
           token_type: "receipt",
           cnf: { "x5t#S256": certThumb },
         },
@@ -157,7 +150,6 @@ export async function commitProxyScanDecision(input: {
   pageUrl?: string;
   outcome: "allow" | "allow_with_rules" | "redacted" | "block";
   categories: string[];
-  digestInput?: string;
   targetClient?: ProxyAutoPairClient;
   targetSigner?: ExtensionReceiptSigner;
 }): Promise<{ attest_ref: string; expires_at: string; payload_sha256: string; seq: number } | null> {
@@ -177,11 +169,10 @@ export async function commitProxyScanDecision(input: {
     }
   }
   try {
-    const payloadBytes = new TextEncoder().encode(
-      input.digestInput ?? `${destHost}|${destPath}|${input.outcome}|${input.categories.join(",")}`
-    );
+    // Receipt hash covers bounded metadata only (host + first path
+    // segment + outcome + categories, applied in the client). The full
+    // path is never hashed, so it cannot confirm a guess about it.
     return await maybeCommitProxyReceipt({
-      payloadBytes,
       destHost,
       destPath,
       outcome: input.outcome,
@@ -201,7 +192,8 @@ export async function commitProxyScanDecision(input: {
  */
 export async function handleProxyMessage(
   msgType: string,
-  kid = "ext-es256-1"
+  kid = "ext-es256-1",
+  confirmJwkThumbprint?: string
 ): Promise<Record<string, unknown>> {
   switch (msgType) {
     case "GW_PROXY_GET_STATUS":
@@ -223,6 +215,14 @@ export async function handleProxyMessage(
         }
       }
       return { ok: false, error: "must_request_permission_from_ui_gesture" };
+    }
+    case "GW_PROXY_CONFIRM_TRUST_PIN": {
+      // Explicit user confirmation of the exact fingerprint shown in the
+      // popup. Trusted-extension-page sender is enforced by the caller.
+      const ok =
+        typeof confirmJwkThumbprint === "string" &&
+        (await client.confirmPendingTrust(confirmJwkThumbprint));
+      return { ok, status: getProxyStatus() };
     }
     case "GW_PROXY_PAIR_NOW": {
       ensureProxyAutoPairStarted();

@@ -9139,7 +9139,14 @@ export async function initPopup(): Promise<void> {
 
   void checkWizardSidePanelHandoff();
   void checkDocSidePanelHandoff();
-  void import("./proxyStatusUi.js").then((m) => m.initProxyStatusBar()).catch(() => undefined);
+  void (async () => {
+    try {
+      const m = await import("./proxyStatusUi.js");
+      m.initProxyStatusBar();
+    } catch {
+      // Proxy status bar is optional; popup remains fully functional without it.
+    }
+  })();
 
   // Readiness marker for the automated harnesses, set only once every listener
   // above is bound.

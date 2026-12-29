@@ -153,7 +153,7 @@ you cover them up:
   default standalone `LOCAL` mode. No background scanning, keystroke capture, or
   network monitoring. The extension asks only for `activeTab`, `scripting`,
   `storage`, `downloads`, `offscreen`, `sidePanel`, `contextMenus`, and `alarms` (plus
-  optional, runtime-requested `notifications` and http(s) site access for the
+  optional, runtime-requested `notifications`, `nativeMessaging` (local GovernWorld proxy pairing only, if you enable it), and http(s) site access for the
   always-on paste mode) — each mapped to a specific, user-triggered feature.
   Always-on page access is granted only if you switch the mode on and approve
   the browser prompt, and it can be revoked at any time.
@@ -208,6 +208,16 @@ scan. The extension does not change behavior based on which website is open.
   standalone LOCAL mode).
 - `notifications` (optional, requested at runtime) — scan-findings notice only
   after you enable it.
+- `nativeMessaging` (optional, requested at runtime) — only if you enable
+  proxy pairing, connects to the locally installed GovernWorld proxy native
+  host on your own device for enterprise pairing. It never connects
+  before you enable it, and it attests only against an
+  administrator-provisioned trust pin or after you confirm the proxy
+  fingerprint in the popup. Paired receipts contain a SHA-256 hash of
+  bounded metadata only (host, short first path segment, outcome, category
+  names — scanned content and the full path are never hashed or sent),
+  destination host and bounded first path segment only, outcome, and
+  category names. Standalone mode works fully without it.
 - `http://*/*`, `https://*/*` (optional host access, requested at runtime) —
   lets the always-on paste mode guard every site you visit. Requested only
   when you switch always-on on; the default this-tab mode needs no site
