@@ -93,27 +93,10 @@ describe("Frontend Design, Controls & Accessibility (Popup & Sidepanel Parity)",
     }
   });
 
-  it.each(pages)("%s includes documentation guides for all advanced backend capabilities", (pagePath, html) => {
-    const requiredGuideIds = [
-      "guide-paste-guard",
-      "guide-context-menus",
-      "guide-ocr-languages",
-      "guide-redaction-styles",
-      "guide-overview",
-      "guide-local-mode",
-      "guide-page-scan",
-      "guide-masking",
-      "guide-doc-redact",
-      "guide-verification",
-      "guide-wizard",
-      "guide-categories",
-      "guide-cloud",
-      "guide-privacy",
-    ];
-
-    for (const id of requiredGuideIds) {
-      expect(html, `${pagePath} missing #${id}`).toContain(`id="${id}"`);
-    }
+  it.each(pages)("%s routes guidance to the help page, no guide cards", (pagePath, html) => {
+    expect(html).not.toContain('class="guide-card"');
+    expect(html).not.toContain('id="contextual-guide-dialog"');
+    expect([...html.matchAll(/data-guide="([^"]+)"/g)].length).toBeGreaterThan(4);
   });
 
   it.each(pages)("%s has all compliance presets configured in the dropdown", (pagePath, html) => {

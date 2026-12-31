@@ -66,7 +66,7 @@
               <button id="profile-goto-account-btn" class="profile-popover__item" type="button" data-i18n="settings_profile">Profile &amp; Account</button>
               <button id="profile-goto-settings-btn" class="profile-popover__item" type="button" data-i18n="tab_settings">Settings</button>
               <button id="profile-help-btn" class="profile-popover__item" type="button" data-i18n="profile_help_guides">Help &amp; Guides</button>
-              <button id="profile-goto-about-btn" class="profile-popover__item" type="button" data-i18n="settings_about">About &amp; Diagnostics</button>
+              <button id="profile-goto-about-btn" class="profile-popover__item" type="button" data-i18n="settings_about">About</button>
               <button id="profile-signout-btn" class="profile-popover__item profile-popover__item--danger" type="button" data-i18n="profile_sign_out">Sign Out</button>
             </div>
           </div>
@@ -194,7 +194,8 @@
           <span data-i18n="login_mode_indicator">Sign-in page — your email is allowed here. Other sensitive data is still blocked.</span>
         </div>
         <div id="selected-profiles-bar" class="selected-profiles-bar" hidden role="group" aria-label="Optional name profiles for this scan"></div>
-        <button id="scan-btn" class="btn btn--primary btn--block" type="button" data-i18n="scan_page_btn">Scan This Page</button>
+        <button id="scan-btn" class="btn btn--primary btn--block" type="button" aria-busy="false" data-i18n="scan_page_btn">Scan This Page</button>
+        <p id="scan-state" class="scan-state" role="status" aria-live="polite" data-state="not-scanned"><span class="scan-state__icon" aria-hidden="true">○</span> <span id="scan-state-text" data-i18n="scan_state_not_scanned">Not scanned yet</span></p>
         <div class="action-row">
           <button id="scan-for-names-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_003">Scan for Names</button>
           <button id="scan-for-medical-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="residue_004">Scan for Medical Terms</button>
@@ -333,35 +334,6 @@
         <button type="button" class="help-link help-link--sm" data-guide="guide-wizard" data-i18n="wizard_guide_btn" data-i18n-aria-label="guide-wizard" aria-label="Wizard guide: Wizard">Wizard guide ↗</button>
       </div>
       <p class="footnote" data-i18n="logic_desc">Create and manage personal detection logic. All processing happens locally on your device.</p>
-      <details id="logic-howto-card" class="howto-card">
-        <summary class="howto-card__summary">
-          <span data-i18n="howto_logic_title">How to Build Personal Rules &amp; Website Policies</span>
-          <span class="guide-badge" data-i18n="howto_steps_badge">Step-by-Step</span>
-        </summary>
-        <div class="howto-card__body">
-          <div class="guide-flow" aria-hidden="true">
-            <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_add_examples">Add examples</span></span>
-            <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_analyze_test">Analyze &amp; test</span></span>
-            <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_save_rule">Save rule</span></span>
-          </div>
-          <ol class="howto-steps">
-            <li>
-              <strong data-i18n="howto_logic_step1_title">1. Personal Logic — Rule Builder or Logic Wizard:</strong>
-              <span data-i18n="howto_logic_step1_desc">Click + Create Personal Logic for the plain-language rule builder: name the rule, add condition rows, check Live preview, then Save as Draft or Save &amp; Enable. Or click Logic Wizard — learn from examples for the 4-step wizard: Step 1: Enter 2+ positive examples (or click Import File ↗) and optional negative examples, then Analyze → Step 2: Pick a generated proposal, then Next → Step 3: Test live against sample text, then Next → Step 4: Set rule name, category, confidence, optional Context Cues, and Min/Max length, then Save Rule.</span>
-            </li>
-            <li>
-              <strong data-i18n="howto_logic_step2_title">2. Location-Aware Document Rules:</strong>
-              <span data-i18n="howto_logic_step2_desc">In Document Studio, draw boxes around a recurring field (such as a header ID) on at least 3 pages and click Learn Location Rule to save a normalized coordinate rule.</span>
-            </li>
-            <li>
-              <strong data-i18n="howto_logic_step3_title">3. Policy Studio (Website DLP Rules):</strong>
-              <span data-i18n="howto_logic_step3_desc">Click + Create Site Policy → pick a Quick Template (AI Chatbots, Health Portals, Dev &amp; Secrets, Block Full Site) or type a domain (e.g. chatgpt.com) → choose data scope and action (Strict Block, Auto-Redact, or Warn).</span>
-            </li>
-          </ol>
-        </div>
-      </details>
       <div class="logic-actions">
         <button id="open-wizard-btn-2" class="btn btn--primary" type="button" data-i18n="create_custom_rule">+ Create Personal Logic</button>
         <button id="open-wizard-examples-btn" class="btn btn--ghost" type="button" data-i18n="open_wizard_examples_btn">Logic Wizard — learn from examples</button>
@@ -823,22 +795,6 @@
           <strong id="doc-filename" class="doc-filename"></strong>
           <span id="doc-page-count" class="footnote"></span>
         </div>
-        <details id="doc-howto-card" class="howto-card">
-          <summary class="howto-card__summary">
-            <span data-i18n="howto_doc_title">Document Studio Instructions:</span>
-            <span class="guide-badge" data-i18n="howto_steps_badge">Step-by-Step</span>
-          </summary>
-          <div class="howto-card__body">
-            <div class="guide-flow" aria-hidden="true">
-              <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_drop_file">Drop file</span></span>
-              <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_adjust_boxes">Adjust boxes</span></span>
-              <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_redact_download">Redact &amp; download</span></span>
-            </div>
-            <p class="howto-steps" data-i18n="howto_doc_steps">1. Click a box on any page thumbnail to toggle it, or drag with Draw Box to add custom regions. 2. Draw boxes on 3+ pages and click Learn Location Rule to save a reusable page-region detector. 3. Pick Blackout, Whiteout, or Text Stamp, then click Open full-screen review or Redact &amp; Download.</p>
-          </div>
-        </details>
         <details class="doc-controls-group" open>
           <summary data-i18n="doc_controls_title">Redaction tools</summary>
         <div class="doc-toolbar" role="toolbar" aria-label="Document Studio canvas tools">
@@ -1138,8 +1094,8 @@
               </svg>
             </span>
             <span class="settings-nav-card__text">
-              <span class="settings-nav-card__title" data-i18n="settings_about">About &amp; Diagnostics</span>
-              <span class="settings-nav-card__desc" data-i18n="settings_card_about_desc">Version, help and diagnostics.</span>
+              <span class="settings-nav-card__title" data-i18n="settings_about">About</span>
+              <span class="settings-nav-card__desc" data-i18n="settings_card_about_desc">Version and help.</span>
             </span>
             <span class="settings-nav-arrow" aria-hidden="true">›</span>
           </button>
@@ -1710,50 +1666,16 @@
         </div>
 
         <div class="settings-page" id="settings-page-about" data-settings-page="about" hidden>
-          <h3 data-i18n="about_title">About &amp; Diagnostics</h3>
+          <h3 data-i18n="about_title">About</h3>
 
-          <div class="diag-grid">
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_engine">Protection Engine</span>
-              <span class="diag-value" data-i18n="diag_operational">Operational ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_detection">Detection Engine</span>
-              <span class="diag-value" data-i18n="diag_operational">Operational ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_document">Document Engine</span>
-              <span class="diag-value" id="diag-doc-value" data-i18n="diag_operational">Operational ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_ocr">OCR Engine</span>
-              <span class="diag-value" id="diag-ocr-value" data-i18n="diag_operational">Operational ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_storage">Storage</span>
-              <span class="diag-value" data-i18n="diag_local">Local ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_network">Network</span>
-              <span class="diag-value" data-i18n="diag_no_network">Not used in Local Only mode ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_browser_family">Host Browser</span>
-              <span class="diag-value" id="diag-browser-family-value">—</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_telemetry_isolation">Telemetry Isolation</span>
-              <span class="diag-value" id="diag-telemetry-isolation-value" data-i18n="diag_telemetry_isolated_val">Strict Fixed Schema (Zero PII) ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_heartbeat">Health Heartbeat</span>
-              <span class="diag-value" id="diag-heartbeat-value" data-i18n="diag_heartbeat_local">Inactive (Local Only) ✓</span>
-            </div>
-            <div class="diag-item">
-              <span class="diag-label" data-i18n="diag_version">Version</span>
-              <span class="diag-value" id="diag-version-value">—</span>
-            </div>
-          </div>
+          <p class="footnote">GovernWorld Data Authority is a deterministic data governance extension built by ACR LOGIC. It does not use AI to decide. It is one checkpoint of the larger GovernWorld project: it helps you see sensitive information and cover it before you share it.</p>
+          <p class="footnote">Most pages can be scanned. A few pages are off limits to extensions, and some content on a page may not be reachable. A scan that finds nothing is not a guarantee — check before you share. The full help guide explains what to expect.</p>
+          <p class="footnote"><span data-i18n="diag_version">Version</span>: <span id="diag-version-value">—</span></p>
+          <button type="button" class="btn btn--primary btn--sm" data-guide="guide-quick-start" data-i18n="quick_start_btn">Quick start ↗</button>
+              <div id="gw-proxy-status-bar" aria-live="polite">
+                <span id="gw-proxy-status-label" class="footnote">Proxy: Local</span>
+                <button id="gw-proxy-enable-btn" class="btn btn--ghost btn--sm" type="button">Enable Enterprise Proxy Permission</button>
+              </div>
 
           <div class="about-actions">
             <div class="about-actions__pair">
@@ -1827,109 +1749,9 @@
                 <button id="coverage-details-btn" class="btn btn--ghost btn--sm" type="button" data-i18n="coverage_details">View Details</button>
               </div>
             </div>
-            <details id="tab-scan-howto-card" class="howto-card">
-              <summary class="howto-card__summary">
-                <span data-i18n="howto_review_title">How to Read Coverage &amp; Verify Audit Logs</span>
-                <span class="guide-badge" data-i18n="howto_audit_badge">Verification</span>
-              </summary>
-              <div class="howto-card__body">
-                <div class="guide-flow" aria-hidden="true">
-                  <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_check_coverage">Check coverage</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_review_activity">Review activity</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_export_proof">Export proof</span></span>
-                </div>
-                <ol class="howto-steps">
-                  <li>
-                    <strong data-i18n="howto_rev_step1_title">1. Recent Protection Telemetry:</strong>
-                    <span data-i18n="howto_rev_step1_desc">Shows cumulative findings detected, items masked or redacted, and pages/documents scanned across your local audit log.</span>
-                  </li>
-                  <li>
-                    <strong data-i18n="howto_rev_step2_title">2. Honest Scan Coverage:</strong>
-                    <span data-i18n="howto_rev_step2_desc">Green (✓) means every discovered region was inspected. Amber (!) or Red (✕) warns when cross-origin iframes, DRM media, or deferred images could not be inspected automatically.</span>
-                  </li>
-                  <li>
-                    <strong data-i18n="howto_rev_step3_title">3. Signed Audit &amp; Compliance Certificate:</strong>
-                    <span data-i18n="howto_rev_step3_desc">Click Export Signed Audit below to download your ECDSA P-256 signed .jsonl log, .sig.json cryptographic proof, and printable HTML Compliance Certificate.</span>
-                  </li>
-                </ol>
-              </div>
-            </details>
           </div>
 
-          <details id="protection-howto-card" class="howto-card">
-            <summary class="howto-card__summary">
-              <span data-i18n="howto_protection_title">How to Use Protection (Step-by-Step Guide)</span>
-              <span class="guide-badge" data-i18n="howto_badge">3 Workflows</span>
-            </summary>
-            <div class="howto-card__body">
-              <div class="guide-flow" aria-hidden="true">
-                <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_scan_page">Scan page</span></span>
-                <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_review_findings">Review findings</span></span>
-                <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_apply_masks">Apply masks</span></span>
-              </div>
-              <ol class="howto-steps">
-                <li>
-                  <strong data-i18n="howto_prot_step1_title">1. Scan &amp; Mask Webpages (Alt+Shift+S):</strong>
-                  <span data-i18n="howto_prot_step1_desc">Click Scan This Page to detect 25 categories of PII, PHI, financial data, and secrets on-device. Review the Compliance Risk Scorecard, check or uncheck findings, then click Apply Masks (Alt+Shift+M) to cover values on the page, Copy Redacted for sanitized text, or Export (CSV/JSON).</span>
-                </li>
-                <li>
-                  <strong data-i18n="howto_prot_step2_title">2. Guard AI Prompts &amp; Forms (Paste Shield):</strong>
-                  <span data-i18n="howto_prot_step2_desc">Active in This Tab after you open GovernWorld (or across all sites when Always On is enabled). Pasting sensitive text into ChatGPT, Claude, Slack, or forms opens an in-page shield where you can Sanitize &amp; Paste, Paste Unchanged, or Cancel.</span>
-                </li>
-                <li>
-                  <strong data-i18n="howto_prot_step3_title">3. Redact Documents Locally:</strong>
-                  <span data-i18n="howto_prot_step3_desc">Drop a PDF, Word (.docx), or image below (up to 20 MB, 20 pages per pass). Toggle detected boxes or drag with Draw Box, pick Blackout/Whiteout/Stamp, and click Redact &amp; Download for a pixel-verified flattened file.</span>
-                </li>
-              </ol>
-            </div>
-          </details>
 
-          <details class="about-collapsible" id="about-explainers-details">
-            <summary data-i18n="about_explainers_summary">How GovernWorld works &amp; privacy details</summary>
-            <div class="about-collapsible__body">
-              <div class="about-block">
-                <h4 class="about-block__title" data-i18n="residue_117">Why this is free</h4>
-                <p class="footnote" data-i18n="residue_242">
-                  GovernWorld is free because the obvious business model for software like this is the one that
-                  would have made it worthless. Every detection and redaction path in this extension runs on your
-                  own machine, which means there is nothing to meter, no inference to bill, and no user data to monetise.
-                </p>
-              </div>
-              <div class="about-block">
-                <h4 class="about-block__title" data-i18n="residue_118">Who built it</h4>
-                <p class="footnote">
-                  GovernWorld is built by <strong>ACR LOGIC</strong>, an independent project led by
-                  <strong>Andres Chavez Ramirez</strong>, working on privacy and security tooling.
-                </p>
-              </div>
-              <div class="about-block">
-                <h4 class="about-block__title" data-i18n="residue_119">Page text and documents stay on your device</h4>
-                <ul class="footnote about-list">
-                  <li>Installs with <strong data-i18n="residue_120">no install-time website host permissions</strong>. Always-on paste mode adds optional site access only if you approve it and can be revoked anytime.</li>
-                  <li>Detection, OCR (<strong>Tesseract WebAssembly</strong>), and PDF/DOCX/image redaction execute inside your browser with no external model or third-party AI service.</li>
-                  <li data-i18n="residue_121">Staged documents are held only in the extension's private storage while you review them and deleted when cleared or redacted.</li>
-                </ul>
-              </div>
-              <div class="about-block">
-                <h4 class="about-block__title" data-i18n="residue_122">How it works and how it runs</h4>
-                <p class="footnote" data-i18n="residue_243">
-                  Detection uses deterministic pattern matching across 25 categories (24 built-in plus custom rules),
-                  with configurable thresholds and compliance presets. Page masks render in a closed Shadow DOM overlay
-                  without altering the website; document redactions flatten into a new copy while keeping your original untouched.
-                </p>
-              </div>
-              <div class="about-block">
-                <h4 class="about-block__title" data-i18n="residue_123">Before you rely on it</h4>
-                <p class="footnote" data-i18n="residue_124">
-                  GovernWorld is a free assistant, not a compliance guarantee. Always review redacted output before sharing it.
-                </p>
-              </div>
-            </div>
-          </details>
 
           <details class="about-collapsible" id="about-credits-details">
             <summary data-i18n="about_credits_summary">Open-source libraries &amp; license</summary>
@@ -1997,165 +1819,6 @@
             </div>
           </details>
 
-          <details class="about-collapsible" id="about-guides-details" open>
-            <summary data-i18n="about_guides_summary">Feature guides &amp; step-by-step instructions (21 topics)</summary>
-            <div class="guide-container" style="margin-top: 10px;">
-              <div id="guide-overview" class="guide-card">
-                <h4 data-i18n="guide-overview">Overview</h4>
-                <p class="footnote" data-i18n="residue_244">GovernWorld protects sensitive data locally on your device across three workflows: live webpage scanning &amp; masking, in-page Paste Shield for AI chats and forms, and Document Studio redaction for PDFs, Word files, and images.</p>
-              </div>
-              <div id="guide-local-mode" class="guide-card">
-                <h4 data-i18n="guide-local-mode">Local Mode</h4>
-                <p class="footnote">Fresh installs boot in standalone <code>LOCAL</code> mode with zero network connections, zero alarms, and zero heartbeats. Page text and documents stay on this device. Only if you opt into organizational <code>MANAGE</code> pairing (via an 8-digit Supabase pairing code or OS policy) does the extension pull signed policies, lock admin security baselines while leaving accessibility settings editable, and run 15-minute metadata-only health checks.</p>
-              </div>
-              <div id="guide-page-scan" class="guide-card">
-                <h4 data-i18n="guide-page-scan">Page Scan — How to Scan a Webpage</h4>
-                <div class="guide-flow" aria-hidden="true">
-                  <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_scan_page">Scan page</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_review_findings">Review findings</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_apply_masks">Apply masks</span></span>
-                </div>
-                <ol class="guide-steps footnote">
-                  <li>Open any regular <code>http://</code> or <code>https://</code> webpage.</li>
-                  <li>Click <strong data-i18n="residue_135">Scan This Page</strong> in the Protection tab (or press <code>Alt+Shift+S</code>).</li>
-                  <li>Review the <strong data-i18n="residue_136">Compliance Risk Scorecard (0–100)</strong> and the list of detected findings.</li>
-                  <li>Check or uncheck individual findings, then click <strong data-i18n="residue_137">Apply Masks</strong>, <strong data-i18n="residue_138">Copy Redacted</strong>, or <strong data-i18n="residue_139">Export (CSV/JSON)</strong>.</li>
-                </ol>
-              </div>
-              <div id="guide-masking" class="guide-card">
-                <h4 data-i18n="guide-masking">Masking — How Live Page Masks Work</h4>
-                <div class="guide-flow" aria-hidden="true">
-                  <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_scan_page">Scan page</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_review_findings">Review findings</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_apply_masks">Apply masks</span></span>
-                </div>
-                <ol class="guide-steps footnote">
-                  <li data-i18n="residue_140">After scanning a page, keep the checkboxes checked for values you want to hide on-screen.</li>
-                  <li>Click <strong data-i18n="residue_137">Apply Masks</strong> (or press <code>Alt+Shift+M</code>) to draw non-destructive Shadow DOM privacy blocks over the page before screen-sharing or taking screenshots.</li>
-                  <li>Use <strong data-i18n="residue_141">Undo</strong> to revert the last mask change, <strong data-i18n="residue_142">Remove All</strong> to clear overlays, or <strong data-i18n="residue_138">Copy Redacted</strong> to copy text with sensitive values replaced by <code>[REDACTED]</code>.</li>
-                </ol>
-              </div>
-              <div id="guide-doc-redact" class="guide-card">
-                <h4 data-i18n="guide-doc-redact">Document Redaction — Step-by-Step Studio Guide</h4>
-                <div class="guide-flow" aria-hidden="true">
-                  <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_drop_file">Drop file</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_adjust_boxes">Adjust boxes</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_redact_download">Redact &amp; download</span></span>
-                </div>
-                <ol class="guide-steps footnote">
-                  <li>Drag and drop a <strong data-i18n="residue_143">PDF (.pdf)</strong>, <strong data-i18n="residue_144">Word (.docx)</strong>, or <strong data-i18n="residue_145">Image (.png, .jpg, .webp)</strong> up to 20 MB into the upload box in the <strong data-i18n="residue_146">Document</strong> tab (in Popup mode, GovernWorld automatically opens the persistent Side Panel so the file picker never closes your session).</li>
-                  <li data-i18n="residue_147">For documents over 20 pages, choose which 20-page window to scan first.</li>
-                  <li>Click findings on page thumbnails to toggle them, or use <strong data-i18n="residue_148">✏️ Draw Box</strong> to drag custom redaction boxes. Draw boxes on 3+ pages and click <strong data-i18n="residue_149">📍 Learn Location Rule</strong> to save a reusable coordinate rule.</li>
-                  <li>Select <strong data-i18n="residue_150">Blackout</strong>, <strong data-i18n="residue_151">Whiteout</strong>, or <strong data-i18n="residue_152">Text Stamp</strong>, then click <strong data-i18n="residue_153">Open full-screen review</strong> or <strong data-i18n="residue_154">Redact Document</strong> to save a flattened, pixel-verified copy.</li>
-                </ol>
-              </div>
-              <div id="guide-verification" class="guide-card">
-                <h4 data-i18n="guide-verification">Verification &amp; Compliance Certificates</h4>
-                <ol class="guide-steps footnote">
-                  <li data-i18n="residue_155">When you redact a document, GovernWorld re-reads the rendered output pixels to confirm every selected region is covered before declaring it verified.</li>
-                  <li>In <strong data-i18n="residue_156">Protection</strong>, under <strong data-i18n="residue_157">Tab Scan Status</strong>, check the <strong data-i18n="residue_158">Coverage</strong> section to see whether all page content, images, and OCR regions were inspected.</li>
-                  <li>Click <strong data-i18n="residue_159">Export signed audit log</strong> to download the ECDSA P-256 signed <code>.jsonl</code> log, <code>.sig.json</code> signature, and printable <strong data-i18n="residue_160">Compliance Certificate</strong>.</li>
-                </ol>
-              </div>
-              <div id="guide-wizard" class="guide-card">
-                <h4 data-i18n="guide-wizard">Wizard — Creating Custom Detection Rules</h4>
-                <div class="guide-flow" aria-hidden="true">
-                  <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_add_examples">Add examples</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_analyze_test">Analyze &amp; test</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_save_rule">Save rule</span></span>
-                </div>
-                <ol class="guide-steps footnote">
-                  <li>Go to the <strong data-i18n="residue_161">Logic</strong> tab. Click <strong data-i18n="residue_162">+ Create Personal Logic</strong> for the plain-language rule builder (name the rule, add condition rows, check <strong data-i18n="residue_163">Live preview</strong>, then <strong data-i18n="residue_164">Save as Draft</strong> or <strong data-i18n="residue_165">Save &amp; Enable</strong>), or click <strong data-i18n="residue_166">Logic Wizard — learn from examples</strong> for the 4-step wizard below. Each dialog also has a button to switch to the other.</li>
-                  <li><strong data-i18n="residue_167">Wizard Step 1:</strong> Paste 2 or more positive examples (one per line, e.g. <code>EMP-104928</code>) or click <strong data-i18n="residue_168">Import File ↗</strong>, plus optional negative examples that should NOT match, then click <strong data-i18n="residue_169">Analyze</strong>.</li>
-                  <li><strong data-i18n="residue_170">Wizard Step 2:</strong> Select a proposed pattern, then click <strong data-i18n="residue_171">Next</strong>. <strong data-i18n="residue_172">Step 3:</strong> Test it live against sample text, then click <strong data-i18n="residue_171">Next</strong>.</li>
-                  <li><strong data-i18n="residue_173">Wizard Step 4:</strong> Enter a Rule Name, Category, Confidence threshold (0–1), optional <strong data-i18n="residue_174">Context Cues</strong> (nearby keywords), and Min/Max length, then click <strong data-i18n="residue_175">Save Rule</strong>.</li>
-                </ol>
-              </div>
-              <div id="guide-categories" class="guide-card">
-                <h4 data-i18n="guide-categories">Categories &amp; Confidence Thresholds (24 Detectors)</h4>
-                <p class="footnote">Includes 24 detection categories (24 built-in plus custom rules) across PII, HIPAA/PHI (MRN, NPI, DEA, MBI), financial (Luhn payment cards, bank accounts, CUSIP/ISIN/IBAN), international IDs (SIN, NHS, Aadhaar, PAN, TFN, CPF), and developer secrets. In <strong data-i18n="residue_176">Profile menu → Settings → Protection Settings</strong>, under Detection categories &amp; thresholds, pick a compliance preset (HIPAA, PCI DSS, GDPR, etc.), toggle categories, and set per-category confidence thresholds.</p>
-              </div>
-              <div id="guide-paste-guard" class="guide-card">
-                <h4 data-i18n="guide-paste-guard">Paste Guard — Protecting AI Prompts &amp; Forms</h4>
-                <div class="guide-flow" aria-hidden="true">
-                  <span class="guide-flow__step"><span class="guide-flow__num">1</span><span data-i18n="flow_paste_text">Paste text</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">2</span><span data-i18n="flow_shield_checks">Shield checks</span></span>
-                  <svg class="guide-flow__arrow" viewBox="0 0 24 12" width="18" height="9" focusable="false"><path d="M1 6h19M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="guide-flow__step"><span class="guide-flow__num">3</span><span data-i18n="flow_choose_action">Choose action</span></span>
-                </div>
-                <ol class="guide-steps footnote">
-                  <li><strong data-i18n="residue_177">This Tab (Default):</strong> Requires zero install-time website host permissions; activates on the current tab once you open or scan with GovernWorld.</li>
-                  <li><strong data-i18n="residue_178">Always On:</strong> Toggle <strong data-i18n="residue_179">Always protect all sites</strong> in <strong data-i18n="residue_180">Profile menu → Settings → Protection</strong> and approve the browser site-access prompt (revocable anytime) to guard every tab automatically.</li>
-                  <li>When you paste sensitive data into ChatGPT, Claude, Gemini, Slack, or web forms, Paste Shield pauses the paste and lets you choose <strong data-i18n="residue_181">Sanitize &amp; Paste</strong>, <strong data-i18n="residue_182">Paste Unchanged</strong>, or <strong data-i18n="residue_055">Cancel</strong>.</li>
-                </ol>
-              </div>
-              <div id="guide-context-menus" class="guide-card">
-                <h4 data-i18n="guide-context-menus">Context Menus — Right-Click Actions</h4>
-                <ol class="guide-steps footnote">
-                  <li>Highlight any text on a webpage and <strong data-i18n="residue_183">right-click</strong> to open the browser context menu.</li>
-                  <li>Choose <strong data-i18n="residue_184">Scan page for sensitive data</strong>, <strong data-i18n="residue_185">Redact selection to clipboard</strong> (copies sanitized text with <code>[REDACTED]</code>), or <strong data-i18n="residue_186">Mask selected text</strong> (covers the selection in-place).</li>
-                  <li>Enable or disable right-click menus anytime in <strong data-i18n="residue_187">Settings → Protection → Context Menu Protection</strong>.</li>
-                </ol>
-              </div>
-              <div id="guide-ocr-languages" class="guide-card">
-                <h4 data-i18n="guide-ocr-languages">OCR Languages</h4>
-                <p class="footnote" data-i18n="residue_245">English (eng), Spanish (spa), and bilingual Spanish + English (spa+eng) are bundled in this build and lazy-loaded locally on selection. Nothing is downloaded from a CDN at runtime. Select your bundled OCR language in the Document tab or Profile menu → Settings → Advanced before scanning image-based PDFs or screenshots.</p>
-              </div>
-              <div id="guide-redaction-styles" class="guide-card">
-                <h4 data-i18n="guide-redaction-styles">Redaction Styles — Blackout, Whiteout &amp; Stamp</h4>
-                <p class="footnote">Choose how redacted boxes are baked into downloaded documents: <strong data-i18n="residue_150">Blackout</strong> (solid opaque black rectangle), <strong data-i18n="residue_151">Whiteout</strong> (solid white box with subtle border), or <strong data-i18n="residue_152">Text Stamp</strong> (opaque box stamped with <code>[REDACTED]</code>, <code>[CONFIDENTIAL]</code>, <code>[PHI REMOVED]</code>, or custom text). Set your default style in <strong data-i18n="residue_180">Profile menu → Settings → Protection</strong>.</p>
-              </div>
-              <div id="guide-accessibility" class="guide-card">
-                <h4 data-i18n="guide-accessibility">Accessibility — Vision, Motion &amp; Screen Readers</h4>
-                <p class="footnote">In <strong data-i18n="residue_188">Profile menu → Settings → Appearance &amp; Accessibility</strong>, customize Text Size (Default to Extra Large), <strong data-i18n="residue_189">High Contrast</strong> borders, <strong data-i18n="residue_190">Dyslexia-Friendly Mode</strong> spacing, <strong data-i18n="residue_191">Reduced Motion</strong>, <strong data-i18n="residue_192">Speech Announcements</strong> (Web Speech API audio readouts), and <strong data-i18n="residue_193">Verbose ARIA Mode</strong>.</p>
-              </div>
-              <div id="guide-languages" class="guide-card">
-                <h4 data-i18n="guide-languages">Languages — 7 Localized UI Languages</h4>
-                <p class="footnote">Switch the entire interface instantaneously in <strong data-i18n="residue_194">Profile menu → Settings → Appearance &amp; Accessibility → Language</strong> between English, Español, Français, Deutsch, 日本語, Português, and 简体中文.</p>
-              </div>
-              <div id="guide-notifications" class="guide-card">
-                <h4 data-i18n="guide-notifications">Notifications &amp; Zero-Knowledge Privacy Mode</h4>
-                <p class="footnote" data-i18n="guide_notifications_desc">Configure how alerts appear across icon badges, in-page toasts, and desktop notifications without leaking sensitive data. Switch Notification Privacy Mode to Minimal to hide category names from alert banners.</p>
-              </div>
-              <div id="guide-settings" class="guide-card">
-                <h4 data-i18n="guide-settings">Settings — Navigating All 7 Sections</h4>
-                <p class="footnote">Use the top-right <strong data-i18n="residue_195">Profile Avatar</strong> menu and choose <strong data-i18n="residue_196">Settings</strong> to access: <strong data-i18n="residue_197">Profile &amp; Account</strong> (single-entry Office Manager Coordination pairing and administrator lock status), <strong data-i18n="residue_156">Protection</strong> (Paste Shield, Always-On, detection presets, 25 categories, confidence thresholds), <strong data-i18n="residue_198">Appearance</strong>, <strong data-i18n="residue_199">Notifications</strong>, <strong data-i18n="residue_200">Privacy</strong>, <strong data-i18n="residue_201">Advanced</strong> (scan limits &amp; OCR), and <strong data-i18n="residue_202">About &amp; Diagnostics</strong>.</p>
-              </div>
-              <div id="guide-shortcuts" class="guide-card">
-                <h4 data-i18n="guide-shortcuts">Shortcuts — Keyboard Hotkeys</h4>
-                <p class="footnote">Press <code>Alt+Shift+S</code> to scan the active page, <code>Alt+Shift+M</code> to toggle visual masks on/off after a scan, and <code>Alt+Shift+P</code> to open the persistent Side Panel workspace. Customize shortcuts at <code>chrome://extensions/shortcuts</code>.</p>
-              </div>
-              <div id="guide-troubleshooting" class="guide-card">
-                <h4 data-i18n="guide-troubleshooting">Troubleshooting — Common Questions</h4>
-                <ul class="guide-steps footnote">
-                  <li><strong data-i18n="residue_203">Scan says restricted or unavailable:</strong> Browser internal pages (<code>chrome://</code>, <code>edge://</code>, <code>about:</code>, Chrome Web Store) block extensions by browser security policy. Test on any regular <code>https://</code> website.</li>
-                  <li><strong data-i18n="residue_204">Page has 0 characters:</strong> The page is likely a scanned image or canvas; use the offered <strong data-i18n="residue_205">Capture Image</strong> button to send the page image to the Document tab for local OCR.</li>
-                  <li><strong data-i18n="residue_206">Paste Shield says Waiting for access:</strong> Click the <strong data-i18n="residue_207">Paste Shield</strong> pill or <strong data-i18n="residue_208">Grant site access</strong> in Settings → Protection to approve browser host permissions.</li>
-                </ul>
-              </div>
-              <div id="guide-cloud" class="guide-card">
-                <h4 data-i18n="guide-cloud">Cloud &amp; Enterprise Coordination</h4>
-                <p class="footnote">Cloud analysis is disabled by default so all page and document scanning runs locally on your device. Optional Office Manager Coordination pairing in <strong data-i18n="residue_209">Profile menu → Settings → Profile &amp; Account</strong> (subject to explicit pre-pairing confirmation and administrator-only unpairing) pulls Ed25519-signed compliance policies and emits 15-minute closed-schema metadata health checks while keeping accessibility controls unlocked and transmitting zero browsing history, URLs, page text, or documents.</p>
-              </div>
-              <div id="guide-privacy" class="guide-card">
-                <h4 data-i18n="guide-privacy">Privacy &amp; Zero-Egress Guarantee</h4>
-                <p class="footnote">Page text and documents stay on this device. Findings store only masked previews (e.g. <code>***-**-4829</code>), and staged document bytes are wiped when cleared, after redaction, or on browser startup.</p>
-              </div>
-              <div id="gw-proxy-status-bar" class="guide-card" aria-live="polite">
-                <span id="gw-proxy-status-label" class="footnote">Proxy: Local</span>
-                <button id="gw-proxy-enable-btn" class="btn btn--ghost btn--sm" type="button">Enable Enterprise Proxy Permission</button>
-              </div>
-            </div>
-          </details>
         </div>
       </div>
       </div>
@@ -2450,17 +2113,6 @@
     </div>
   </dialog>
 
-  <dialog id="contextual-guide-dialog" class="dialog dialog--large" aria-modal="true" aria-labelledby="contextual-guide-title">
-    <div class="dialog__header">
-      <h3 id="contextual-guide-title" data-i18n="guide_dialog_title">Feature Guide</h3>
-      <button id="contextual-guide-close-x" class="dialog__close" type="button" aria-label="Close guide dialog">&times;</button>
-    </div>
-    <div id="contextual-guide-body" class="contextual-guide-body"></div>
-    <div class="dialog-actions">
-      <button id="contextual-guide-open-about" class="btn btn--ghost btn--sm" type="button" data-i18n="guide_open_all_btn">View All 21 Guides</button>
-      <button id="contextual-guide-close" class="btn btn--primary btn--sm" type="button" data-i18n="guide_got_it_btn">Got It — Return to Work</button>
-    </div>
-  </dialog>
 
   <dialog id="contrib-consent-dialog" class="dialog" aria-modal="true" aria-labelledby="contrib-dialog-title">
     <h3 id="contrib-dialog-title" data-i18n="contrib_title">Share with GovernWorld?</h3>

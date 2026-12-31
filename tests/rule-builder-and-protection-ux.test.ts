@@ -172,7 +172,8 @@ describe("Item 4: Decluttered Protection tab (secondary panels moved to Settings
       // Moved cleanly into Settings views ("move, don't delete")
       expect(settingsProtection?.querySelector("#quick-tools")).toBeTruthy();
       expect(settingsAbout?.querySelector("#tab-scan-status")).toBeTruthy();
-      expect(settingsAbout?.querySelector("#protection-howto-card")).toBeTruthy();
+      expect(settingsAbout?.querySelector("#protection-howto-card")).toBeNull();
+      expect(settingsAbout?.querySelector("[data-guide=\"guide-quick-start\"]")).toBeTruthy();
     }
   });
 });

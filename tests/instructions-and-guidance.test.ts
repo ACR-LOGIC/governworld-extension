@@ -21,41 +21,14 @@ describe("Instructions, Tab Navigation & Contextual Guidance", () => {
     expect(html, `${pagePath} still has a Review tab`).not.toContain('data-tab="review"');
   });
 
-  it.each(pages)("%s contains contextual help links that resolve to valid guide cards", (pagePath, html) => {
+  it.each(pages)("%s help links open the full help page, no in-popup guides", (pagePath, html) => {
     const guideLinks = [...html.matchAll(/data-guide="([^"]+)"/g)].map((m) => m[1]);
     expect(guideLinks.length).toBeGreaterThan(4);
-
-    for (const guideId of guideLinks) {
-      expect(html, `${pagePath} has broken help link for #${guideId}`).toContain(`id="${guideId}"`);
-    }
-  });
-
-  it.each(pages)("%s includes all required guidance sections in the instructions tab", (pagePath, html) => {
-    const expectedSections = [
-      "guide-overview",
-      "guide-local-mode",
-      "guide-page-scan",
-      "guide-masking",
-      "guide-doc-redact",
-      "guide-verification",
-      "guide-wizard",
-      "guide-categories",
-      "guide-cloud",
-      "guide-privacy",
-      "guide-paste-guard",
-      "guide-context-menus",
-      "guide-ocr-languages",
-      "guide-redaction-styles",
-      "guide-accessibility",
-      "guide-languages",
-      "guide-notifications",
-      "guide-settings",
-      "guide-shortcuts",
-      "guide-troubleshooting",
-    ];
-
-    for (const sectionId of expectedSections) {
-      expect(html, `${pagePath} missing guide section #${sectionId}`).toContain(`id="${sectionId}"`);
+    expect(html).not.toContain('class="guide-card"');
+    expect(html).not.toContain('id="contextual-guide-dialog"');
+    expect(html).not.toContain("21 Guides");
+    for (const id of ["logic-howto-card","doc-howto-card","tab-scan-howto-card","protection-howto-card","about-guides-details"]) {
+      expect(html, `${pagePath} still has #${id}`).not.toContain(`id="${id}"`);
     }
   });
 
@@ -94,20 +67,8 @@ describe("B3: Logic wizard entry point and help that matches the real UI", () =>
     expect(html).toContain('id="wizard-open-rule-builder-btn"');
   });
 
-  it.each(pages)("%s help names both real buttons and their real next buttons", (pagePath, html) => {
-    const guide = html.slice(html.indexOf('id="guide-wizard"'), html.indexOf('id="guide-categories"'));
-    for (const label of [
-      "+ Create Personal Logic",
-      "Logic Wizard — learn from examples",
-      "Save as Draft",
-      "Save &amp; Enable",
-      "Import File ↗",
-      "Analyze",
-      "Next",
-      "Save Rule",
-    ]) {
-      expect(guide, `${pagePath} guide-wizard missing ${label}`).toContain(label);
-      // Every button the guide tells the user to click exists in the page.
+  it.each(pages)("%s names both real wizard buttons", (pagePath, html) => {
+    for (const label of ["+ Create Personal Logic","Logic Wizard — learn from examples","Save as Draft","Save &amp; Enable","Import File ↗","Analyze","Next","Save Rule"]) {
       expect(html, `${pagePath} has no button labelled ${label}`).toContain(label);
     }
   });
@@ -139,68 +100,11 @@ describe("B3: Logic wizard entry point and help that matches the real UI", () =>
   });
 });
 
-describe("V2: instructional flow diagrams in the accordions, fragments consolidated", () => {
+describe("V2: help page replaces in-popup flow diagrams", () => {
   const pages = shellSurfaces();
-  const flowSections = [
-    "logic-howto-card",
-    "tab-scan-howto-card",
-    "protection-howto-card",
-    "doc-howto-card",
-    "guide-page-scan",
-    "guide-masking",
-    "guide-doc-redact",
-    "guide-paste-guard",
-    "guide-wizard",
-  ];
-
-  it.each(pages)("%s shows a numbered arrow flow in every howto/guide section", (pagePath, html) => {
-    expect(html.match(/class="guide-flow"/g)?.length).toBe(flowSections.length);
-    // Two arrows join the three step chips in each diagram; inline SVG only.
-    expect(html.match(/class="guide-flow__arrow"/g)?.length).toBe(flowSections.length * 2);
-    expect(html).not.toMatch(/<img[^>]+(?:howto|guide-flow)/);
-    for (const id of flowSections) {
-      const start = html.indexOf(`id="${id}"`);
-      expect(start, `${pagePath} missing #${id}`).toBeGreaterThanOrEqual(0);
-      const section = html.slice(start, start + 4000);
-      expect(section, `${pagePath} #${id} has no flow diagram`).toContain('class="guide-flow"');
-      // Decorative for assistive tech: the numbered steps beside it carry the text.
-      expect(section).toContain('aria-hidden="true"');
-    }
-  });
-
-  it.each(pages)("%s has no scattered howto fragment left outside an accordion", (pagePath, html) => {
+  it.each(pages)("%s has no in-popup guide flow diagrams", (pagePath, html) => {
+    expect(html).not.toContain('class="guide-flow"');
     expect(html).not.toContain("howto-inline");
-    // The document instructions use the same details/summary accordion as the rest.
-    expect(html).toContain('<details id="doc-howto-card" class="howto-card">');
-    expect(html).toContain('data-i18n="howto_doc_steps"');
-  });
-
-  it("flow diagram styling is theme-variable driven with no external assets", () => {
-    for (const cssPath of ["src/ui/shared.css", "src/ui/shared.css"]) {
-      const css = readFileSync(join(extRoot, cssPath), "utf8");
-      const flowCss = css.slice(css.indexOf(".guide-flow {"), css.indexOf(".threshold-controls"));
-      expect(flowCss, cssPath).toContain("var(--accent)");
-      expect(flowCss, cssPath).toContain("var(--text)");
-      expect(flowCss, cssPath).toContain("var(--border-strong)");
-      expect(flowCss, cssPath).not.toMatch(/url\(|#[0-9a-f]{3,8}\b/i);
-      expect(css, cssPath).not.toContain(".howto-inline");
-    }
-  });
-
-  it("flow step labels exist in every locale", async () => {
-    const { UI_TRANSLATIONS, SUPPORTED_LANGUAGES } = await import("../src/shared/i18n.js");
-    const flowKeys = [
-      "flow_scan_page", "flow_review_findings", "flow_apply_masks",
-      "flow_drop_file", "flow_adjust_boxes", "flow_redact_download",
-      "flow_paste_text", "flow_shield_checks", "flow_choose_action",
-      "flow_add_examples", "flow_analyze_test", "flow_save_rule",
-      "flow_check_coverage", "flow_review_activity", "flow_export_proof",
-    ];
-    for (const { code } of SUPPORTED_LANGUAGES) {
-      for (const key of flowKeys) {
-        // eslint-disable-next-line security/detect-object-injection
-        expect(UI_TRANSLATIONS[code][key], `${code} ${key}`).toBeTruthy();
-      }
-    }
+    expect(html).toContain('data-guide="guide-quick-start"');
   });
 });

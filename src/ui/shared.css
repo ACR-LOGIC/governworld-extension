@@ -289,8 +289,6 @@ html[data-high-contrast="true"] textarea,
 body[data-high-contrast="true"] textarea,
 html[data-high-contrast="true"] .dialog,
 body[data-high-contrast="true"] .dialog,
-html[data-high-contrast="true"] .guide-card,
-body[data-high-contrast="true"] .guide-card,
 html[data-high-contrast="true"] .summary,
 body[data-high-contrast="true"] .summary,
 html[data-high-contrast="true"] .shield-banner,
@@ -1311,40 +1309,6 @@ body[data-reduced-motion="true"] *::after {
 
 /* ---------- Instructions Guide Cards ---------- */
 
-.guide-container {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 480px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.guide-card {
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-fast);
-  box-shadow: var(--shadow-sm);
-  outline: none;
-}
-
-.guide-card:focus-visible {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-md);
-  transform: none;
-}
-
-.guide-card:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
-}
-
 
 
 .guide-badge {
@@ -1358,38 +1322,6 @@ body[data-reduced-motion="true"] *::after {
   background: rgba(34, 211, 238, 0.1);
   color: var(--accent);
   border: 1px solid rgba(34, 211, 238, 0.2);
-}
-
-.guide-card p {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.guide-card ol,
-.guide-card ul {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  color: var(--text-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.guide-card strong {
-  color: var(--text);
-}
-
-.guide-card code {
-  font-family: var(--mono);
-  font-size: 11px;
-  background: var(--bg-elevated);
-  padding: 2px 5px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  color: var(--accent);
 }
 
 /* ---------- Contribution & Community Support ---------- */
@@ -2428,56 +2360,6 @@ body[data-reduced-motion="true"] *::after {
 }
 
 /* ---------- About page: why free, how it works, credits ---------- */
-.about-block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
-  padding: 12px 14px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.about-block__title {
-  margin: 0 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.about-block .footnote {
-  color: var(--text-muted);
-}
-
-.about-block strong {
-  color: var(--text);
-}
-
-.about-block a {
-  color: var(--accent);
-}
-
-.about-block code {
-  font-family: var(--mono);
-  font-size: 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 4px;
-  color: var(--accent);
-}
-
-.about-list {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .credit-list {
   list-style: none;
   margin: 0;
@@ -2721,13 +2603,6 @@ body[data-reduced-motion="true"] *::after {
   color: var(--text-muted);
   max-height: 140px;
   overflow-y: auto;
-}
-
-.guide-card h4 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
 }
 
 .proposals-container {
@@ -3242,63 +3117,9 @@ body[data-reduced-motion="true"] *::after {
   border-top: 1px solid var(--border-subtle);
 }
 
-.howto-steps {
-  list-style: none;
-  margin: 8px 0 0;
-  padding-left: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
-.howto-steps strong {
-  color: var(--text);
-}
-
 /* Instructional flow diagram (V2): numbered step chips joined by arrows.
    Pure inline SVG + theme variables — no external assets, follows the
    popup theme (including high-contrast variable overrides) automatically. */
-.guide-flow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin: 8px 0 2px;
-}
-.guide-flow__step {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-}
-.guide-flow__num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  font-size: 10px;
-  line-height: 1;
-}
-.guide-flow__arrow {
-  flex: none;
-  color: var(--accent);
-}
-
 .threshold-controls {
   display: flex;
   flex-wrap: wrap;
@@ -3309,31 +3130,6 @@ body[data-reduced-motion="true"] *::after {
 .threshold-controls .preset-select {
   flex: 1 1 110px;
   min-width: 0;
-}
-
-.guide-steps {
-  margin: 6px 0 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  line-height: 1.45;
-}
-
-.contextual-guide-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  margin-top: 6px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  max-height: 300px;
-  overflow-y: auto;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text);
 }
 
 .doc-staged-audit {
@@ -4707,7 +4503,6 @@ html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .btn.btn--pri
   html:not([data-high-contrast="true"]) .header-sidepanel-btn:active,
   html:not([data-high-contrast="true"]) .finding__reveal:hover,
   html:not([data-high-contrast="true"]) .finding__reveal:active,
-  html:not([data-high-contrast="true"]) .guide-card:hover,
   html:not([data-high-contrast="true"]) .profile-avatar-btn:hover,
   html:not([data-high-contrast="true"]) .policy-card:hover,
   html:not([data-high-contrast="true"]) .image-capture__btn:hover:not(:disabled),
@@ -4759,3 +4554,11 @@ html[data-theme-resolved="light"]:not([data-high-contrast="true"]) .btn.btn--pri
 }
 .welcome-card__explainer { margin: 6px 0; padding-left: 16px; }
 .paste-scope-note, .audit-export-preview { margin: 6px 0; }
+
+.scan-state { display:flex; align-items:center; gap:6px; margin:6px 0 0; font-size:12px; color:var(--text-muted); }
+.scan-state[data-state="done"] { color:var(--text); }
+.scan-state[data-state="error"] { color:var(--danger, #b42318); }
+.scan-state__icon { display:inline-block; font-size:14px; line-height:1; }
+.scan-state[data-state="scanning"] .scan-state__icon { animation: scan-state-spin 1s linear infinite; }
+@keyframes scan-state-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .scan-state[data-state="scanning"] .scan-state__icon { animation: none; } }

@@ -2014,6 +2014,28 @@ export function renderState(state: PopupState): void {
     const noTargetPinned = state.pinnedTarget !== undefined && state.pinnedTarget.pinnedTabId === null;
     scanBtn.disabled = state.scanning || noTargetPinned;
     scanBtn.textContent = state.scanning ? t(currentLang, "scanning_btn") : t(currentLang, "scan_page_btn");
+    scanBtn.setAttribute("aria-busy", state.scanning ? "true" : "false");
+  }
+  const scanStateEl = document.getElementById("scan-state");
+  const scanStateText = document.getElementById("scan-state-text");
+  if (scanStateEl && scanStateText) {
+    const count = authoritativeFindingCount(state.findings, state.totalFindings, state.findingsTruncated);
+    const partial = state.truncated || Boolean(state.coverageWarnings?.length) || state.visibleChars === 0;
+    const [kind, icon, text] = state.scanning
+      ? ["scanning", "◌", t(currentLang, "scan_state_scanning")]
+      : state.error
+        ? ["error", "⚠", t(currentLang, "scan_state_error")]
+        : state.scanned
+          ? partial
+            ? ["done", "⚠", t(currentLang, "scan_state_done_partial")]
+            : count > 0
+              ? ["done", "✓", t(currentLang, "scan_state_done_found", { count })]
+              : ["done", "✓", t(currentLang, "scan_state_done_clean")]
+          : ["not-scanned", "○", t(currentLang, "scan_state_not_scanned")];
+    scanStateEl.dataset.state = kind;
+    const iconEl = scanStateEl.querySelector(".scan-state__icon");
+    if (iconEl) iconEl.textContent = icon;
+    scanStateText.textContent = text;
   }
 
   if (summary && status && summaryChars) {
@@ -3891,44 +3913,10 @@ export async function refreshProtectionStatus(): Promise<ProtectionStatusSnapsho
     if (docsSupported) liveDocsVal.removeAttribute("data-tone");
     else liveDocsVal.setAttribute("data-tone", "muted");
   }
-  const diagDocVal = document.getElementById("diag-doc-value");
-  const diagOcrVal = document.getElementById("diag-ocr-value");
-  if (!docsSupported) {
-    if (diagDocVal) diagDocVal.textContent = t(lang, "status_val_chromium_only");
-    if (diagOcrVal) diagOcrVal.textContent = t(lang, "status_val_chromium_only");
-  }
   const diagVersionVal = document.getElementById("diag-version-value");
   if (diagVersionVal) {
     const manifestVer = typeof chrome !== "undefined" ? chrome.runtime?.getManifest?.()?.version : undefined;
     diagVersionVal.textContent = manifestVer || CURRENT_EXTENSION_VERSION;
-  }
-
-  const detectedBrowser = detectBrowserFamily();
-  const diagBrowserVal = document.getElementById("diag-browser-family-value");
-  if (diagBrowserVal) {
-    diagBrowserVal.textContent =
-      detectedBrowser.version && detectedBrowser.version !== "unknown"
-        ? `${detectedBrowser.displayName} ${detectedBrowser.version}`
-        : detectedBrowser.displayName;
-  }
-
-  const diagHeartbeatVal = document.getElementById("diag-heartbeat-value");
-  if (diagHeartbeatVal) {
-    const [enrollment, lifecycle] = await Promise.all([
-      loadManagementEnrollment(),
-      loadLocalLifecycleState(),
-    ]);
-    if (!enrollment || enrollment.management_mode !== "MANAGE") {
-      diagHeartbeatVal.textContent = t(lang, "diag_heartbeat_local");
-    } else if (enrollment.subscription_lapsed) {
-      diagHeartbeatVal.textContent = t(currentLang, "residue_272");
-    } else if (lifecycle.state === "offline_clean_shutdown") {
-      diagHeartbeatVal.textContent = t(currentLang, "residue_271");
-    } else if (lifecycle.last_heartbeat_at) {
-      diagHeartbeatVal.textContent = `Online ✓ (${lifecycle.last_heartbeat_at.slice(11, 19)} UTC)`;
-    } else {
-      diagHeartbeatVal.textContent = t(currentLang, "residue_268");
-    }
   }
 
   const managedNotice = document.getElementById("managed-lock-notice");

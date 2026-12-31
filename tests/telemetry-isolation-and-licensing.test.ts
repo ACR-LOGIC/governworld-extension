@@ -568,8 +568,8 @@ describe("Telemetry Isolation, Health Lifecycle & Multi-Browser Licensing", () =
         await popupMod.initPopup();
 
         expect(document.getElementById("office-browser-binding")?.textContent).toContain("Host:");
-        expect(document.getElementById("diag-telemetry-isolation-value")?.textContent).toContain("Strict Fixed Schema");
-        expect(document.getElementById("diag-heartbeat-value")?.textContent).toContain("Inactive (Local Only)");
+        expect(document.getElementById("diag-telemetry-isolation-value")).toBeNull();
+        expect(document.getElementById("diag-heartbeat-value")).toBeNull();
 
         const emailInput = document.getElementById("office-pairing-email-input") as HTMLInputElement;
         const codeInput = document.getElementById("office-pairing-input") as HTMLInputElement;

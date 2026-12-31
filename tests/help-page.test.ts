@@ -129,3 +129,23 @@ describe("missed-scan FYI", () => {
     expect(html).not.toContain("Favorites");
   });
 });
+
+describe("scan state indicator", () => {
+  it("shows not-scanned, scanning, and done states by the scan button", () => {
+    expect(shell).toContain('id="scan-state"');
+    expect(shell).toContain('data-state="not-scanned"');
+    expect(shell).toContain("Not scanned yet");
+    expect(shell).toContain('aria-busy="false"');
+    for (const key of ["scan_state_scanning", "scan_state_done_found", "scan_state_done_clean", "scan_state_done_partial", "scan_state_error"]) {
+      expect(popup).toContain(key);
+    }
+  });
+  it("plain About replaces guide cards and the dead dialog", () => {
+    expect(shell).not.toContain('class="guide-card"');
+    expect(shell).not.toContain('id="contextual-guide-dialog"');
+    expect(shell).not.toContain("21 Guides");
+    expect(shell).toContain("deterministic data governance extension built by ACR LOGIC");
+    expect(shell).toContain('id="gw-proxy-status-bar"');
+    expect(shell).toContain('id="diag-version-value"');
+  });
+});

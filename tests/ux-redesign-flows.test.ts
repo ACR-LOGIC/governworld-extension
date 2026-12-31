@@ -489,12 +489,7 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     const docsFf = document.getElementById("live-docs-value") as HTMLElement;
     expect(docsFf.textContent).toBe(UI_TRANSLATIONS.en.status_val_chromium_only);
     expect(docsFf.getAttribute("data-tone")).toBe("muted");
-    expect((document.getElementById("diag-doc-value") as HTMLElement).textContent).toBe(
-      UI_TRANSLATIONS.en.status_val_chromium_only
-    );
-    expect((document.getElementById("diag-ocr-value") as HTMLElement).textContent).toBe(
-      UI_TRANSLATIONS.en.status_val_chromium_only
-    );
+    expect(document.getElementById("diag-doc-value")).toBeNull();
     expect((document.getElementById("doc-status") as HTMLElement).hidden).toBe(false);
     expect((document.getElementById("doc-status-text") as HTMLElement).textContent).toBe(
       DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE
@@ -686,10 +681,13 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
 
     // 1. The three primary tabs' how-to instruction cards exist (the Review
     // tab is gone; its coverage/audit how-to now lives in Tab Scan Status)
-    expect(document.getElementById("protection-howto-card")).toBeTruthy();
-    expect(document.getElementById("doc-howto-card")).toBeTruthy();
-    expect(document.getElementById("logic-howto-card")).toBeTruthy();
-    expect(document.getElementById("tab-scan-howto-card")).toBeTruthy();
+    // In-popup how-to cards removed Dec 31: help page replaces them.
+    expect(document.getElementById("protection-howto-card")).toBeNull();
+    expect(document.getElementById("doc-howto-card")).toBeNull();
+    expect(document.getElementById("logic-howto-card")).toBeNull();
+    expect(document.getElementById("tab-scan-howto-card")).toBeNull();
+    expect(document.getElementById("contextual-guide-dialog")).toBeNull();
+    expect(document.querySelectorAll(".guide-card").length).toBe(0);
     expect(document.getElementById("review-howto-card")).toBeNull();
     expect(document.getElementById("tab-review")).toBeNull();
 

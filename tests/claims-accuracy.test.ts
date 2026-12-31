@@ -179,25 +179,18 @@ describe("no claim outruns the implementation", () => {
     }
   });
 
-  it("does not name unbundled languages in the in-app OCR guide card", () => {
-    // This is the claim a user actually reads at the point of choosing a
-    // language, so it matters more than the README; it is plain markup, so no
-    // type-check or i18n key would catch a stale list here.
-    for (const [file, fileHtml] of shellSurfaces()) {
-      const card = fileHtml.match(/id="guide-ocr-languages"[\s\S]{0,600}?<\/div>/)?.[0];
-      expect(card, `${file} has no OCR guide card`).toBeDefined();
-      const text = card as string;
-      const bundledLabels = new Set(BUNDLED_OCR_LANGUAGES.map((l) => l.label.toLowerCase()));
-      for (const name of ["Spanish", "French", "German", "Japanese", "Portuguese"]) {
-        if (bundledLabels.has(name.toLowerCase())) continue;
-        expect(text, `${file} guide card offers unbundled ${name}`).not.toContain(name);
-      }
-      // Every bundled language must still be named, or the card is useless.
-      for (const { code, label } of BUNDLED_OCR_LANGUAGES) {
-        expect(text.toLowerCase(), `${file} guide card omits bundled ${code}`).toContain(
-          label.toLowerCase(),
-        );
-      }
+  it("does not name unbundled languages in the help OCR section", () => {
+    const help = read("src/popup/help.html");
+    const card = help.match(/id="documents-ocr"[\s\S]{0,600}?<\/div>/)?.[0];
+    expect(card, "help has no OCR section").toBeDefined();
+    const text = card as string;
+    const bundled = new Set(BUNDLED_OCR_LANGUAGES.map((x) => x.label.toLowerCase()));
+    for (const name of ["Spanish", "French", "German", "Japanese", "Portuguese"]) {
+      if (bundled.has(name.toLowerCase())) continue;
+      expect(text).not.toContain(name);
+    }
+    for (const { label } of BUNDLED_OCR_LANGUAGES) {
+      expect(text.toLowerCase()).toContain(label.toLowerCase());
     }
   });
 
