@@ -2521,13 +2521,13 @@ function safeRuntimeUrl(path: string): string {
 }
 
 /** Help-guide section for each in-popup Info (data-guide) button. */
-const HELP_SECTION_BY_GUIDE: Record<string, string> = {
-  "guide-paste-guard": "paste",
-  "guide-categories": "categories",
-  "guide-privacy": "privacy",
-  "guide-local-mode": "privacy",
-  "guide-troubleshooting": "troubleshooting",
-};
+const HELP_SECTION_BY_GUIDE = new Map<string, string>([
+  ["guide-paste-guard", "paste"],
+  ["guide-categories", "categories"],
+  ["guide-privacy", "privacy"],
+  ["guide-local-mode", "privacy"],
+  ["guide-troubleshooting", "troubleshooting"],
+]);
 
 export function helpGuideUrl(section?: string): string {
   const base = currentLang === "es" ? "help.html?lang=es" : "help.html";
@@ -3751,7 +3751,7 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
     link.addEventListener("click", (e) => {
       e.preventDefault();
       const guideId = link.getAttribute("data-guide") ?? "";
-      openHelpGuide(HELP_SECTION_BY_GUIDE[guideId] ?? "start");
+      openHelpGuide(HELP_SECTION_BY_GUIDE.get(guideId) ?? "start");
     });
   });
 

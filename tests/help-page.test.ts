@@ -32,7 +32,7 @@ describe("full-page help guide", () => {
     expect(popup).toContain("chrome.tabs.create");
     // Every Info (data-guide) button opens the help tab at a section,
     // and every mapped section exists in both languages.
-    expect(popup).toContain("openHelpGuide(HELP_SECTION_BY_GUIDE[guideId]");
+    expect(popup).toContain("openHelpGuide(HELP_SECTION_BY_GUIDE.get(guideId)");
     for (const id of ["start", "paste", "send", "categories", "troubleshooting", "privacy"]) {
       expect(html).toContain(`id="${id}"`);
       expect(html).toContain(`id="${id}-es"`);

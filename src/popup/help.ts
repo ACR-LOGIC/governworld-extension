@@ -91,8 +91,8 @@ if (typeof document !== "undefined") {
       else if (e.key === "End") next = tabBtns.length - 1;
       else return;
       e.preventDefault();
-      tabBtns[next]?.focus();
-      tabBtns[next]?.click();
+      tabBtns.at(next)?.focus();
+      tabBtns.at(next)?.click();
     });
   });
 
