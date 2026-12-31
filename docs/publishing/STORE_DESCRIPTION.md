@@ -44,3 +44,16 @@ Paid team version: an admin sets policy and sees only install, pairing, health, 
 I'm Andres Chavez Ramirez, founder of ACR LOGIC. GovernWorld is a data governance company: allow, allow with rules, allow with strict conditions or redaction, or block. In final development, looking for paid pilot partners. Source-available, not open source: free for personal use, commercial use by separate license.
 
 Help: open GovernWorld and click **Help guide** (English/Español).
+
+**Permissions, in plain words**
+
+- `activeTab` — look at the tab you are on, only after you click GovernWorld.
+- `scripting` — put the covers on that page.
+- `storage` — remember your settings on your device.
+- `downloads` — save the redacted copy you ask for.
+- `offscreen` — read documents and images on your device.
+- `sidePanel` — show the GovernWorld side panel.
+- `contextMenus` — right-click options like "Scan page".
+- `alarms` — timed checks while paired with a team.
+- `nativeMessaging` — optional: talk to a GovernWorld program on your own computer, only if you turn it on.
+- `notifications` — optional: tell you when a scan finds something, only if you turn it on.
