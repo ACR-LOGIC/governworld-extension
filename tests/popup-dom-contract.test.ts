@@ -107,7 +107,6 @@ describe("popup / sidepanel DOM contract", () => {
     // so the ok/warn variants never appear in the static markup.
     "image-capture__btn--ok",
     "image-capture__btn--warn",
-      "guide-card--highlight",
       "tool-btn--active",
       "tab-btn--active",
       "tab-panel--active",

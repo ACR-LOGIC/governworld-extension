@@ -31,7 +31,7 @@ Nothing scans on its own. Covers are on your screen only and go away on reload.
 
 **Privacy**
 
-Free version: no account, no tracking, sends nothing. Your pages and documents never leave your device.
+Free version: no account, no tracking, sends nothing. Page text and documents never leave your device.
 
 Paid team version: an admin sets policy and sees only install, pairing, health, and policy status — a health check every 15 minutes while paired. Admins never see history, pages, messages, or files. This is policy enforcement, not employee monitoring.
 

@@ -1345,22 +1345,7 @@ body[data-reduced-motion="true"] *::after {
   transform: translateY(-1px);
 }
 
-.guide-card--highlight {
-  animation: guidePulse 1.8s ease-out;
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
 
-@keyframes guidePulse {
-  0% {
-    background-color: rgba(34, 211, 238, 0.16);
-    border-color: var(--accent);
-  }
-  100% {
-    background-color: var(--bg-inset);
-    border-color: var(--border);
-  }
-}
 
 .guide-badge {
   font-family: var(--mono);
