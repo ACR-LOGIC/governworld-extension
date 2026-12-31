@@ -37,6 +37,13 @@ describe("full-page help guide", () => {
       expect(html).toContain(`id="${id}"`);
       expect(html).toContain(`id="${id}-es"`);
     }
+    // Quick start is a labeled first-page entry point opening help #start,
+    // wired synchronously in initTabs (before initPopup awaits), and a
+    // refused tabs.create falls back instead of failing silently.
+    expect(shell).toContain('data-guide="guide-quick-start"');
+    expect(shell).toContain("Quick start");
+    expect(popup).toContain('getElementById("welcome-help-btn")?.addEventListener("click", () => openHelpGuide("start"))');
+    expect(popup).toContain(".catch(() => window.open(url");
     const guides = [...shell.matchAll(/data-guide="([^"]+)"/g)].map((m) => m[1]);
     expect(guides.length).toBeGreaterThan(0);
   });

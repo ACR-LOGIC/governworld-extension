@@ -2537,8 +2537,10 @@ export function helpGuideUrl(section?: string): string {
 
 function openHelpGuide(section?: string): void {
   const url = helpGuideUrl(section);
-  if (typeof chrome !== "undefined" && chrome.tabs?.create) void chrome.tabs.create({ url });
-  else window.open(url, "_blank", "noopener,noreferrer");
+  if (typeof chrome !== "undefined" && chrome.tabs?.create) {
+    // Never fail silently: if tab creation is refused, fall back to window.open.
+    void chrome.tabs.create({ url }).catch(() => window.open(url, "_blank", "noopener,noreferrer"));
+  } else window.open(url, "_blank", "noopener,noreferrer");
 }
 
 async function sendMessage(message: PopupMessage): Promise<unknown> {
@@ -3746,6 +3748,15 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
     onOpenSettings: () => switchTab("settings"),
   });
 
+  // Wire help entry points here, synchronously, before initPopup awaits
+  // settings/storage — a slow or failed load must not leave Quick start,
+  // the welcome button, or the About Help guide link dead (href="#").
+  document.getElementById("welcome-help-btn")?.addEventListener("click", () => openHelpGuide("start"));
+  const earlyHelpLink = document.getElementById("help-link") as HTMLAnchorElement | null;
+  if (earlyHelpLink) {
+    earlyHelpLink.href = helpGuideUrl("start");
+    earlyHelpLink.addEventListener("click", (e) => { e.preventDefault(); openHelpGuide("start"); });
+  }
   const helpLinks = document.querySelectorAll<HTMLElement>("[data-guide]");
   helpLinks.forEach((link) => {
     link.addEventListener("click", (e) => {
@@ -4050,7 +4061,6 @@ export async function initPopup(): Promise<void> {
   if (welcomeCard) {
     welcomeCard.hidden = settings.disclosureAcknowledged === true;
   }
-  document.getElementById("welcome-help-btn")?.addEventListener("click", () => openHelpGuide());
   welcomeDismissBtn?.addEventListener("click", async () => {
     if (welcomeCard) welcomeCard.hidden = true;
     const current = await loadSettings();
@@ -4118,10 +4128,7 @@ export async function initPopup(): Promise<void> {
   });
   document.getElementById("profile-help-btn")?.addEventListener("click", () => {
     setPopoverOpen(false);
-    switchTab("settings");
-    switchSettingsPage("about");
-    const guidesDetails = document.getElementById("about-guides-details") as HTMLDetailsElement | null;
-    if (guidesDetails) guidesDetails.open = true;
+    openHelpGuide("start");
   });
   document.getElementById("profile-goto-about-btn")?.addEventListener("click", () => {
     setPopoverOpen(false);
