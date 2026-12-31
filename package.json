@@ -86,6 +86,7 @@
   },
   "overrides": {
     "minimatch": "^11.0.25",
+    "ws": "^8.23.4",
     "@typescript/native": "$@typescript/native"
   }
 }
