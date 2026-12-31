@@ -693,27 +693,16 @@ describe("UI/UX Redesign Behavioral Flows (JSDOM)", () => {
     expect(document.getElementById("review-howto-card")).toBeNull();
     expect(document.getElementById("tab-review")).toBeNull();
 
-    // 2. Clicking a [data-guide] link opens the in-place contextual guide modal without leaving the current tab
+    // 2. Clicking a [data-guide] Info link opens the full-page help guide
+    // in a new tab (Andres Dec 31: info opens the help page).
     const howToScanLink = document.querySelector('[data-guide="guide-page-scan"]') as HTMLButtonElement;
     expect(howToScanLink).toBeTruthy();
     howToScanLink.click();
     await flushAsync();
-
-    const guideDialog = document.getElementById("contextual-guide-dialog") as HTMLDialogElement;
-    expect(guideDialog.open).toBe(true);
-    expect(document.getElementById("contextual-guide-title")?.textContent).toBe("Page Scan");
-    expect(document.getElementById("contextual-guide-body")?.textContent).toContain("Alt+Shift+S");
-    // Still on Protection tab until user asks to view all guides
+    expect((chromeMock.tabs as { create: ReturnType<typeof vi.fn> }).create).toHaveBeenCalledWith({
+      url: "chrome-extension://test-governworld-ext/help.html#start",
+    });
     expect((document.getElementById("tab-protection") as HTMLElement).hidden).toBe(false);
-
-    // Clicking "View All 21 Guides" navigates to Settings -> About and highlights the target card
-    (document.getElementById("contextual-guide-open-about") as HTMLButtonElement).click();
-    await flushAsync();
-    expect(guideDialog.open).toBe(false);
-    expect((document.getElementById("tab-settings") as HTMLElement).hidden).toBe(false);
-    expect((document.getElementById("settings-page-about") as HTMLElement).hidden).toBe(false);
-    expect((document.getElementById("about-guides-details") as HTMLDetailsElement).open).toBe(true);
-    expect(document.getElementById("guide-page-scan")?.classList.contains("guide-card--highlight")).toBe(true);
 
     // 3. Account disconnect + Single-entry Office Manager Coordination + Pre-pairing Consent Modal & Admin Lock
     (document.getElementById("account-clear-btn") as HTMLButtonElement).click();

@@ -1,5 +1,7 @@
 # Install GovernWorld Data Authority
 
+**Most people:** install from the [Chrome Web Store](chrome.md), pin it, then follow the [5-step quickstart](../quickstart.md) ([español](../quickstart-es.md)). The rest of this page is for other browsers and developers.
+
 Per-browser install and developer-mode instructions. Chrome is the shipped, verified target and the only store listing; other browsers are stated at their real maturity below — no store support is claimed where none exists.
 
 - [Google Chrome](chrome.md) — Chrome Web Store listing (live v0.6.0, published December 21, 2026; v0.7.0 in final development, publishing held), shipped and verified.
@@ -13,7 +15,6 @@ See also the [developer-mode install guide](../DEV-MODE-INSTALL.md).
 
 GovernWorld targets the **W3C WebExtensions Manifest V3** model. Chrome is the shipped, gate-verified target; other browsers are at the real maturity in the table — support is not claimed where a build is packaged-only or unverified.
 
-```
 | Browser | Status | Notes |
 |---|---|---|
 | Chrome 116+ | **Shipped and verified** | Manifest V3. The build target; every automated gate runs against it. |
@@ -21,7 +22,6 @@ GovernWorld targets the **W3C WebExtensions Manifest V3** model. Chrome is the s
 | Brave, Opera, Vivaldi, Arc | Supported, unverified | Chromium-based and load the same unpacked build. Not covered by the automated gates, so treat as untested rather than confirmed. |
 | Firefox 115+ | **Packaged (`npm run build:firefox`)** | Own MV3 manifest (`manifest.firefox.json`), locked add-on id, sidebar panel. Page protection, paste guard, and scanning ship; Document Studio needs an offscreen-capable runtime, so document jobs report an explicit error where it is absent. Browser-run QA pending. |
 | Safari | **Payload only, not distributable from here** | `npm run build:safari` produces the web-extension file set; packaging it into a signed app requires a Mac with Xcode (`xcrun safari-web-extension-packager`) or App Store Connect (Apple Developer Program). No distributable Safari artifact is claimed. |
-```
 
 ---
 

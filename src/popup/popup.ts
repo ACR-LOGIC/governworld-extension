@@ -863,6 +863,8 @@ export function applyUiLanguage(lang: LanguageCode): void {
   uiLanguage = lang;
   document.documentElement.lang = lang;
   applyI18nToDom(document, lang);
+  const helpLink = document.getElementById("help-link") as HTMLAnchorElement | null;
+  if (helpLink) helpLink.href = helpGuideUrl();
 
   const presetSelect = document.getElementById("preset-select") as HTMLSelectElement | null;
   if (presetSelect) {
@@ -2518,6 +2520,27 @@ function safeRuntimeUrl(path: string): string {
     : path;
 }
 
+/** Help-guide section for each in-popup Info (data-guide) button. */
+const HELP_SECTION_BY_GUIDE: Record<string, string> = {
+  "guide-paste-guard": "paste",
+  "guide-categories": "categories",
+  "guide-privacy": "privacy",
+  "guide-local-mode": "privacy",
+  "guide-troubleshooting": "troubleshooting",
+};
+
+export function helpGuideUrl(section?: string): string {
+  const base = currentLang === "es" ? "help.html?lang=es" : "help.html";
+  const anchor = section ? `#${section}${currentLang === "es" ? "-es" : ""}` : "";
+  return safeRuntimeUrl(base + anchor);
+}
+
+function openHelpGuide(section?: string): void {
+  const url = helpGuideUrl(section);
+  if (typeof chrome !== "undefined" && chrome.tabs?.create) void chrome.tabs.create({ url });
+  else window.open(url, "_blank", "noopener,noreferrer");
+}
+
 async function sendMessage(message: PopupMessage): Promise<unknown> {
   if (typeof chrome === "undefined" || typeof chrome.runtime?.sendMessage !== "function") {
     return null;
@@ -3723,71 +3746,12 @@ function initTabs(): { switchTab: (tabId: string) => void; switchSettingsPage: (
     onOpenSettings: () => switchTab("settings"),
   });
 
-  const contextualGuideDialog = document.getElementById("contextual-guide-dialog") as HTMLDialogElement | null;
-  const contextualGuideTitle = document.getElementById("contextual-guide-title") as HTMLHeadingElement | null;
-  const contextualGuideBody = document.getElementById("contextual-guide-body") as HTMLDivElement | null;
-  const contextualGuideOpenAbout = document.getElementById("contextual-guide-open-about") as HTMLButtonElement | null;
-  const contextualGuideClose = document.getElementById("contextual-guide-close") as HTMLButtonElement | null;
-  const contextualGuideCloseX = document.getElementById("contextual-guide-close-x") as HTMLButtonElement | null;
-  let activeGuideId: string | null = null;
-  let lastGuideTrigger: HTMLElement | null = null;
-
-  const closeContextualGuide = (): void => {
-    contextualGuideDialog?.close();
-    lastGuideTrigger?.focus();
-  };
-  contextualGuideClose?.addEventListener("click", closeContextualGuide);
-  contextualGuideCloseX?.addEventListener("click", closeContextualGuide);
-
-  contextualGuideOpenAbout?.addEventListener("click", () => {
-    contextualGuideDialog?.close();
-    switchTab("settings");
-    switchSettingsPage("about");
-    const guidesDetails = document.getElementById("about-guides-details") as HTMLDetailsElement | null;
-    if (guidesDetails) guidesDetails.open = true;
-    if (activeGuideId) {
-      const targetEl = document.getElementById(activeGuideId);
-      if (targetEl) {
-        targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
-        targetEl.classList.remove("guide-card--highlight");
-        void targetEl.offsetWidth;
-        targetEl.classList.add("guide-card--highlight");
-      }
-    }
-  });
-
   const helpLinks = document.querySelectorAll<HTMLElement>("[data-guide]");
   helpLinks.forEach((link) => {
     link.addEventListener("click", (e) => {
       e.preventDefault();
-      const guideId = link.getAttribute("data-guide");
-      if (!guideId) return;
-      activeGuideId = guideId;
-      lastGuideTrigger = link;
-      const guidesDetails = document.getElementById("about-guides-details") as HTMLDetailsElement | null;
-      if (guidesDetails) guidesDetails.open = true;
-      const targetEl = document.getElementById(guideId);
-      if (targetEl) {
-        targetEl.classList.remove("guide-card--highlight");
-        void targetEl.offsetWidth;
-        targetEl.classList.add("guide-card--highlight");
-      }
-      if (contextualGuideDialog && contextualGuideTitle && contextualGuideBody && targetEl) {
-        const heading = targetEl.querySelector("h4");
-        contextualGuideTitle.textContent = heading?.textContent ?? "Feature Guide";
-        contextualGuideBody.replaceChildren();
-        for (const child of Array.from(targetEl.childNodes)) {
-          if (child === heading) continue;
-          contextualGuideBody.appendChild(child.cloneNode(true));
-        }
-        if (typeof contextualGuideDialog.showModal === "function") {
-          contextualGuideDialog.showModal();
-          return;
-        }
-      }
-      switchTab("settings");
-      switchSettingsPage("about");
-      targetEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const guideId = link.getAttribute("data-guide") ?? "";
+      openHelpGuide(HELP_SECTION_BY_GUIDE[guideId] ?? "start");
     });
   });
 
@@ -4086,6 +4050,7 @@ export async function initPopup(): Promise<void> {
   if (welcomeCard) {
     welcomeCard.hidden = settings.disclosureAcknowledged === true;
   }
+  document.getElementById("welcome-help-btn")?.addEventListener("click", () => openHelpGuide());
   welcomeDismissBtn?.addEventListener("click", async () => {
     if (welcomeCard) welcomeCard.hidden = true;
     const current = await loadSettings();
@@ -4266,6 +4231,12 @@ export async function initPopup(): Promise<void> {
 
   const hasRuntimeGetUrl = typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function";
 
+  const helpLink = document.getElementById("help-link") as HTMLAnchorElement | null;
+  if (helpLink) {
+    helpLink.href = helpGuideUrl();
+    helpLink.target = "_blank";
+    helpLink.rel = "noopener noreferrer";
+  }
   const privacyLink = document.getElementById("privacy-link") as HTMLAnchorElement | null;
   if (privacyLink) {
     const privacyUrl = hasRuntimeGetUrl ? chrome.runtime.getURL("privacy.html") : "privacy.html";

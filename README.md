@@ -15,7 +15,24 @@ By **Andres Chavez Ramirez (ACR LOGIC)**. GovernWorld is data governance: runtim
 
 **Links:** [ACR LOGIC](https://acrlogic.com) · [GovernWorld](https://governworld.acrlogic.com) · [Chrome Web Store listing](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan) · [Extension privacy notice](https://governworld.acrlogic.com/chrome-extension-privacy) · [GitHub org](https://github.com/ACR-LOGIC) · [LinkedIn](https://www.linkedin.com/in/andres-chavez-ramirez) · Business phone: (210) 588-0891
 
-## Key features
+## Start here (5 steps)
+
+1. Add GovernWorld from the [Chrome Web Store](https://chromewebstore.google.com/detail/jecmnmobkklaenljchbepeddmjjnffan).
+2. Pin it: puzzle-piece icon in the toolbar, then pin.
+3. Open a page you want to check.
+4. Click GovernWorld, press **Scan This Page**.
+5. Review, choose what to cover, press **Apply Masks**.
+
+Full plain-language guide: [quickstart](docs/quickstart.md) · [guía rápida en español](docs/quickstart-es.md) · In the extension, click **Help guide**.
+
+## What it does, in plain words
+
+- Finds private values on pages and in documents, lets you cover them. Nothing scans on its own.
+- Paste Shield asks before private text is pasted. Send Gate checks the whole message on Enter/Send.
+- Free version sends nothing. Paid team version: admin sees install/pairing/health/policy only, health check every 15 minutes while paired — never history, pages, or files.
+
+## Key features (detail)
+
 
 - **On-demand page scanning & visual masking** — pinned scan target, chunked scanning, honest coverage statements (Partial is never reported as clean), three-dot findings menu (**Add to profile** / **Never block** with hashed local rules), category-off Partial disclosure, invisible-tab pin guidance. Detail: [core capabilities](docs/guide/core-capabilities.md).
 - **Paste Shield & Send Gate** — Paste Shield intercepts paste of sensitive values with sanitize / keep-unchanged / cancel; turning Paste Shield off turns paste interception off only. Send Gate (on by default, own toggle) scans the full field on Enter / Send / submit however the text got there — typed, pasted, dictated, pre-written, or autofilled — with no mid-typing flags. A composer inside a closed shadow-DOM component is scanned inside the component where the browser exposes it (Chromium), including nested closed components and pastes into them; where the browser will not expose it (Firefox/Safari), Send Gate fails closed with an explicit proceed-anyway choice when the component carries composer intent or the user has typed/pasted into it or focus sits inside it, and Paste Shield scans the clipboard text itself before it lands. Ordinary closed custom-element widgets (date pickers, video players) with no composer evidence pass untouched. Firefox generic residual: a generic-named closed composer that is pre-filled, with no composer intent and no observed typing, paste, or focus, cannot be told apart from such a widget on a browser that will not expose it, so its Send click passes; Enter from the focused composer, form submit, and sensitive paste still gate. **This tab** mode is the default and needs no site access; **Always on** requires you to grant site access at runtime, and that grant can be revoked at any time. Detail: [detection and redaction](docs/guide/detection-and-redaction.md).

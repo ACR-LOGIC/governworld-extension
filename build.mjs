@@ -36,6 +36,7 @@ const entries = [
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
   // Theme-only bootstrap for the static legal/privacy pages.
   { entry: "src/popup/staticTheme.ts", out: "static-theme.js", format: "iife" },
+  { entry: "src/popup/help.ts", out: "help.js", format: "iife" },
   // Full-screen document review: the document at natural size, controls beside
   // it. Separate entry so a review page never loads the popup controller.
   { entry: "src/popup/review.ts", out: "review.js", format: "iife" },
@@ -73,6 +74,7 @@ writeFileSync(join(outDir, "sidepanel.html"), renderSurfaceHtml(root, "sidepanel
 copyFileSync(join(root, "src/ui", "shared.css"), join(outDir, "sidepanel.css"));
   copyFileSync(join(root, "src/popup", "privacy.html"), join(outDir, "privacy.html"));
   copyFileSync(join(root, "src/popup", "legal.html"), join(outDir, "legal.html"));
+  copyFileSync(join(root, "src/popup", "help.html"), join(outDir, "help.html"));
   copyFileSync(join(root, "src/popup", "redact.html"), join(outDir, "redact.html"));
   // Full-screen document review. Its own entry so the review surface never
   // pulls the popup controller into a page that only reads a document.

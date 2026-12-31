@@ -47,6 +47,7 @@ const entries = [
   { entry: "src/popup/redact.ts", out: "redact.js", format: "iife" },
   // Theme-only bootstrap for the static legal/privacy pages.
   { entry: "src/popup/staticTheme.ts", out: "static-theme.js", format: "iife" },
+  { entry: "src/popup/help.ts", out: "help.js", format: "iife" },
   { entry: "src/popup/review.ts", out: "review.js", format: "iife" },
   { entry: "src/service-worker/telemetryWorker.ts", out: "telemetry-worker.js", format: "esm" },
 ];
@@ -82,6 +83,7 @@ for (const [from, to] of [
   ["src/ui/shared.css", "sidepanel.css"],
   ["src/popup/privacy.html", "privacy.html"],
   ["src/popup/legal.html", "legal.html"],
+  ["src/popup/help.html", "help.html"],
   ["src/popup/redact.html", "redact.html"],
   ["src/popup/review.html", "review.html"],
   ["src/popup/review.css", "review.css"],

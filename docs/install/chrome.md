@@ -11,20 +11,8 @@ GovernWorld Data Authority is live on the Chrome Web Store (v0.6.0 today; v0.7.0
 2. Click **Add to Chrome** (or **Get** in Edge) and confirm.
 3. Click the puzzle icon in the toolbar and pin **GovernWorld Data Authority** for quick access.
 
-### Install a release package manually (only if one is published)
-No signed `.crx` release package is published today — the store listing above
-is the supported install, and building from source (below) is the manual path.
-If a release package is published in future, verify it before installing:
+### Build from source (developers)
 
-1. Open the [latest release](https://github.com/ACR-LOGIC/governworld-extension/releases/latest) and download `governworld-<version>.crx` (plus `SHA256SUMS.txt` to verify it).
-2. Open Chrome or Edge and navigate to `chrome://extensions/` (or `edge://extensions/`).
-3. Turn ON the **Developer mode** toggle in the top-right corner.
-4. Drag the downloaded `.crx` file onto the extensions page to install it.
-5. Click the puzzle icon in the toolbar and pin **GovernWorld** for quick access.
-
-Verify the download before installing (Windows PowerShell: `Get-FileHash governworld-<version>.crx -Algorithm SHA256`; Mac Terminal: `shasum -a 256 governworld-<version>.crx`) and compare it with the matching line in `SHA256SUMS.txt`.
-
-### Build the Package First
 Before loading into any browser, build the production bundle. Requires **Node.js 22.13+** and npm 10+:
 ```bash
 git clone https://github.com/ACR-LOGIC/governworld-extension.git
@@ -43,8 +31,5 @@ This outputs the packaged extension into the `dist/` directory.
 4. Select the `dist/` folder inside the cloned repository.
 5. Click the puzzle icon in the Chrome toolbar and pin **GovernWorld** for quick access.
 
----
-
----
 
 Last verified on: December 28, 2026
