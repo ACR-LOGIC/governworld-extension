@@ -1433,6 +1433,7 @@ async function handlePopupApplyMasks(findingIds: string[], requestId: string, ex
   void recordAudit({
     ts: new Date().toISOString(),
     action: "masks_applied",
+    trigger: "manual_masking",
     counts: countByCategory(updated.findings.filter((f) => idSet.has(f.id))),
     outcome: "ok",
   });
@@ -1741,6 +1742,7 @@ async function settleDeliveryAudit(requestId: string, delivered: boolean): Promi
   await recordAudit({
     ts: new Date().toISOString(),
     action: "doc_redacted",
+    trigger: "document_redaction",
     docHash: pending.docHash,
     outcome: delivered ? "ok" : "error",
   }, { failClosed: true });
@@ -1889,6 +1891,7 @@ async function handlePopupDocRedact(
       await recordAudit({
         ts: new Date().toISOString(),
         action: "doc_redacted",
+        trigger: "document_redaction",
         docHash,
         outcome: "error",
         counts: { unverified: verification.checkedRegions - verification.darkRegions },
@@ -1965,6 +1968,7 @@ async function handlePopupDocRedact(
       await recordAudit({
         ts: new Date().toISOString(),
         action: "doc_redacted",
+        trigger: "document_redaction",
         docHash,
         outcome: verified ? "ok" : "error",
         ...(verified ? {} : { counts: { unverified: verification.checkedRegions - verification.darkRegions } }),
@@ -2288,6 +2292,7 @@ async function handleContentScanResultSerialized(
       void recordAudit({
         ts: new Date().toISOString(),
         action: "page_scan_completed",
+        trigger: "page_scan",
         host: tabHost(tab),
         counts: countByCategory(mergedFindings),
         outcome: "ok",
@@ -2481,6 +2486,7 @@ async function handleContentScanResultSerialized(
     void recordAudit({
       ts: new Date().toISOString(),
       action: "page_scan_completed",
+      trigger: "page_scan",
       host: tabHost(tab),
       counts: countByCategory(findings),
       outcome: "ok",
@@ -3270,6 +3276,7 @@ if (chrome.contextMenus?.onClicked) {
           await recordAudit({
             ts: new Date().toISOString(),
             action: "selection_redacted",
+            trigger: "custom_redaction",
             ...(host ? { host } : {}),
             ...(counts ? { counts } : {}),
             outcome: error ? "error" : "ok",
@@ -3306,6 +3313,7 @@ if (chrome.contextMenus?.onClicked) {
         void recordAudit({
           ts: new Date().toISOString(),
           action: "selection_masked",
+          trigger: "manual_masking",
           ...(host ? { host } : {}),
           outcome: error ? "error" : "ok",
         });

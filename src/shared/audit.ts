@@ -67,10 +67,44 @@ export function isAuditAction(value: unknown): value is AuditAction {
   return typeof value === "string" && (AUDIT_ACTIONS as readonly string[]).includes(value);
 }
 
+/**
+ * What initiated an audited event. Strict enum, metadata only: it lets the
+ * 15-minute heartbeat counters separate a stopped paste from a stopped send
+ * (and voluntary tool use from policy enforcement) without ever carrying a
+ * host, URL, or content. Absent on events recorded before this field existed;
+ * those still count toward blocked/masked, just not paste/send.
+ */
+export type AuditTrigger =
+  | "page_scan"
+  | "custom_redaction"
+  | "document_redaction"
+  | "manual_masking"
+  | "paste"
+  | "send"
+  | "upload"
+  | "site_block";
+
+export const AUDIT_TRIGGERS: readonly AuditTrigger[] = [
+  "page_scan",
+  "custom_redaction",
+  "document_redaction",
+  "manual_masking",
+  "paste",
+  "send",
+  "upload",
+  "site_block",
+];
+
+export function isAuditTrigger(value: unknown): value is AuditTrigger {
+  return typeof value === "string" && (AUDIT_TRIGGERS as readonly string[]).includes(value);
+}
+
 export interface AuditEvent {
   /** ISO-8601 timestamp. */
   ts: string;
   action: AuditAction;
+  /** Initiator class (strict enum, see AuditTrigger). Never content. */
+  trigger?: AuditTrigger;
   /** Host of the scanned page, when applicable (never full URL). */
   host?: string;
   /** Findings surfaced, by category. Counts only. */
@@ -112,6 +146,7 @@ export function isAuditEvent(value: unknown): value is AuditEvent {
   if (!isRecord(value)) return false;
   if (typeof value.ts !== "string" || value.ts.length === 0) return false;
   if (!isAuditAction(value.action)) return false;
+  if (value.trigger !== undefined && !isAuditTrigger(value.trigger)) return false;
   if (value.outcome !== "ok" && value.outcome !== "denied" && value.outcome !== "error") return false;
   if (value.host !== undefined && (typeof value.host !== "string" || value.host.length === 0 || value.host.length > 253)) return false;
   if (value.counts !== undefined && !isCounts(value.counts)) return false;
@@ -159,7 +194,7 @@ export function isAuditEvent(value: unknown): value is AuditEvent {
 /** Canonical serialization: stable key order so signatures are reproducible. */
 export function canonicalEventLine(event: AuditEvent): string {
   const ordered: Record<string, unknown> = {};
-  for (const key of ["ts", "action", "host", "counts", "docHash", "pages", "presetId", "policyId", "policyAction", "gatewayOrigin", "enabledCategories", "complianceScore", "complianceBand", "complianceReason", "destinationCategory", "complianceAction", "prevHash", "outcome"] as const) {
+  for (const key of ["ts", "action", "trigger", "host", "counts", "docHash", "pages", "presetId", "policyId", "policyAction", "gatewayOrigin", "enabledCategories", "complianceScore", "complianceBand", "complianceReason", "destinationCategory", "complianceAction", "prevHash", "outcome"] as const) {
     // eslint-disable-next-line security/detect-object-injection
     if (event[key] !== undefined) ordered[key] = event[key];
   }
@@ -389,8 +424,266 @@ export async function recordAudit(event: AuditEvent, options?: RecordAuditOption
   await writeAuditRecordDirect(event, options);
 }
 
-export async function clearAuditLog(): Promise<void> {
-  await chrome.storage.local.remove(AUDIT_KEY);
+
+// ---------- Managed audit-delete lock ----------
+
+/**
+ * Storage keys owned by managedPolicy.ts / settings.ts. Duplicated as literals
+ * here to avoid an import cycle (managedPolicy pulls in API config); keep in
+ * sync with STORAGE_KEY_ENROLLMENT / STORAGE_KEY_MANAGED_POLICY there.
+ */
+const ENROLLMENT_STORAGE_KEY = "gw_management_enrollment";
+const MANAGED_POLICY_STORAGE_KEY = "gw_applied_managed_policy";
+const PAIRING_STATE_STORAGE_KEY = "gw_pairing_state";
+
+export interface AuditClearLockState {
+  enrollment?: unknown;
+  appliedPolicy?: unknown;
+  pairingStatus?: unknown;
+}
+
+/**
+ * Pure lock decision: the audit trail is undeletable while a managed policy
+ * is paired/applied. Viewing/exporting stays available; only clearing locks.
+ * Free/local installs (no enrollment, no applied policy, unpaired) can clear.
+ */
+export function isAuditClearLocked(state: AuditClearLockState): boolean {
+  if (state.appliedPolicy && typeof state.appliedPolicy === "object") return true;
+  const enrollment = state.enrollment;
+  if (
+    enrollment &&
+    typeof enrollment === "object" &&
+    (enrollment as { management_mode?: unknown }).management_mode === "MANAGE"
+  ) {
+    return true;
+  }
+  return state.pairingStatus === "paired" || state.pairingStatus === "paired_offline";
+}
+
+/** Fresh storage read so a pairing that lands while the popup is open locks immediately. */
+export async function loadAuditClearLocked(): Promise<boolean> {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return false;
+  try {
+    const stored = await chrome.storage.local.get([
+      ENROLLMENT_STORAGE_KEY,
+      MANAGED_POLICY_STORAGE_KEY,
+      PAIRING_STATE_STORAGE_KEY,
+    ]);
+    const pairing = stored.gw_pairing_state as { status?: unknown } | undefined;
+    return isAuditClearLocked({
+      enrollment: stored.gw_management_enrollment,
+      appliedPolicy: stored.gw_applied_managed_policy,
+      pairingStatus: pairing?.status,
+    });
+  } catch {
+    // Fail closed: if lock state cannot be read, do not allow deletion.
+    return true;
+  }
+}
+
+/**
+ * Clears the local audit trail. Returns false (and deletes nothing) when a
+ * managed policy is paired; true after a free/local clear. Also drops the
+ * checkpoint and heartbeat-counter state so a later pairing starts clean.
+ */
+export async function clearAuditLog(): Promise<boolean> {
+  if (await loadAuditClearLocked()) return false;
+  await chrome.storage.local.remove([AUDIT_KEY, AUDIT_CHECKPOINT_KEY, AUDIT_COUNTER_STATE_KEY]);
+  return true;
+}
+
+// ---------- 15-minute heartbeat aggregate counters ----------
+
+export const AUDIT_COUNTER_STATE_KEY = "gw_audit_counter_state_v1";
+export const AUDIT_COUNTER_WINDOW_MS = 15 * 60 * 1000;
+const MAX_COUNTER_VALUE = 10000;
+
+export interface HeartbeatAuditCounters {
+  schema_version: 1;
+  /** Monotonic per-install sequence; server dedupes resends on (seat, sequence). */
+  sequence: number;
+  /** Exclusive lower bound / inclusive upper bound, ISO-8601 UTC. */
+  window_start: string;
+  window_end: string;
+  voluntary: {
+    page_scan: number;
+    custom_redaction: number;
+    document_redaction: number;
+    manual_masking: number;
+    total: number;
+  };
+  enforcement: {
+    blocked: number;
+    masked: number;
+    /** Subsets of `blocked` (trigger-tagged); not added into `total`. */
+    paste_stopped: number;
+    send_stopped: number;
+    /** blocked + masked. */
+    total: number;
+  };
+}
+
+interface AuditCounterState {
+  sequence: number;
+  window_start: string;
+  pending?: HeartbeatAuditCounters;
+}
+
+function clampCount(n: number): number {
+  return Math.min(Math.max(Math.trunc(n), 0), MAX_COUNTER_VALUE);
+}
+
+/**
+ * Pure aggregation over (windowStart, windowEnd]. Counts events, never
+ * findings, hosts, URLs, or values. Voluntary tool use and policy
+ * enforcement are disjoint: enforcement counts only `policy_enforced`
+ * events carrying a policy action (policy-sync apply/reject records have
+ * none and are excluded). Errors count for neither side.
+ */
+export function aggregateAuditCounters(
+  events: readonly AuditEvent[],
+  windowStartIso: string,
+  windowEndIso: string,
+  sequence: number,
+): HeartbeatAuditCounters {
+  const startMs = Date.parse(windowStartIso);
+  const endMs = Date.parse(windowEndIso);
+  const voluntary = { page_scan: 0, custom_redaction: 0, document_redaction: 0, manual_masking: 0, total: 0 };
+  const enforcement = { blocked: 0, masked: 0, paste_stopped: 0, send_stopped: 0, total: 0 };
+
+  for (const ev of events) {
+    const tsMs = Date.parse(ev.ts);
+    if (!Number.isFinite(tsMs) || tsMs <= startMs || tsMs > endMs) continue;
+    if (ev.action === "policy_enforced") {
+      const action = ev.policyAction;
+      const isBlock =
+        ev.outcome === "denied" &&
+        (action === "block" || action === "compliance_block" || action === "block_site" || ev.complianceAction === "BLOCK");
+      if (isBlock) {
+        enforcement.blocked += 1;
+        if (ev.trigger === "paste") enforcement.paste_stopped += 1;
+        if (ev.trigger === "send") enforcement.send_stopped += 1;
+      } else if (ev.outcome === "ok" && action === "redact") {
+        enforcement.masked += 1;
+      }
+      continue;
+    }
+    if (ev.outcome !== "ok") continue;
+    switch (ev.action) {
+      case "page_scan_completed":
+        voluntary.page_scan += 1;
+        break;
+      case "selection_redacted":
+        voluntary.custom_redaction += 1;
+        break;
+      case "doc_redacted":
+        voluntary.document_redaction += 1;
+        break;
+      case "masks_applied":
+      case "selection_masked":
+        voluntary.manual_masking += 1;
+        break;
+      default:
+        break;
+    }
+  }
+
+  voluntary.page_scan = clampCount(voluntary.page_scan);
+  voluntary.custom_redaction = clampCount(voluntary.custom_redaction);
+  voluntary.document_redaction = clampCount(voluntary.document_redaction);
+  voluntary.manual_masking = clampCount(voluntary.manual_masking);
+  voluntary.total = clampCount(
+    voluntary.page_scan + voluntary.custom_redaction + voluntary.document_redaction + voluntary.manual_masking,
+  );
+  enforcement.blocked = clampCount(enforcement.blocked);
+  enforcement.masked = clampCount(enforcement.masked);
+  enforcement.paste_stopped = clampCount(enforcement.paste_stopped);
+  enforcement.send_stopped = clampCount(enforcement.send_stopped);
+  enforcement.total = clampCount(enforcement.blocked + enforcement.masked);
+
+  return {
+    schema_version: 1,
+    sequence,
+    window_start: windowStartIso,
+    window_end: windowEndIso,
+    voluntary,
+    enforcement,
+  };
+}
+
+function isCounterState(value: unknown): value is AuditCounterState {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.sequence === "number" &&
+    Number.isInteger(value.sequence) &&
+    value.sequence >= 0 &&
+    typeof value.window_start === "string" &&
+    Number.isFinite(Date.parse(value.window_start))
+  );
+}
+
+/**
+ * Prepares the counters for the next heartbeat and durably stores them as
+ * `pending` before sending. If the heartbeat fails or the worker dies, the
+ * next heartbeat resends the identical sequence/window (server dedupes on
+ * sequence) instead of recounting or losing the window. Events after
+ * `window_end` fall into the following window. First run covers the last
+ * 15 minutes; later windows run from the last acknowledged window end, so a
+ * closed browser aggregates (window bounds say so) rather than dropping.
+ */
+export async function prepareHeartbeatAuditCounters(
+  now: Date = new Date(),
+): Promise<HeartbeatAuditCounters> {
+  const endIso = now.toISOString();
+  let state: AuditCounterState | null = null;
+  if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    try {
+      const stored = await chrome.storage.local.get(AUDIT_COUNTER_STATE_KEY);
+      const raw = stored.gw_audit_counter_state_v1;
+      if (isCounterState(raw)) state = raw;
+    } catch {
+      state = null;
+    }
+  }
+  if (state?.pending) return state.pending;
+
+  const startIso =
+    state?.window_start ?? new Date(now.getTime() - AUDIT_COUNTER_WINDOW_MS).toISOString();
+  const sequence = (state?.sequence ?? 0) + 1;
+  const events = await loadAuditLog().catch(() => [] as AuditEvent[]);
+  const counters = aggregateAuditCounters(events, startIso, endIso, sequence);
+
+  if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    try {
+      const next: AuditCounterState = { sequence, window_start: startIso, pending: counters };
+      await chrome.storage.local.set({ [AUDIT_COUNTER_STATE_KEY]: next });
+    } catch {
+      // Best effort: without durable pending, a failed send recounts next
+      // window from the same start; sequence still advances in-memory only.
+    }
+  }
+  return counters;
+}
+
+/**
+ * Marks a prepared window delivered after a confirmed heartbeat success:
+ * clears `pending` and advances the next window start to its end. A stale
+ * sequence (already acked/superseded) is ignored.
+ */
+export async function acknowledgeHeartbeatAuditCounters(sequence: number): Promise<void> {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+  try {
+    const stored = await chrome.storage.local.get(AUDIT_COUNTER_STATE_KEY);
+    const raw = stored.gw_audit_counter_state_v1;
+    if (!isCounterState(raw) || !raw.pending || raw.pending.sequence !== sequence) return;
+    const next: AuditCounterState = {
+      sequence: raw.sequence,
+      window_start: raw.pending.window_end,
+    };
+    await chrome.storage.local.set({ [AUDIT_COUNTER_STATE_KEY]: next });
+  } catch {
+    // Pending stays; next heartbeat resends the same sequence for dedupe.
+  }
 }
 
 // ---------- Signing keys (IndexedDB; non-extractable private key) ----------

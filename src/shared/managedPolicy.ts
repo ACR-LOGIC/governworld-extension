@@ -53,6 +53,15 @@ export interface ManagedPolicySettings {
   unlockedFeatures?: string[];
 }
 
+export interface ComponentPolicyRef {
+  policy_id: string;
+  policy_version: number;
+  policy_hash: string;
+  scope: "base" | "group" | "seat" | "temporary";
+}
+export const MAX_COMPONENT_POLICIES = 50;
+export const MAX_MANAGED_RULES = 500;
+export const MAX_MANAGED_ENVELOPE_BYTES = 262144;
 export interface ManagedPolicyEnvelope {
   policy_id: string;
   organization_id: string;
@@ -69,6 +78,8 @@ export interface ManagedPolicyEnvelope {
   policy_hash: string;  // SHA-256 hex digest of canonical rules + settings
   rules: PolicyRule[];
   settings: ManagedPolicySettings;
+  /** Named admin policies compiled into this signed effective envelope. */
+  component_policies?: ComponentPolicyRef[];
   /** Base64-encoded 64-byte Ed25519 signature. */
   policy_signature: string;
   signature_algorithm: "Ed25519";
@@ -157,6 +168,7 @@ export function canonicalizeManagedPolicyEnvelope(
   envelope: Omit<ManagedPolicyEnvelope, "policy_signature" | "signature_algorithm">,
 ): string {
   return JSON.stringify({
+    ...(envelope.component_policies ? { component_policies: [...envelope.component_policies].sort((a,b)=>a.policy_id.localeCompare(b.policy_id)).map(c=>({policy_hash:c.policy_hash.toLowerCase(),policy_id:c.policy_id,policy_version:c.policy_version,scope:c.scope})) } : {}),
     created_at: envelope.created_at,
     effective_at: envelope.effective_at,
     expires_at: envelope.expires_at ?? null,
@@ -303,6 +315,14 @@ export async function verifyAndValidateManagedPolicy(
     return { valid: false, code: "MALFORMED", reason: "Policy payload has invalid or missing required envelope fields." };
   }
 
+  if (pkg.rules.length > MAX_MANAGED_RULES || JSON.stringify(pkg).length > MAX_MANAGED_ENVELOPE_BYTES) {
+    return { valid: false, code: "SCHEMA_INVALID", reason: "Managed policy exceeds rule or envelope size cap." };
+  }
+  if (pkg.component_policies !== undefined) {
+    const ids = new Set<string>();
+    const ok = Array.isArray(pkg.component_policies) && pkg.component_policies.length <= MAX_COMPONENT_POLICIES && pkg.component_policies.every(c => c && typeof c.policy_id === "string" && c.policy_id.length > 0 && c.policy_id.length <= 128 && !ids.has(c.policy_id) && ids.add(c.policy_id) && Number.isInteger(c.policy_version) && c.policy_version > 0 && /^[0-9a-f]{64}$/i.test(c.policy_hash) && ["base","group","seat","temporary"].includes(c.scope) && Object.keys(c).every(k => ["policy_id","policy_version","policy_hash","scope"].includes(k)));
+    if (!ok) return { valid: false, code: "SCHEMA_INVALID", reason: "Invalid component_policies." };
+  }
   // 2. Organization check
   if (
     pkg.organization_id !== enrollment.organization_id ||

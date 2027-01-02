@@ -147,6 +147,18 @@ describe("Standalone LOCAL mode vs Managed Pairing & Heartbeat", () => {
     expect(payload.extension_version).toBe(CURRENT_EXTENSION_VERSION);
     expect(payload.policy_version).toBeGreaterThanOrEqual(1);
     expect(payload.health_status).toBeDefined();
+    // Strict 15-min aggregate counters: counts/window/sequence only.
+    expect(payload.audit_counters.schema_version).toBe(1);
+    expect(payload.audit_counters.sequence).toBe(1);
+    expect(payload.audit_counters.voluntary).toEqual({
+      page_scan: 0, custom_redaction: 0, document_redaction: 0, manual_masking: 0, total: 0,
+    });
+    expect(payload.audit_counters.enforcement).toEqual({
+      blocked: 0, masked: 0, paste_stopped: 0, send_stopped: 0, total: 0,
+    });
+    expect(Object.keys(payload.audit_counters).sort()).toEqual(
+      ["enforcement", "schema_version", "sequence", "voluntary", "window_end", "window_start"],
+    );
 
     // Strict privacy assertion: NO browsing history, visited URLs, page text, or secrets
     expect(payload.url).toBeUndefined();

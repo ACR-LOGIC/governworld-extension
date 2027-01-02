@@ -43,7 +43,7 @@ import {
   queryAlwaysOnCapability,
   type AlwaysOnCapability,
 } from "../shared/siteAccess.js";
-import { AUDIT_KEY, recordAudit, type AuditEvent } from "../shared/audit.js";
+import { AUDIT_KEY, clearAuditLog, loadAuditClearLocked, recordAudit, type AuditEvent } from "../shared/audit.js";
 import {
   DOCUMENT_PIPELINE_UNAVAILABLE_MESSAGE,
   isDocumentPipelineSupported,
@@ -1651,6 +1651,26 @@ function renderState(state: PopupState): void {
   renderCoverage(state);
   void renderTabScanStatus(state);
   void refreshReviewTelemetry(state);
+}
+
+/**
+ * Managed/paired installs cannot delete the audit trail (view/export stay
+ * available). Free/local installs can clear. The click handler re-checks
+ * storage fresh, so this UI state is presentation, not the enforcement.
+ */
+function syncAuditClearLock(locked: boolean): void {
+  const clearBtn = document.getElementById("clear-audit-btn") as HTMLButtonElement | null;
+  const confirmBtn = document.getElementById("clear-audit-confirm") as HTMLButtonElement | null;
+  if (clearBtn) {
+    clearBtn.disabled = locked;
+    clearBtn.setAttribute("aria-disabled", locked ? "true" : "false");
+    if (locked) {
+      clearBtn.title = "Audit trail is locked by your administrator while this device is paired. You can still view and export it.";
+    } else {
+      clearBtn.removeAttribute("title");
+    }
+  }
+  if (confirmBtn) confirmBtn.disabled = locked;
 }
 
 async function refreshReviewTelemetry(currentState?: PopupState | null): Promise<void> {
@@ -4786,11 +4806,17 @@ export async function initPopup(): Promise<void> {
 
   clearAuditConfirm?.addEventListener("click", async () => {
     clearAuditDialog?.close();
-    await chrome.storage.local.remove(["auditLog", "auditCheckpointState"]);
+    // Fresh lock check + guarded clear: pairing while the popup was open
+    // must not let a stale enabled button delete a managed audit trail.
+    const cleared = await clearAuditLog();
+    syncAuditClearLock(!cleared);
     await refreshReviewTelemetry();
-    const current = await loadSettings();
-    speakAnnouncement(t(current.language, "audit_cleared"), current);
+    if (cleared) {
+      const current = await loadSettings();
+      speakAnnouncement(t(current.language, "audit_cleared"), current);
+    }
   });
+  void loadAuditClearLocked().then(syncAuditClearLock);
 
   document.getElementById("review-export-audit-btn")?.addEventListener("click", () => {
     void (async () => {
@@ -5083,6 +5109,7 @@ export async function initPopup(): Promise<void> {
       }
 
       if (profileSignoutBtn) profileSignoutBtn.hidden = isManaged;
+      syncAuditClearLock(isManaged || (await loadAuditClearLocked()));
 
       if (isManaged) {
         const orgName =
@@ -5108,6 +5135,7 @@ export async function initPopup(): Promise<void> {
       officeBrowserBinding.textContent = `Host: ${detected.displayName} · Unpaired (1 instance per browser family)`;
     }
     if (profileSignoutBtn) profileSignoutBtn.hidden = false;
+    syncAuditClearLock(await loadAuditClearLocked());
     if (officeAdminLockNotice) officeAdminLockNotice.hidden = true;
     if (officeRecheckBillingBtn) officeRecheckBillingBtn.hidden = true;
     if (officePairStartBtn && officeManagerForm?.hidden) {

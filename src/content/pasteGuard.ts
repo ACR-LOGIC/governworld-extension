@@ -1037,6 +1037,7 @@ export function renderFullSiteBlockShield(doc: Document, policy: SitePolicy): HT
       void recordAudit({
         ts: new Date().toISOString(),
         action: "policy_enforced",
+        trigger: "site_block",
         host: doc.defaultView?.location?.hostname,
         policyId: policy.id,
         policyAction: "block_site",
@@ -1403,6 +1404,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
+          trigger: "paste",
           host: doc.defaultView?.location?.hostname,
           policyId: policyEval.matchedPolicy?.id,
           policyAction: isPolicyBlocked ? "block" : "compliance_block",
@@ -1451,6 +1453,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
+          trigger: "paste",
           host: doc.defaultView?.location?.hostname,
           policyId: policyEval.matchedPolicy?.id,
           policyAction: policyEval.action,
@@ -1676,6 +1679,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
+          trigger: "upload",
           host: doc.defaultView?.location?.hostname,
           policyId: blockingPolicy.id,
           policyAction: "block",
@@ -2043,6 +2047,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
+          trigger: "send",
           host: doc.defaultView?.location?.hostname,
           policyId: policyEval.matchedPolicy?.id,
           policyAction: isPolicyBlocked ? "block" : "compliance_block",
@@ -2084,6 +2089,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
+          trigger: "send",
           host: doc.defaultView?.location?.hostname,
           policyId: policyEval.matchedPolicy?.id,
           policyAction: policyEval.action,
@@ -2237,6 +2243,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
+          trigger: "send",
           host: doc.defaultView?.location?.hostname,
           policyId: policyEval.matchedPolicy?.id,
           policyAction: isPolicyBlocked ? "block" : "compliance_block",
@@ -2278,6 +2285,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
         void recordAudit({
           ts: new Date().toISOString(),
           action: "policy_enforced",
+          trigger: "send",
           host: doc.defaultView?.location?.hostname,
           policyId: policyEval.matchedPolicy?.id,
           policyAction: policyEval.action,
@@ -2398,6 +2406,7 @@ export function initPasteGuard(doc: Document = document, opts?: InitPasteGuardOp
                     void recordAudit({
                       ts: new Date().toISOString(),
                       action: "policy_enforced",
+                      trigger: "upload",
                       host: doc.defaultView?.location?.hostname,
                       policyId: policyEval.matchedPolicy?.id,
                       policyAction: isPolicyBlocked ? "block" : "compliance_block",

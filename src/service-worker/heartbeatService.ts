@@ -19,6 +19,11 @@ import {
 } from "../shared/managedPolicy.js";
 import { loadEnterprisePolicy } from "../shared/enterprisePolicy.js";
 import {
+  acknowledgeHeartbeatAuditCounters,
+  prepareHeartbeatAuditCounters,
+  type HeartbeatAuditCounters,
+} from "../shared/audit.js";
+import {
   CURRENT_EXTENSION_VERSION,
   getInstallationId,
   SUPABASE_PUBLISHABLE_KEY,
@@ -140,6 +145,8 @@ function buildSupabaseHeartbeatBody(params: {
   browserInfo: HeartbeatBrowserInfo;
   policyStatus: "compliant" | "out-of-date" | "locked_lapsed";
   reportedPolicy?: Record<string, unknown>;
+  reportedPolicies?: Array<{policy_id:string;policy_version:number;policy_hash:string;scope:string}>;
+  auditCounters?: HeartbeatAuditCounters;
 }): Record<string, unknown> {
   const { strictPayload } = params;
   return {
@@ -164,6 +171,10 @@ function buildSupabaseHeartbeatBody(params: {
       : {}),
     timestamp: strictPayload.timestamp,
     ...(params.reportedPolicy ? { reported_policy: params.reportedPolicy } : {}),
+    ...(params.reportedPolicies?.length ? { reported_policies: params.reportedPolicies.slice(0,50) } : {}),
+    // Strict aggregate counters only: counts + window + sequence. No host,
+    // URL, content, category, or value fields (see audit.ts).
+    ...(params.auditCounters ? { audit_counters: params.auditCounters } : {}),
   };
 }
 
@@ -328,12 +339,15 @@ export async function recordCleanShutdown(): Promise<void> {
       timestamp: nowIso,
     });
 
+    const auditCounters = await prepareHeartbeatAuditCounters(new Date(nowIso));
     const body = buildSupabaseHeartbeatBody({
       strictPayload,
       seatId,
       organisationId: enrollment.organization_id,
       browserInfo,
       policyStatus: enterprisePolicy.valid ? "compliant" : "out-of-date",
+      auditCounters,
+      reportedPolicies: lastApplied?.component_policies?.length ? lastApplied.component_policies : (lastApplied ? [{policy_id:lastApplied.policy_id,policy_version:lastApplied.policy_version,policy_hash:lastApplied.policy_hash,scope:"base"}] : []),
     });
 
     const endpoint = `${urlCheck.normalizedUrl}/functions/v1/heartbeat-ingest`;
@@ -453,12 +467,15 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
   }
 
   const endpoint = `${urlCheck.normalizedUrl}/functions/v1/heartbeat-ingest`;
+  const auditCounters = await prepareHeartbeatAuditCounters(new Date(nowIso));
   const supabaseBody = buildSupabaseHeartbeatBody({
     strictPayload,
     seatId,
     organisationId: enrollment.organization_id,
     browserInfo,
     policyStatus: enterprisePolicy.valid ? "compliant" : "out-of-date",
+    auditCounters,
+    reportedPolicies: lastApplied?.component_policies?.length ? lastApplied.component_policies : (lastApplied ? [{policy_id:lastApplied.policy_id,policy_version:lastApplied.policy_version,policy_hash:lastApplied.policy_hash,scope:"base"}] : []),
   });
 
   try {
@@ -524,6 +541,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
       };
     }
 
+    await acknowledgeHeartbeatAuditCounters(auditCounters.sequence);
     await saveLocalLifecycleState({
       state: "online",
       clean_shutdown: false,
