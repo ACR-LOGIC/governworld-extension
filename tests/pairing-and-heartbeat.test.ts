@@ -127,7 +127,7 @@ describe("Standalone LOCAL mode vs Managed Pairing & Heartbeat", () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ ok: true, unlocked: false, policy_version: 1 }),
+      json: async () => ({ ok: true, unlocked: false, policy_version: 1, audit_counters_ack: { sequence: 1, stored: true } }),
     });
 
     const result = await sendHeartbeatStatusCheck();

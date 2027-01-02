@@ -510,7 +510,7 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
       };
     }
 
-    const bodyJson = (await res.json().catch(() => null)) as { status?: string } | null;
+    const bodyJson = (await res.json().catch(() => null)) as { status?: string; audit_counters_ack?: { sequence?: unknown; stored?: unknown } } | null;
     if (bodyJson?.status === "subscription_lapsed") {
       await enterLapsedSubscriptionContinuity();
       return {
@@ -541,7 +541,12 @@ export async function sendHeartbeatStatusCheck(): Promise<HeartbeatResult> {
       };
     }
 
-    await acknowledgeHeartbeatAuditCounters(auditCounters.sequence);
+    // Clear pending counters only on server ack for this exact sequence
+    // (dedupe insert confirmed). No ack = resend same sequence next time.
+    if (bodyJson?.audit_counters_ack?.stored === true &&
+        bodyJson.audit_counters_ack.sequence === auditCounters.sequence) {
+      await acknowledgeHeartbeatAuditCounters(auditCounters.sequence);
+    }
     await saveLocalLifecycleState({
       state: "online",
       clean_shutdown: false,
