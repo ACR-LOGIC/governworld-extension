@@ -3487,14 +3487,13 @@ export async function initPopup(): Promise<void> {
     switchSettingsPage("protection");
   });
 
-  // Protection footer "Learn more →" opens the in-extension privacy page,
-  // the same target as the Privacy settings links (privacy-link,
-  // aboutPrivacyLink below). It never points at the external marketing URL.
+  // Protection footer "Learn more →" opens the hosted extension privacy
+  // page on acrlogic.com, same as the Privacy settings links below.
   const protectionFooterLearnMore = document.getElementById(
     "protection-footer-learn-more"
   ) as HTMLAnchorElement | null;
   if (protectionFooterLearnMore) {
-    protectionFooterLearnMore.href = safeRuntimeUrl("privacy.html");
+    protectionFooterLearnMore.href = "https://acrlogic.com/chrome-extension-privacy";
     protectionFooterLearnMore.target = "_blank";
     protectionFooterLearnMore.rel = "noopener noreferrer";
   }
@@ -3562,31 +3561,23 @@ export async function initPopup(): Promise<void> {
   const localRadio = document.getElementById("mode-local") as HTMLInputElement | null;
   const cloudRadio = document.getElementById("mode-cloud") as HTMLInputElement | null;
 
-  const hasRuntimeGetUrl = typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function";
-
   const privacyLink = document.getElementById("privacy-link") as HTMLAnchorElement | null;
   if (privacyLink) {
-    const privacyUrl = hasRuntimeGetUrl ? chrome.runtime.getURL("privacy.html") : "privacy.html";
-    privacyLink.href = privacyUrl;
+    privacyLink.href = "https://acrlogic.com/chrome-extension-privacy";
     privacyLink.target = "_blank";
     privacyLink.rel = "noopener noreferrer";
   }
 
   const termsLink = document.getElementById("terms-link") as HTMLAnchorElement | null;
   if (termsLink) {
-    const termsUrl = hasRuntimeGetUrl ? chrome.runtime.getURL("legal.html") : "legal.html";
-    termsLink.href = termsUrl;
+    termsLink.href = "https://acrlogic.com/terms";
     termsLink.target = "_blank";
     termsLink.rel = "noopener noreferrer";
   }
 
   const aboutPrivacyLink = document.getElementById("about-privacy-link") as HTMLAnchorElement | null;
   if (aboutPrivacyLink) {
-    if (hasRuntimeGetUrl) {
-      aboutPrivacyLink.href = chrome.runtime.getURL("privacy.html");
-    } else {
-      aboutPrivacyLink.href = "privacy.html";
-    }
+    aboutPrivacyLink.href = "https://acrlogic.com/chrome-extension-privacy";
     aboutPrivacyLink.target = "_blank";
     aboutPrivacyLink.rel = "noopener noreferrer";
   }

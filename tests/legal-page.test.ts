@@ -176,15 +176,18 @@ describe("legal page wiring", () => {
     // Terms must not be the only legal link, and privacy must not be stranded on
     // a settings subpage with no companion.
     expect(popupTs).toMatch(/getElementById\("about-privacy-link"\)/);
-    expect(popupTs).toMatch(/aboutPrivacyLink\.href = chrome\.runtime\.getURL\("privacy\.html"\)/);
+    expect(popupTs).toContain('aboutPrivacyLink.href = "https://acrlogic.com/chrome-extension-privacy"');
   });
 
-  it("resolves the link at runtime through chrome.runtime.getURL", () => {
+  it("points privacy/terms links at the hosted acrlogic.com pages", () => {
     expect(popupTs).toMatch(/getElementById\("terms-link"\)/);
-    expect(popupTs).toMatch(/getURL\("legal\.html"\)/);
-    // A bare href="#" that never gets rewritten is a dead link, so require the
-    // popup to actually assign it.
-    expect(popupTs).toMatch(/termsLink\.href = termsUrl/);
+    expect(popupTs).toContain('termsLink.href = "https://acrlogic.com/terms"');
+    expect(popupTs).toContain('privacyLink.href = "https://acrlogic.com/chrome-extension-privacy"');
+    expect(popupTs).toContain(
+      'protectionFooterLearnMore.href = "https://acrlogic.com/chrome-extension-privacy"'
+    );
+    expect(popupHtml).toContain('href="https://acrlogic.com/terms"');
+    expect(popupHtml).not.toContain("governworld.acrlogic.com/chrome-extension-privacy");
   });
 
   it("is copied into dist/ by the build", () => {
